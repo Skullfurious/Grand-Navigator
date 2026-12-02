@@ -74,6 +74,24 @@ function T.Refresh()
       end
     end
   end
+  -- the per-zone list carries isUndiscovered. It is trusted only when it tells nodes apart: a list that says "discovered" for every node (as a
+  -- fresh character's does) says nothing.
+  if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
+    for _, ui in ipairs(CONTINENT_UIMAPS) do
+      local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, ui)
+      if ok and type(list) == "table" then
+        local anyUnknown, anyKnown = false, false
+        for _, n in ipairs(list) do
+          if n.isUndiscovered == true then anyUnknown = true elseif n.isUndiscovered == false then anyKnown = true end
+        end
+        if anyUnknown and anyKnown then
+          for _, n in ipairs(list) do
+            if n.isUndiscovered == false and n.nodeID and not known[n.nodeID] then known[n.nodeID] = true; seen = seen + 1 end
+          end
+        end
+      end
+    end
+  end
   T.lastSeen = seen
   return seen
 end
