@@ -187,7 +187,7 @@ Found and fixed in this review:
 
 | Where | Problem | Fix |
 |---|---|---|
-| `tools/Overlay.lua` | `failed` was assigned as a global, so a draw error leaked a global and `Overlay.Retry` worked by accident | declared as a file-local |
+| `tools/Overlay.lua` | `failed` was assigned as a global, so the overlay's error flag was visible to (and changeable by) every addon | declared as a file-local |
 | `tools/Commands.lua` | two `C.suite` definitions; the later one (five-route printout) replaced the one that opens the Suite window, so `/gn suite` never opened it | the printout is now `/gn quick` |
 | `Floor.lua` | `state.wasOff` was read but never set; returning to the mesh without moving 0.4 yd kept stale hypotheses | set when the player is off the mesh |
 | `tools/Nav.lua` | called `GN.PlayerWorld()` twice through `select`, with a nil error when the position was unavailable; pin diagnostics ran and printed on every pin | single call; diagnostics only while `/debug` is on |

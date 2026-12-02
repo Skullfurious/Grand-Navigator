@@ -19,7 +19,7 @@ Fixed
 - A timeout in the bounded "unreachable" check no longer reports a goal as unreachable.
 - A cached wrong tile patch could mark a reachable pin as unreachable.
 - The tram was never chosen by the planner.
-- A draw error leaked a global variable in the overlay.
+- A draw error left the overlay error flag as a global variable.
 - /gn suite ran the five-route printout instead of opening the Suite window.
 - The floor tracker kept stale layer hypotheses after the player returned to the mesh without moving.
 - Pin diagnostics no longer print on every pin; they run only while /debug is on.
