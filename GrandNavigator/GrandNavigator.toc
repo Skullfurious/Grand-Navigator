@@ -14,6 +14,7 @@ Anchors.lua
 Floor.lua
 Coarse.lua
 CoarseData.lua
+CoarseVerts.lua
 Gates.lua
 Search.lua
 Api.lua

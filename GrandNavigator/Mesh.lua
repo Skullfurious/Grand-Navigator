@@ -295,6 +295,8 @@ function Mesh.Tile(map, r, c)
   return res
 end
 
+-- A tile that is already decoded, or nil (never loads)
+function Mesh.Peek(map, r, c) local set = loaded[map]; return set and set[r * 64 + c] end
 function Mesh.Pin(map, t) local k = map .. ":" .. t.r .. "_" .. t.c; pins[k] = (pins[k] or 0) + 1; return k end
 function Mesh.Unpin(k) if pins[k] then pins[k] = pins[k] > 1 and pins[k] - 1 or nil end end
 

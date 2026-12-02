@@ -192,6 +192,7 @@ local function findOnce(map, from, to, opts)
 
   local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
   local climbedTo = {} -- states reached by climbing steep ground
+  local rz = {} -- height where the run of steep polygons a state is in began (a run may only rise or fall MAX_STEEP_RUN in all)
   local heap = newHeap()
   for _, s in ipairs(starts) do
     local key = stateKey(s.gid, s.z, s.steep and not climb)
@@ -261,7 +262,13 @@ local function findOnce(map, from, to, opts)
           if (not allow or allow[floor(w / 65536)]) and not (opts.ban and opts.ban[w]) then tw, pw = Mesh.Of(map, w) end
           if tw then
             touch(tw)
-            if not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
+            local runZ, tooLong
+            if Mesh.Steep(tw, pw) then
+              local hz = Mesh.Height(tw, pw, mx, my)
+              runZ = steepU and (rz[key] or Mesh.Height(t, p, kx, ky)) or hz
+              tooLong = abs(hz - runZ) > MAX_STEEP_RUN
+            end
+            if not tooLong and not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
               local steepW = Mesh.Steep(tw, pw) and not climb
               local z = steepW and Mesh.Height(tw, pw, mx, my) or nil
               local wl = wf
@@ -271,6 +278,7 @@ local function findOnce(map, from, to, opts)
               local old = g[wkey]
               if not old or nd < old then
                 g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, mx, my, z, nil, k
+                rz[wkey] = runZ
                 climbedTo[wkey] = (wl ~= wf) or nil
                 push(heap, wkey, nd + H(mx, my), nd)
               end
@@ -542,18 +550,23 @@ function Search.Find(map, from, to, opts)
   -- the coarse path (widened); if that corridor fails the search runs again without it.
   local C = GN.Coarse
   if C and not opts.allow and not opts.noCoarse and C.Has(map) and from.x and to.x and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 1200 ^ 2 then
-    local path, why = C.Path(map, from, to)
+    local path, why = C.Path(map, from, to, true)
     if not path and why == "off_graph" and not C.NodeNear(map, to) then return { ok = false, reason = "goal_off_mesh", coarse = true, ms = 0, expansions = 0 } end
     if not path and why == "disconnected" then return { ok = false, reason = "unreachable", coarse = true, ms = 0, expansions = 0 } end
     if path then
       local plan = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, from, to)
+      -- far apart, or near but a long way round on foot (the way out of Ironforge): the baked shortcuts answer
+      local straight2 = (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2
+      local around = C.NodeDist(map, from, to, true)
+      local useGates = plan and (straight2 > 3500 ^ 2 or (around and around > 3500 and around > 2.2 * sqrt(straight2)))
       -- beyond about 3500 yd the exact search costs 100k+ expansions (seconds): answer from the baked table (near-shortest, up to ~30% longer)
-      if plan and not opts.noGates and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 3500 ^ 2 then
+      if plan and not opts.noGates and useGates then
         local r = GN.Gates.Route(map, from, to, opts)
         if r then return r end
       end
-      for _, ring in ipairs(plan and { 0, 1, 2 } or { 1, 3 }) do
-        local allow = plan and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
+      -- the tile chain (patch graph) is exact about what is walkable; the gate plan only guides the very long routes
+      for _, ring in ipairs(useGates and { 0, 1, 2 } or { 0, 1, 3 }) do
+        local allow = useGates and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
         local r = Search.Find(map, from, to, copyOpts(opts, { allow = allow }))
         if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.ring = ring; return r end
       end
@@ -565,7 +578,7 @@ function Search.Find(map, from, to, opts)
   local function solve(over)
     local ban = opts.ban
     local r
-    for _ = 1, 5 do
+    for _ = 1, 6 do
       r = findOnce(map, from, to, copyOpts(opts, ban and copyOpts(over, { ban = ban }) or over))
       if not r.ok then return r end
       local bad = false

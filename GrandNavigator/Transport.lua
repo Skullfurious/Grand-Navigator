@@ -227,8 +227,15 @@ function T.Plan(from, to, opts)
     if u == G then break end
     for i = 1, n + 2 do
       local v = all[i]
-      if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] and not (GN.Coarse and GN.Coarse.Connected(u.map, u, v) == false) then
-        relax(u, v, walkSeconds(u, v, speed), { kind = "walk" })
+      if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] then
+        local sec = walkSeconds(u, v, speed)
+        local C = GN.Coarse
+        -- the tile chain says whether the two are joined on foot and how far round it really is (the way out of Ironforge is not the straight line over the mountain)
+        local d = C and C.Has(u.map) and C.NodeDist(u.map, u, v)
+        if d ~= false then
+          if d then sec = math.max(sec, d * 1.15 / speed) end
+          relax(u, v, sec, { kind = "walk" })
+        end
       end
     end
     if u.kind == "node" and u.known and not opts.noFlight then
