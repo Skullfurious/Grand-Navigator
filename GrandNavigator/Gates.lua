@@ -50,7 +50,8 @@ function Gates.Has(map) ensure(); return Gates.maps[map] ~= nil end
 local function tileIdx(x, y) return (31 - floor(x / T)) * 64 + (31 - floor(y / T)) end
 
 -- -> { tiles = {idx...}, gates = {id...}, length = yards } or nil, reason ("same_tile" when both points share a tile: no chain needed)
-function Gates.Plan(map, from, to)
+function Gates.Plan(map, from, to, ban)
+  ban = ban or {}
   ensure()
   local m = Gates.maps[map]
   if not m then return nil, "no_gates" end
@@ -59,17 +60,17 @@ function Gates.Plan(map, from, to)
   local gs, ge = m.byTile[ts], m.byTile[te]
   if not gs or not ge then return nil, "off_graph" end
   local isGoal = {}
-  for _, id in ipairs(ge) do local g = m.gates[id]; isGoal[id] = sqrt((g[1] - to.x) ^ 2 + (g[2] - to.y) ^ 2) * START_DETOUR end
+  for _, id in ipairs(ge) do local g = m.gates[id]; if not ban[id] then isGoal[id] = sqrt((g[1] - to.x) ^ 2 + (g[2] - to.y) ^ 2) * START_DETOUR end end
   local dist, parent, via, open, closed = {}, {}, {}, {}, {}
   local f = {}
   local function h(id) local g = m.gates[id]; return sqrt((g[1] - to.x) ^ 2 + (g[2] - to.y) ^ 2) end
-  for _, id in ipairs(gs) do
+  for _, id in ipairs(gs) do if not ban[id] then
     local g = m.gates[id]
     dist[id] = sqrt((g[1] - from.x) ^ 2 + (g[2] - from.y) ^ 2) * START_DETOUR
     via[id] = ts
     f[id] = dist[id] + h(id)
     open[#open + 1] = id
-  end
+  end end
   local bestTotal, bestGate = huge, nil
   while #open > 0 do
     local bi, bf = 1, f[open[1]]
@@ -130,9 +131,7 @@ end
 
 -- Route from the baked table: a real search from the start to the first gate and from the last gate to the goal (each inside one tile pair), with the baked
 -- paths between. Returns a Search.Find style result, or nil, reason when the table cannot answer (the caller then searches normally).
-function Gates.Route(map, from, to, opts)
-  local plan, why = Gates.Plan(map, from, to)
-  if not plan then return nil, why end
+local function routeWith(map, from, to, opts, plan)
   local m = Gates.maps[map]
   local S = GN.Search
   local g1, gn = m.gates[plan.gates[1]], m.gates[plan.gates[#plan.gates]]
@@ -146,7 +145,12 @@ function Gates.Route(map, from, to, opts)
     for k, v in pairs(over) do c[k] = v end
     return c
   end
-  local first = S.Find(map, from, { x = g1[1], y = g1[2] }, o({ toPolys = { ends(g1, plan.startTile) }, allow = { [plan.startTile] = true, [g1[3]] = true, [g1[4]] = true } }))
+  local function ring(tile, extra)
+    local set = Gates.Corridor({ tiles = { tile } }, 1)
+    for _, t in ipairs(extra) do set[t] = true end
+    return set
+  end
+  local first = S.Find(map, from, { x = g1[1], y = g1[2] }, o({ toPolys = { ends(g1, plan.startTile) }, limit = 20000, allow = ring(plan.startTile, { g1[3], g1[4] }) }))
   if not first.ok then return nil, "first_leg" end
   local pts, length, len3d, climbs, exp = {}, 0, 0, first.climbs or 0, first.expansions or 0
   for _, p in ipairs(first.points) do pts[#pts + 1] = p end
@@ -168,7 +172,7 @@ function Gates.Route(map, from, to, opts)
     end
     GN.Slice()
   end
-  local last = S.Find(map, { x = gn[1], y = gn[2] }, to, o({ fromPolys = { ends(gn, plan.goalTile) }, allow = { [plan.goalTile] = true, [gn[3]] = true, [gn[4]] = true } }))
+  local last = S.Find(map, { x = gn[1], y = gn[2] }, to, o({ fromPolys = { ends(gn, plan.goalTile) }, limit = 20000, allow = ring(plan.goalTile, { gn[3], gn[4] }) }))
   if not last.ok then return nil, "last_leg" end
   for _, p in ipairs(last.points) do pts[#pts + 1] = p end
   length, len3d = length + last.length, len3d + (last.length3d or last.length)
@@ -219,4 +223,20 @@ function Gates.Route(map, from, to, opts)
   res.to, res.snapTo, res.toLayers = last.to, last.snapTo, last.toLayers
   res.stitched = true
   return res
+end
+
+-- Tries the cheapest chain; when its first or last stretch cannot be walked (the gate lies across a cliff or river from where you stand), that gate is dropped
+-- and the next chain is tried, up to six times.
+function Gates.Route(map, from, to, opts)
+  local ban = {}
+  for _ = 1, 6 do
+    local plan, why = Gates.Plan(map, from, to, ban)
+    if not plan then return nil, why end
+    local res, fail = routeWith(map, from, to, opts, plan)
+    if res then return res end
+    if fail == "first_leg" then ban[plan.gates[1]] = true
+    elseif fail == "last_leg" then ban[plan.gates[#plan.gates]] = true
+    else return nil, fail end
+  end
+  return nil, "no_chain"
 end

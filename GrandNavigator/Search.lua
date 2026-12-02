@@ -17,7 +17,7 @@ local GID = 65536
 local STEEP_UP = 2.5
 local CLIMB_GAIN = 2.5
 Search.STEEP_UP, Search.CLIMB_GAIN = STEEP_UP, CLIMB_GAIN
-Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true }
+Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true, maxMs = 25000 } -- maxMs: wall clock one search may take, frame slicing included
 
 -- Binary heap on parallel arrays: key, f, g at push.
 local function newHeap() return { n = 0, k = {}, f = {}, g = {} } end
@@ -210,6 +210,8 @@ local function findOnce(map, from, to, opts)
       if expansions % 256 == 0 then
         GN.Slice()
         if expansions > limit then return fail("limit", { expansions = expansions }) end
+        -- wall clock: a search that has run this long is not going to be useful; in game it is 3 to 5 times slower than the step count suggests
+        if GN.clock() - t0 > (opts.maxMs or def.maxMs) then return fail("limit", { expansions = expansions, timeout = true }) end
       end
       local gid = floor(key / 4096)
       local t, p = Mesh.Of(map, gid)
@@ -514,6 +516,7 @@ function Search.Find(map, from, to, opts)
   local C = GN.Coarse
   if C and not opts.allow and not opts.noCoarse and C.Has(map) and from.x and to.x and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 1200 ^ 2 then
     local path, why = C.Path(map, from, to)
+    if not path and why == "off_graph" and not C.NodeNear(map, to) then return { ok = false, reason = "goal_off_mesh", coarse = true, ms = 0, expansions = 0 } end
     if not path and why == "disconnected" then return { ok = false, reason = "unreachable", coarse = true, ms = 0, expansions = 0 } end
     if path then
       local plan = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, from, to)

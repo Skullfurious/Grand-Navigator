@@ -151,6 +151,7 @@ local function plan(first)
   planning = true
   lastPlan, lastX, lastY = GetTime(), px, py
   local planT0 = GetTime()
+  Nav.calcSince, Nav.calcDest = planT0, { map = d.map, x = d.x, y = d.y }
   Nav.planToken = (Nav.planToken or 0) + 1
   local tok = Nav.planToken
   Nav.Status("calc")
@@ -158,6 +159,7 @@ local function plan(first)
   Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, opts(first), function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
     planning = false
+    Nav.calcSince = nil
     if not Nav.dest then return end
     local took = GetTime() - planT0
     if res.ok then
@@ -240,6 +242,7 @@ function Nav.Stop(quiet)
   if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
   Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
+  Nav.calcSince = nil
   Overlay.Clear("route")
 end
 
@@ -318,6 +321,11 @@ end)
 GN.On("USER_WAYPOINT_UPDATED", function()
   local pin = GN.MapPin and GN.MapPin()
   if pin then
+    local wpc = C_Map.GetUserWaypoint()
+    if wpc and wpc.position and (wpc.position.x <= 0.0005 or wpc.position.y <= 0.0005 or wpc.position.x >= 0.9995 or wpc.position.y >= 0.9995) then
+      GN.Log("pin", { ignored = "edge of the map", map = pin.map, x = floor(pin.x), y = floor(pin.y) })
+      return -- a pin on the very edge of a map is the client's way of saying 'no place here'
+    end
     -- what the client says the pin is, next to where Menethil Harbor (-3792, -783) lies on the same map: a pin on Menethil must come out near it
     local wp = C_Map.GetUserWaypoint()
     local rec = { map = pin.map, x = floor(pin.x), y = floor(pin.y) }

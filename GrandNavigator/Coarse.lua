@@ -124,3 +124,9 @@ function Coarse.Connected(map, a, b)
   if not s or not e then return nil end
   return m.comp[s] == m.comp[e]
 end
+
+-- true when some tile with walkable ground lies within two tiles of the point
+function Coarse.NodeNear(map, p)
+  local m = Coarse.maps[map]
+  return m ~= nil and nodeFor(m, p.x, p.y) ~= nil
+end
