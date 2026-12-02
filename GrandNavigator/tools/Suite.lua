@@ -40,24 +40,30 @@ local CASES = {
   { "Auberdine to Astranaar", "Darkshore to Ashenvale.", "Auberdine", "Astranaar" },
   { "Astranaar to Stonetalon Peak (walk)", "The walk that once searched for minutes.", "Astranaar", "Stonetalon Peak", walk = true },
   { "Stonetalon Peak to Nijel's Point", "Stonetalon to Desolace.", "Stonetalon Peak", "Nijel's Point" },
-  { "Sun Rock Retreat to Crossroads (walk)", "Stonetalon to the Barrens on foot.", "Sun Rock", "Crossroads", walk = true },
-  { "Crossroads to Ratchet (walk)", "A plain Barrens walk.", "Crossroads", "Ratchet", walk = true },
+  { "Stonetalon Peak to Astranaar (walk)", "Stonetalon down to Ashenvale on foot.", "Stonetalon Peak", "Astranaar", walk = true },
+  { "Ratchet to Booty Bay", "The boat between the two neutral ports is the only ride an Alliance player may take there.", "Ratchet", "Booty Bay" },
   { "Gadgetzan to Marshal's Refuge", "Tanaris to Un'Goro.", "Gadgetzan", "Marshal's Refuge" },
   { "Feathermoon Stronghold to Thalanaar", "Feralas, island to mainland.", "Feathermoon", "Thalanaar" },
   { "Theramore to Gadgetzan", "Dustwallow Marsh to Tanaris.", "Theramore", "Gadgetzan" },
   { "Everlook to Moonglade", "Winterspring to Moonglade.", "Everlook", "Moonglade" },
   { "Cenarion Hold to Gadgetzan", "Silithus to Tanaris.", "Cenarion Hold", "Gadgetzan" },
-  { "Orgrimmar to Thunder Bluff (walk)", "Durotar, the Barrens and Mulgore, long.", "Orgrimmar", "Thunder Bluff", walk = true },
+  { "Ratchet to Gadgetzan (walk)", "Barrens to Tanaris on foot, past a Horde town.", "Ratchet", "Gadgetzan", walk = true },
   { "Talonbranch Glade to Astranaar", "Felwood to Ashenvale.", "Talonbranch", "Astranaar" },
 }
 Suite.cases = CASES
 
+-- Stops are looked up for your faction: a Horde flight master is never a start or a goal for an Alliance player (and the other way round).
+local function myFaction()
+  local f = UnitFactionGroup and UnitFactionGroup("player")
+  return f == "Horde" and "H" or f == "Alliance" and "A" or ""
+end
 local function node(name)
   local T = GN.Transport
   if not (T and T.Has and T.Has() and T.data) then return nil end
   local best
+  local mine = Suite.faction or myFaction()
   for _, n in pairs(T.data.nodes) do
-    if n[5]:sub(1, #name) == name and (not best or (best[6] == "H" and n[6] ~= "H")) then best = n end
+    if n[5]:sub(1, #name) == name and (n[6] == "" or mine == "" or n[6] == mine) and (not best or (best[6] ~= "" and n[6] == "")) then best = n end
   end
   if not best then return nil end
   return { map = best[1], x = best[2], y = best[3], z = best[4], label = best[5] }
