@@ -148,7 +148,7 @@ local function nodeFor(m, map, p, load)
   local x, y = p.x, p.y
   local verts = Coarse.verts[map]
   local baked = verts and verts[Coarse.VertKey(x, y)]
-  if baked and m.nodes[baked] then return baked end
+  if baked and m.nodes[baked] then return baked, true end
   local Mesh = GN.Mesh
   local idx = tileIdx(x, y)
   local r, c = floor(idx / 64), idx % 64
@@ -160,11 +160,12 @@ local function nodeFor(m, map, p, load)
     for _, cd in ipairs(list) do
       if floor(cd.gid / 65536) == idx then
         local k = comps.of[cd.gid % 65536]
-        if k and k > 0 and m.nodes[idx * 8 + k - 1] then return idx * 8 + k - 1 end
+        if k and k > 0 and m.nodes[idx * 8 + k - 1] then return idx * 8 + k - 1, true end
       end
     end
   end
-  return nearNode(m, x, y)
+  -- a guess (tile not decoded yet): never cached on the point, or a later exact lookup would reuse the wrong patch
+  return nearNode(m, x, y), false
 end
 
 -- Chain length (yards, along patch centres) from a's patch to b's: nil when unknown, false when they are not joined on foot. One Dijkstra per source
@@ -172,9 +173,11 @@ end
 function Coarse.NodeDist(map, a, b, load)
   local m = Coarse.maps[map]
   if not m then return nil end
-  local s, e = nodeFor(m, map, a, load), nodeFor(m, map, b, load)
+  local s, sx = nodeFor(m, map, a, load)
+  local e, ex = nodeFor(m, map, b, load)
   if not s or not e then return nil end
-  a.cn, b.cn = s, e
+  if sx then a.cn = s end
+  if ex then b.cn = e end
   if m.comp[s] ~= m.comp[e] then return false end
   m.dist = m.dist or {}
   local dist = m.dist[s]
@@ -279,9 +282,11 @@ end
 function Coarse.Connected(map, a, b)
   local m = Coarse.maps[map]
   if not m then return nil end
-  local s, e = nodeFor(m, map, a), nodeFor(m, map, b)
+  local s, sx = nodeFor(m, map, a)
+  local e, ex = nodeFor(m, map, b)
   if not s or not e then return nil end
-  a.cn, b.cn = s, e
+  if sx then a.cn = s end
+  if ex then b.cn = e end
   return m.comp[s] == m.comp[e]
 end
 

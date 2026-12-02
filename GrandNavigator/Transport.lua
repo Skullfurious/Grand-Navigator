@@ -231,7 +231,7 @@ function T.Plan(from, to, opts)
         local sec = walkSeconds(u, v, speed)
         local C = GN.Coarse
         -- the tile chain says whether the two are joined on foot
-        local d = C and C.Has(u.map) and C.NodeDist(u.map, u, v)
+        local d = C and C.Has(u.map) and C.NodeDist(u.map, u, v, true)
         if d ~= false then
           if d then sec = math.max(sec, d * 1.15 / speed) end
           -- how far round it really is (the way out of Ironforge is not the straight line over the mountain): the shortcut table's length, asked only when
