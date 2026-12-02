@@ -43,7 +43,7 @@ function Overlay.Note(action, name, extra) note(action, name, extra) end
 
 function Overlay.Set(name, points, opts)
   opts = opts or {}
-  layers[name] = { points = points, map = opts.map, color = opts.color or COLORS[name] or COLORS.other, thick = opts.thick or 3, dots = opts.dots ~= false, labels = opts.labels }
+  layers[name] = { points = points, map = opts.map, color = opts.color or COLORS[name] or COLORS.other, thick = opts.thick or 3, dots = opts.dots ~= false, plain = opts.plain, labels = opts.labels }
   note("set", name, #points .. " points")
   Overlay.Refresh()
 end
@@ -121,7 +121,7 @@ local function Seg(pool, anchor, x0, y0, x1, y1, c, thick, plain)
   if plain then
     l.line:SetColorTexture(c[1], c[2], c[3], 0.85); l.line:SetThickness(thick)
   else
-    l.case:SetColorTexture(0, 0, 0, 1); l.case:SetThickness(thick + 2.5)
+    l.case:SetColorTexture(0, 0, 0, 1); l.case:SetThickness(thick * 1.6 + thick * 0.2)
     l.line:SetColorTexture(c[1], c[2], c[3], 1); l.line:SetThickness(thick)
   end
   l.case:ClearAllPoints(); l.line:ClearAllPoints()
@@ -244,7 +244,7 @@ local function DrawMini(map, wx, wy)
           local ax, ay = Raw(a.x, a.y)
           local bx, by = Raw(b.x, b.y)
           local x0, y0, x1, y1 = Clip(ax, ay, bx, by)
-          if x0 then Seg(mini, "CENTER", x0, y0, x1, y1, a.wet and Overlay.WATER or layer.color, layer.thick) end
+          if x0 then Seg(mini, "CENTER", x0, y0, x1, y1, a.wet and Overlay.WATER or layer.color, layer.thick, layer.plain) end
         end
       end
       if layer.dots then
@@ -286,7 +286,7 @@ local function DrawWorld(map)
       local prevX, prevY
       for i = 1, #pts do
         local x, y = Project(pts[i].x, pts[i].y)
-        if prevX and x and not (pts[i - 1].kind == "drop" and pts[i].kind == "land") then Seg(world, "TOPLEFT", prevX, prevY, x, y, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2) end
+        if prevX and x and not (pts[i - 1].kind == "drop" and pts[i].kind == "land") then Seg(world, "TOPLEFT", prevX, prevY, x, y, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
         if x and layer.dots and (layer.dots ~= "ends" or i == 1 or i == #pts) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })
           if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].label or i) end

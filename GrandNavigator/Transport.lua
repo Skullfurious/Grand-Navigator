@@ -338,7 +338,7 @@ local function drawTrip(legs)
   local tok = tripToken
   if not (O and O.Set) then return end
   local function ride(name, from, to, label)
-    O.Set(name, { { x = from.x, y = from.y, z = from.z or 0, label = "" }, { x = to.x, y = to.y, z = to.z or 0, label = label } }, { map = from.map, color = O.GREEN, thick = 2.5, dots = "ends", labels = true })
+    O.Set(name, { { x = from.x, y = from.y, z = from.z or 0, label = "" }, { x = to.x, y = to.y, z = to.z or 0, label = label } }, { map = from.map, color = O.GREEN, thick = 1.2, plain = true, dots = "ends", labels = true })
     tripLayers[name] = true
   end
   local i = 1
@@ -385,7 +385,7 @@ local function drawTrip(legs)
       if tok ~= tripToken then return end
       if res.ok and follow and follow.i ~= i then
         local name = "trip" .. i
-        O.Set(name, res.points, { map = l.a.map, dots = "ends", thick = 2.5 })
+        O.Set(name, res.points, { map = l.a.map, dots = "ends", thick = 1.2, plain = true })
         tripLayers[name] = true
       end
       nextWalk()

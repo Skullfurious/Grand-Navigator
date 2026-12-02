@@ -28,9 +28,9 @@ local function opts(log)
 end
 
 -- Where the player stands along the route drawn now: distance off it, the length still to walk, and the index of the next point.
-local function along(points, px, py)
+local function along(points, px, py, i0, i1)
   local best, bi, bq = math.huge, nil, nil
-  for i = 1, #points - 1 do
+  for i = i0 or 1, i1 or #points - 1 do
     local a, b = points[i], points[i + 1]
     if not (a.kind == "drop" and b.kind == "land") then
       local dx, dy = b.x - a.x, b.y - a.y
@@ -174,17 +174,19 @@ local function plan(first)
       local old = not first and GN.lastRoute
       if old and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
         local ppx, ppy = select(2, GN.PlayerWorld()), select(3, GN.PlayerWorld())
-        local off, left, bi, q = along(old.points, ppx, ppy)
+        local obase = old.base or old.points
+        local off, left, bi, q = along(obase, ppx, ppy)
         if off and off <= 3 and left <= res.length + 4 then
           local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
-          for i = bi + 1, #old.points do kept[#kept + 1] = old.points[i] end
+          for i = bi + 1, #obase do kept[#kept + 1] = obase[i] end
           old.points, old.length = kept, left
-          Overlay.Set("route", kept, { map = res.map, dots = "ends", thick = 2.5 })
+          Overlay.Set("route", kept, { map = res.map, dots = "ends", thick = 1.2, plain = true })
           return
         end
       end
       res.goalKey = d.map .. ":" .. d.x .. ":" .. d.y
-      Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 2.5 })
+      Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 1.2, plain = true })
+      res.base = res.points -- the planned line as searched; the drawn line (res.points) follows the player, the score is measured against this one
       GN.lastRoute = res
       if first then
         P("route: %.0f yd, %d points%s", res.length, #res.points, res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
@@ -246,11 +248,47 @@ function Nav.Stop(quiet)
   Overlay.Clear("route")
 end
 
--- Route score: 100 while you stand on the drawn line, falling to 0 at Nav.OFF yards away from it. The line itself follows you every tenth of a second
--- (its first point is where you stand, the part behind you is dropped) without any search; a new search runs only when the score stays at 0
--- (you left the line), the destination or map changed, or the line is used up.
+-- Route score: 100 while you stand on the planned line, falling to 0 at Nav.OFF yards away from it. The drawn line follows you every tenth of a second
+-- (its first point is where you stand, the part behind you is dropped) without any search. The planned line (route.base) is never touched by that, so
+-- the distance off it stays honest. When you leave it for 0.3 s, only the stretch of about REPAIR yards around you is searched again (a short search
+-- from you to a point of the planned line ahead, spread over frames like any search) and joined to the rest of the line; if that fails, the whole
+-- route is searched again. The destination or map changing, or the line being used up, also start a full search.
 Nav.score = nil
+Nav.REPAIR = 45
 local offTicks = 0
+local function repair(route, bi, px, py)
+  local d = Nav.dest
+  local base = route.base
+  local acc, tj = 0, bi + 1
+  while tj < #base and acc < Nav.REPAIR do
+    acc = acc + sqrt((base[tj + 1].x - base[tj].x) ^ 2 + (base[tj + 1].y - base[tj].y) ^ 2)
+    tj = tj + 1
+  end
+  local target = base[tj]
+  if not target or tj >= #base then return plan(false) end
+  planning = true
+  Nav.calcSince, Nav.calcDest = GetTime(), { map = d.map, x = target.x, y = target.y }
+  local o = opts(false)
+  o.limit = 4000
+  o.maxMs = 1500
+  o.noCoarse = true
+  local tok = Nav.planToken
+  Nav.job = API.Route(nil, { map = d.map, x = target.x, y = target.y, z = target.z }, o, function(res)
+    if tok ~= Nav.planToken then return end
+    planning = false
+    Nav.calcSince = nil
+    if not Nav.dest then return end
+    if not (res.ok and res.points and #res.points > 0) then return plan(false) end
+    local new = {}
+    for _, p in ipairs(res.points) do new[#new + 1] = p end
+    for i = tj + 1, #base do new[#new + 1] = base[i] end
+    local left = 0
+    for i = 1, #new - 1 do left = left + sqrt((new[i + 1].x - new[i].x) ^ 2 + (new[i + 1].y - new[i].y) ^ 2) end
+    route.base, route.points, route.length, route.bi = new, new, left, 1
+    Overlay.Set("route", new, { map = route.map, dots = "ends", thick = 1.2, plain = true })
+  end)
+end
+
 function Nav.Install()
   if Nav.frame or not CreateFrame then return end
   Nav.frame = CreateFrame("Frame")
@@ -273,23 +311,27 @@ function Nav.Install()
       elseif timeUp then plan(false) end -- no route yet: try again now and then
       return
     end
-    local off, left, bi, q = along(route.points, px, py)
+    local base = route.base or route.points
+    -- the segments around where you were last: the line may pass close to itself (hairpins, bridges), so look near the last position first
+    local lo = math.max(1, (route.bi or 1) - 1)
+    local off, left, bi, q = along(base, px, py, lo, math.min(#base - 1, lo + 40))
+    if not off or off > Nav.OFF then off, left, bi, q = along(base, px, py) end
     if not off or map ~= d.map then Nav.score = 0; return plan(false) end
+    route.bi = bi
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
     if off > Nav.OFF then
       offTicks = offTicks + 1
-      if offTicks >= 3 then offTicks = 0; return plan(false) end -- off the line for 0.3 s: search again
+      if offTicks >= 3 then offTicks = 0; return repair(route, bi, px, py) end
       return
     end
     offTicks = 0
     if left <= Nav.ARRIVE then return plan(false) end
-    -- on the line: the drawn line starts at the player and drops what lies behind, with no search
     if not lastDrawX or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then
       lastDrawX, lastDrawY = px, py
       local kept = { { x = px, y = py, z = q.z, wet = q.wet } }
-      for i = bi + 1, #route.points do kept[#kept + 1] = route.points[i] end
+      for i = bi + 1, #base do kept[#kept + 1] = base[i] end
       route.points, route.length = kept, left + off
-      Overlay.Set("route", kept, { map = route.map, dots = "ends", thick = 2.5 })
+      Overlay.Set("route", kept, { map = route.map, dots = "ends", thick = 1.2, plain = true })
     end
   end)
 end
