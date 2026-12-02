@@ -267,6 +267,17 @@ function C.taxi()
     for k, v in pairs(by) do parts[#parts + 1] = k .. "=" .. v end
     P("uiMap %d: %s, %d nodes (state:count) %s", ui, ok and "ok" or "error", n, table.concat(parts, " "))
   end
+  -- the same list asked per zone map: Elwynn, Dun Morogh, Westfall, Durotar, the continents
+  if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
+    for _, ui in ipairs({ 1429, 1426, 1436, 1411, 1414, 1415 }) do
+      local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, ui)
+      local n, st = 0, {}
+      if ok and type(list) == "table" then for _, nd in ipairs(list) do n = n + 1; st[#st + 1] = tostring(nd.state) end end
+      P("GetTaxiNodesForMap %d: %s, %d nodes %s", ui, ok and "ok" or "error", n, table.concat(st, ",", 1, math.min(#st, 8)))
+    end
+  else
+    P("C_TaxiMap.GetTaxiNodesForMap does not exist in this client")
+  end
   local known = 0
   for _ in pairs(TR.Known()) do known = known + 1 end
   P("stored as discovered: %d (Reachable=%s Current=%s)", known, E and tostring(E.Reachable) or "?", E and tostring(E.Current) or "?")
