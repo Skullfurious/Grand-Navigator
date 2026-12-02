@@ -207,9 +207,31 @@ local function pointColor(layer, points, i)
   return KIND.corner
 end
 
+-- The minimap draws its own player arrow beneath every frame added to it, so lines run over it. A copy of the arrow in a frame above the lines
+-- keeps the player visible (same texture, same spot, so it reads as the original).
+function Overlay.PlayerArrow()
+  if not mini.frame then return end
+  if not mini.arrow then
+    local f = CreateFrame("Frame", nil, Minimap)
+    f:SetAllPoints(Minimap)
+    f:SetFrameLevel(mini.frame:GetFrameLevel() + 3)
+    f:EnableMouse(false)
+    local t = f:CreateTexture(nil, "OVERLAY")
+    t:SetTexture("Interface\\Minimap\\MinimapArrow")
+    t:SetSize(40, 40)
+    t:SetPoint("CENTER", f, "CENTER", 0, 0)
+    mini.arrow = { frame = f, tex = t }
+  end
+  local rotating = GetCVar("rotateMinimap") == "1"
+  local facing = (not rotating and GetPlayerFacing and GetPlayerFacing()) or 0
+  mini.arrow.tex:SetRotation(facing)
+  mini.arrow.frame:Show()
+end
+
 local function DrawMini(map, wx, wy)
   Clear(mini)
   Clear(meshMini)
+  Overlay.PlayerArrow()
   local okR, radius = pcall(C_Minimap.GetViewRadius)
   if not (okR and type(radius) == "number" and radius > 0) then return end
   local facing = 0
@@ -252,7 +274,9 @@ local function DrawMini(map, wx, wy)
       if layer.dots then
         for i = 1, #pts do
           local px, py = Raw(pts[i].x, pts[i].y)
-          if Inside(px, py) and (layer.dots ~= "ends" or i == 1 or i == #pts) then
+          -- the route's first point is where the player stands: the arrow marks it, a dot there is only clutter
+          local underPlayer = i == 1 and px * px + py * py < 18 * 18
+          if Inside(px, py) and not underPlayer and (layer.dots ~= "ends" or i == 1 or i == #pts) then
             Dot(mini, "CENTER", px, py, (i == 1 or i == #pts or pts[i].kind == "wp") and Overlay.dotSize + 3 or Overlay.dotSize, pointColor(layer, pts, i), { 1, 1, 1 })
             if Overlay.labels or layer.labels then Label(mini, "CENTER", px, py, pts[i].label or i) end
           end
@@ -594,6 +618,7 @@ function Overlay.Refresh()
   end
   GN.Floor.want = Active()
   mini.frame:SetShown(Active())
+  if mini.arrow then mini.arrow.frame:SetShown(Active()) end
   if meshMini.frame then meshMini.frame:SetShown(Active()) end
   if world.frame then world.frame:SetShown(Active()) end
   if meshWorld.frame then meshWorld.frame:SetShown(Active()) end
