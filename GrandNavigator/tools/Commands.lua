@@ -274,6 +274,21 @@ function C.taxi()
       local n, st = 0, {}
       if ok and type(list) == "table" then for _, nd in ipairs(list) do n = n + 1; st[#st + 1] = tostring(nd.state) end end
       P("GetTaxiNodesForMap %d: %s, %d nodes %s", ui, ok and "ok" or "error", n, table.concat(st, ",", 1, math.min(#st, 8)))
+      if ui == 1429 and ok and type(list) == "table" then
+        -- every field of the first nodes, and how many have each value of any flag-like field
+        for k = 1, math.min(#list, 3) do
+          local parts = {}
+          for key, v in pairs(list[k]) do parts[#parts + 1] = tostring(key) .. "=" .. (type(v) == "table" and "{x=" .. tostring(v.x) .. ",y=" .. tostring(v.y) .. "}" or tostring(v)) end
+          table.sort(parts)
+          P("  node %d: %s", k, table.concat(parts, " "))
+        end
+        local tally = {}
+        for _, nd in ipairs(list) do for key, v in pairs(nd) do if type(v) == "boolean" or key == "state" or key == "slotIndex" then local t = key .. "=" .. tostring(v); tally[t] = (tally[t] or 0) + 1 end end end
+        local tl = {}
+        for t, c in pairs(tally) do tl[#tl + 1] = t .. " x" .. c end
+        table.sort(tl)
+        P("  flags: %s", table.concat(tl, "  "))
+      end
     end
   else
     P("C_TaxiMap.GetTaxiNodesForMap does not exist in this client")
