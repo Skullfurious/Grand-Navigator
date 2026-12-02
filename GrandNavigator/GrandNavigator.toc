@@ -25,4 +25,5 @@ Tools\Test.lua
 Tools\Nav.lua
 Tools\Debug.lua
 Tools\Commands.lua
+Tools\Suite.lua
 Tools\Bar.lua

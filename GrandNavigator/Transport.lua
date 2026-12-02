@@ -338,7 +338,7 @@ local function clearTrip()
   tripLayers = {}
 end
 local tripToken = 0
-local function drawTrip(legs)
+local function drawTrip(legs, all, cb)
   local O, API = GN.Overlay, GN.API
   clearTrip()
   tripToken = tripToken + 1
@@ -381,16 +381,18 @@ local function drawTrip(legs)
   end
   -- walking legs after the first one: searched one after another (the first is the autopath's own line)
   local walks = {}
-  for i, l in ipairs(legs) do if l.kind == "walk" and i > 1 and l.a.map == l.b.map and (l.yards or 0) > 20 then walks[#walks + 1] = i end end
+  for i, l in ipairs(legs) do if l.kind == "walk" and (i > 1 or all) and l.a.map == l.b.map and (l.yards or 0) > 20 then walks[#walks + 1] = i end end
   local k = 0
   local function nextWalk()
     k = k + 1
     local i = walks[k]
-    if not i or tok ~= tripToken or not API then return end
+    if not i then if cb and tok == tripToken then cb(nil) end return end
+    if tok ~= tripToken or not API then return end
     local l = legs[i]
     API.Route({ map = l.a.map, x = l.a.x, y = l.a.y, z = l.a.kind ~= "start" and l.a.z or nil }, { map = l.b.map, x = l.b.x, y = l.b.y, z = l.b.kind ~= "goal" and l.b.z or nil }, {}, function(res)
       if tok ~= tripToken then return end
-      if res.ok and follow and follow.i ~= i then
+      if cb then cb(i, res) end
+      if res.ok and (all or (follow and follow.i ~= i)) then
         local name = "trip" .. i
         O.Set(name, res.points, { map = l.a.map, color = { 1, 0.82, 0.22 }, dots = "ends", thick = 1.2, plain = true })
         tripLayers[name] = true
@@ -400,6 +402,8 @@ local function drawTrip(legs)
   end
   nextWalk()
 end
+
+T.DrawTrip, T.ClearTrip = drawTrip, clearTrip
 
 -- Flight map: ring the node to click for the flight leg being followed.
 local glow

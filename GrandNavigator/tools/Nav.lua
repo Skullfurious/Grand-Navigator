@@ -120,7 +120,10 @@ local function plan(first)
   end
   -- A far destination: a trip (flights, boats, tram, portals) may beat walking; if it does, follow it instead of drawing a walk.
   local TR = GN.Transport
-  if first and dist > 2500 and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
+  -- far by the straight line, or near but a long way round on foot (out of Ironforge): rides may beat the walk
+  local around = first and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
+  local far = dist > 2500 or (around and around.length > 2500 and around.length > 1.8 * dist)
+  if first and far and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
     d.tripChecked = true
     planning = true
     Nav.Status("calc")

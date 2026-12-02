@@ -136,6 +136,8 @@ function C.help()
   P("  /diag   run every check and open the report;   /debug   start recording, again to stop and open the log")
 end
 
+function C.suite() if GN.Suite then GN.Suite.Open() end end
+
 function C.status()
   local map = GN.PlayerWorld()
   local n, polys = Mesh.Loaded(map or 0)
