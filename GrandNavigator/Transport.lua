@@ -597,6 +597,14 @@ if CreateFrame then
   if f.RegisterEvent then
     pcall(f.RegisterEvent, f, "TAXIMAP_OPENED")
     pcall(f.RegisterEvent, f, "PLAYER_ENTERING_WORLD")
-    f:SetScript("OnEvent", function(_, ev) pcall(T.Refresh); if ev == "TAXIMAP_OPENED" then pcall(highlightTaxi) end end)
+    f:SetScript("OnEvent", function(_, ev)
+      pcall(T.Refresh)
+      if ev == "TAXIMAP_OPENED" then
+        pcall(highlightTaxi)
+        local n = 0
+        for _ in pairs(T.Known()) do n = n + 1 end
+        if n > 0 and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffGN:|r |cff40e660" .. n .. " Flight masters available for routing.|r") end
+      end
+    end)
   end
 end
