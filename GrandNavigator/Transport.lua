@@ -17,7 +17,7 @@ local ADDON = "GrandNavigator_Data_Transport"
 
 T.WALK, T.DETOUR = WALK, DETOUR
 
--- Test switches (saved): which kinds of ride the planner may use. kinds: flight, zeppelin, boat
+-- Test switches (saved): which kinds of ride the planner may use. kinds: flight, zeppelin, boat, tram
 function T.Disabled(kind)
   local db = GN.DB and GN.DB()
   return db and db.opts and db.opts.noTransport and db.opts.noTransport[kind] or false
@@ -243,7 +243,10 @@ function T.Plan(from, to, opts)
         local sec = walkSeconds(u, v, speed)
         local C = GN.Coarse
         -- the tile chain says whether the two are joined on foot
-        local d = C and C.Has(u.map) and C.NodeDist(u.map, u, v, true)
+        local d = nil -- no coarse data for the map (Deeprun Tram, instances): walking is assumed possible
+        if C and C.Has(u.map) then d = C.NodeDist(u.map, u, v, true) end
+        -- the tile chain is only a hint: a short hop it calls cut off (a doorway or tunnel mouth in its own small patch) is left to the walk check
+        if d == false and sec * speed < 900 then d = nil end
         if d ~= false then
           if d then sec = math.max(sec, d * 1.15 / speed) end
           -- how far round it really is (the way out of Ironforge is not the straight line over the mountain): the shortcut table's length, asked only when
@@ -271,7 +274,7 @@ function T.Plan(from, to, opts)
     end
     if not opts.noRides then
       for _, e in ipairs(g.edges[u.i] or {}) do
-        if not done[e.to.i] and not ((e.kind == "boat" or e.kind == "zeppelin") and T.Disabled(e.kind)) then relax(u, e.to, e.cost, e) end
+        if not done[e.to.i] and not ((e.kind == "boat" or e.kind == "zeppelin" or e.kind == "tram") and T.Disabled(e.kind)) then relax(u, e.to, e.cost, e) end
       end
     end
   end

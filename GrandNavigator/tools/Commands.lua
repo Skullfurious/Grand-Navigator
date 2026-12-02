@@ -254,8 +254,8 @@ function C.trip(args)
   end)
 end
 
--- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat
-for _, k in ipairs({ "flight", "zeppelin", "boat" }) do
+-- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat, /gn notram
+for _, k in ipairs({ "flight", "zeppelin", "boat", "tram" }) do
   C["no" .. k] = function()
     local off = GN.Transport.Toggle(k)
     P("%ss are %s for the trip planner", k, off and "OFF" or "allowed again")
