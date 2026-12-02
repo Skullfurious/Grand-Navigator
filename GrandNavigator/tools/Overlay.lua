@@ -43,7 +43,9 @@ function Overlay.Note(action, name, extra) note(action, name, extra) end
 
 function Overlay.Set(name, points, opts)
   opts = opts or {}
-  layers[name] = { points = points, map = opts.map, color = opts.color or COLORS[name] or COLORS.other, thick = opts.thick or 3, dots = opts.dots ~= false, plain = opts.plain, labels = opts.labels }
+  layers[name] = { points = points, map = opts.map, color = opts.color or COLORS[name] or COLORS.other,
+    -- every line is thin and flat with a dot at each end; only the draft (waypoints being placed) shows a dot at every point
+    thick = opts.thick or (name == "draft" and 2 or 1.2), dots = opts.dots == nil and (name == "draft" or "ends") or opts.dots, plain = opts.plain == nil and name ~= "draft" or opts.plain, labels = opts.labels }
   note("set", name, #points .. " points")
   Overlay.Refresh()
 end
