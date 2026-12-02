@@ -121,9 +121,12 @@ local function plan(first)
   planning = true
   lastPlan, lastX, lastY = GetTime(), px, py
   local planT0 = GetTime()
+  Nav.planToken = (Nav.planToken or 0) + 1
+  local tok = Nav.planToken
   Nav.Status("calc")
   GN.Floor.want = true
-  API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, opts(first), function(res)
+  Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, opts(first), function(res)
+    if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
     planning = false
     if not Nav.dest then return end
     local took = GetTime() - planT0
@@ -161,7 +164,8 @@ local function plan(first)
       if first then
         local base = format("route to map %s: none (%s)", GN.Zone(d.map, d.x, d.y) or "?", d.reason)
         if dist < 400 then base = base .. format(" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh marks slopes over 50 degrees as down-only)", dist) end
-        if dist > 1500 and d.reason == "limit" then base = base .. " - gave up: too long to search on foot, or the mesh does not join the two spots" end
+        if dist > 3000 and d.reason == "limit" then base = base .. " - gave up: too long to search on foot, or the mesh does not join the two spots"
+        elseif dist >= 400 and d.reason == "limit" then base = base .. " - no walkable way found: the spot is probably cut off (water, steep ground or a closed area)" end
         if dist > 1500 and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
           say("%s", base)
           return GN.Transport.Suggest({ map = d.map, x = px, y = py }, { map = d.map, x = d.x, y = d.y })
@@ -190,6 +194,8 @@ function Nav.GoTo(map, x, y, z, src)
   Overlay.Clear("route")
   Nav.dest = { map = map, x = x, y = y, z = z, src = src or "go" }
   GN.DB().dest = { map = map, x = x, y = y, z = z, src = src or "go" } -- kept so a /reload carries on with the same route
+  if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
+  Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
   plan(true)
   Nav.Install()
@@ -199,6 +205,8 @@ function Nav.Stop(quiet)
   if Nav.dest and not quiet then P("autopath stopped") end
   Nav.dest = nil
   GN.DB().dest = nil
+  if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
+  Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
   Overlay.Clear("route")
 end

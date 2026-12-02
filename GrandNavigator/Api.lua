@@ -89,7 +89,7 @@ local function plan(from, to, opts)
   if not o.limit then
     -- a reachable goal needs about one step per yard of detour; a goal the mesh cannot join would otherwise run to the 250000 cap
     local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
-    o.limit = math.min(400000, math.floor(20000 + 200 * d))
+    o.limit = math.min(200000, math.floor(15000 + 60 * d)) -- real routes used up to about 50 steps per yard; each 100000 steps holds about 150 MB of Lua memory while it runs
   end
   if not o.hweight then
     -- exact shortest routes up to about 1200 yd; beyond that the heuristic weight rises to 1.3 (a weight of 1.6 made Morgan's Vigil to Thorium Point
@@ -121,7 +121,7 @@ end
 function API.Route(from, to, opts, callback)
   from = resolveFrom(from)
   if not from then if callback then callback({ ok = false, reason = "no_position" }) end return end
-  GN.Run(function() return plan(from, to, opts) end, function(ok, res)
+  return GN.Run(function() return plan(from, to, opts) end, function(ok, res)
     if not ok then res = { ok = false, reason = "error", error = tostring(res) } end
     if callback then callback(res) end
   end)

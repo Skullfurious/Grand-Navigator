@@ -56,26 +56,38 @@ end
 function GN.InJob() return current ~= nil end
 function GN.CurrentJob() return current end
 
+local rr = 1 -- the job that goes first this frame; it moves on every frame so a long search cannot starve the others (a bad-route report, a second search)
 local function step(dt)
-  local i = 1
   sliceStart = clock()
-  while i <= #jobs do
-    local job = jobs[i]
-    current = job
-    local ok, a, b, c, d = coroutine.resume(job.co)
-    current = nil
-    if not ok then
-      job.dead = true
-      table.remove(jobs, i)
-      if job.done then job.done(false, a) else GN.Print("job error: %s", tostring(a)) end
-    elseif coroutine.status(job.co) == "dead" then
-      table.remove(jobs, i)
-      if job.done then job.done(true, a, b, c, d) end
+  local tried, n = 0, #jobs
+  while tried < n and #jobs > 0 do
+    if rr > #jobs then rr = 1 end
+    local job = jobs[rr]
+    if job.cancelled then
+      table.remove(jobs, rr)
     else
-      i = i + 1
+      current = job
+      local ok, a, b, c, d = coroutine.resume(job.co)
+      current = nil
+      if not ok then
+        job.dead = true
+        table.remove(jobs, rr)
+        if job.done then job.done(false, a) else GN.Print("job error: %s", tostring(a)) end
+      elseif coroutine.status(job.co) == "dead" then
+        table.remove(jobs, rr)
+        if job.done then job.done(true, a, b, c, d) end
+      else
+        rr = rr + 1
+      end
     end
+    tried = tried + 1
     if clock() - sliceStart > GN.budget * 1.5 then break end
   end
+end
+
+-- Abandons a job: it is dropped at the next frame and its done callback never runs.
+function GN.Cancel(job)
+  if job then job.cancelled = true end
 end
 
 function GN.Run(fn, done)
