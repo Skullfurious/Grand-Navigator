@@ -66,27 +66,11 @@ function T.Refresh()
       local ok, list = pcall(C_TaxiMap.GetAllTaxiNodes, ui)
       if ok and type(list) == "table" then
         for _, n in ipairs(list) do
-          if n.state == E.Reachable or n.state == E.Current then
+          -- with the taxi map open the client lists only the nodes the character has discovered (18 of 36 for a mid-level Alliance character);
+          -- the ones it calls unreachable are discovered too, just not joined to this master by a known route
+          if n.state == E.Reachable or n.state == E.Current or n.state == E.Unreachable then
             known[n.nodeID] = true
             seen = seen + 1
-          end
-        end
-      end
-    end
-  end
-  -- the per-zone list carries isUndiscovered. It is trusted only when it tells nodes apart: a list that says "discovered" for every node (as a
-  -- fresh character's does) says nothing.
-  if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
-    for _, ui in ipairs(CONTINENT_UIMAPS) do
-      local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, ui)
-      if ok and type(list) == "table" then
-        local anyUnknown, anyKnown = false, false
-        for _, n in ipairs(list) do
-          if n.isUndiscovered == true then anyUnknown = true elseif n.isUndiscovered == false then anyKnown = true end
-        end
-        if anyUnknown and anyKnown then
-          for _, n in ipairs(list) do
-            if n.isUndiscovered == false and n.nodeID and not known[n.nodeID] then known[n.nodeID] = true; seen = seen + 1 end
           end
         end
       end
