@@ -51,6 +51,50 @@ local function along(points, px, py)
   return best, left, bi, bq
 end
 
+-- On-screen state of the route search: orange "calculating" with a running clock (shown once a search takes over half a second), then green or red for a few seconds.
+local status = { state = nil, t0 = 0, text = "", untilT = 0 }
+local statusFrame
+local function statusUpdate()
+  local f = statusFrame
+  if not f then return end
+  local now = GetTime()
+  if status.state == "calc" then
+    if now - status.t0 < 0.5 then return f:Hide() end
+    f.text:SetText(format("Grand Navigator: calculating route... %.1f s", now - status.t0))
+    f.text:SetTextColor(1, 0.75, 0.2)
+    f:Show()
+  elseif status.state and now < status.untilT then
+    f.text:SetText(status.text)
+    if status.state == "done" then f.text:SetTextColor(0.4, 1, 0.4) else f.text:SetTextColor(1, 0.4, 0.4) end
+    f:Show()
+  else
+    status.state = nil
+    f:Hide()
+  end
+end
+function Nav.Status(state, text)
+  status.state, status.text = state, text
+  if state == "calc" then status.t0 = GetTime() else status.untilT = GetTime() + 5 end
+  if not statusFrame and CreateFrame then
+    local f = CreateFrame("Frame", "GrandNavigatorStatus", UIParent)
+    f:SetSize(340, 24)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -110)
+    f:SetFrameStrata("HIGH")
+    f.bg = f:CreateTexture(nil, "BACKGROUND")
+    f.bg:SetAllPoints()
+    f.bg:SetColorTexture(0, 0, 0, 0.6)
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.text:SetPoint("CENTER")
+    f:Hide()
+    f:SetScript("OnUpdate", statusUpdate)
+    statusFrame = f
+    -- a hidden frame gets no OnUpdate: a second always-shown driver wakes it
+    local d = CreateFrame("Frame")
+    d:SetScript("OnUpdate", statusUpdate)
+  end
+  statusUpdate()
+end
+
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
@@ -68,10 +112,18 @@ local function plan(first)
   end
   planning = true
   lastPlan, lastX, lastY = GetTime(), px, py
+  local planT0 = GetTime()
+  Nav.Status("calc")
   GN.Floor.want = true
   API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, opts(first), function(res)
     planning = false
     if not Nav.dest then return end
+    local took = GetTime() - planT0
+    if res.ok then
+      if first or took > 0.5 then Nav.Status("done", format("Route ready: %.0f yd (%.1f s)", res.length, took)) else Nav.Status(nil) end
+    else
+      Nav.Status("fail", format("No walking route (%s) after %.1f s", tostring(res.reason), took))
+    end
     if res.ok then
       d.failed = nil
       -- Keep the line already drawn while it is still about as short as the new one: a new plan from a slightly different spot reshapes

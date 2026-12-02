@@ -721,6 +721,17 @@ function Debug.BadRoute(note)
     for _, p in ipairs(GN.perf or {}) do
       L("  %s %s  %d yd straight, route %s yd, %d ms, exp %s of limit %s (heuristic x%.2f), tiles %s, mem %d KB%s%s", p.at, p.ok and "ok" or tostring(p.reason), p.dist, tostring(p.len), p.ms, tostring(p.exp), tostring(p.limit), p.hw or 1, tostring(p.tiles), p.memKB or 0, p.cliffs and " (cliffs retry)" or "", p.climbed and " (climbs steep ground)" or "")
     end
+    L("recent map clicks (what the click was turned into; zone = the same point in your current zone's map coordinates):")
+    local shownClicks = 0
+    local db0 = GN.DB().log
+    for i = #db0, 1, -1 do
+      local r = db0[i]
+      if r.kind == "click" then
+        L("  %s %s -> world %s, %s  zone %s  uiMap %s", tostring(r.at), tostring(r.surface), tostring(r.x), tostring(r.y), tostring(r.zone), tostring(r.uiMap))
+        shownClicks = shownClicks + 1
+        if shownClicks >= 4 then break end
+      end
+    end
     -- the walk so far if recording
     if Rec.Active() then L("walk recorder is running ('%s')", tostring(Rec.Name())) end
     local text = table.concat(out, "\n")
