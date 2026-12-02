@@ -1,0 +1,6 @@
+/*
+!/GrandNavigator/
+!/GrandNavigator_Data_*/
+!/.gitignore
+__pycache__/
+*.pyc

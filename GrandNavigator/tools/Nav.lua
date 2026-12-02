@@ -1,0 +1,211 @@
+-- Grand Navigator autopath: Ctrl+Shift+Left-click a map and the route from where you stand to that spot is drawn and kept up to date
+-- while you walk. It stops when you arrive or on /gn stop. Test mode (waypoint chains) is separate and unaffected.
+
+local GN = GrandNavigator
+local API, Overlay = GN.API, GN.Overlay
+local sqrt, abs, floor = math.sqrt, math.abs, math.floor
+local format = string.format
+local P = function(...) GN.Print(...) end
+
+local Nav = {}
+GN.Nav = Nav
+
+Nav.ARRIVE = 5        -- yards from the goal that count as arrived
+Nav.OFF = 8           -- yards from the drawn line that make a new plan necessary
+Nav.EVERY = 40        -- seconds between plans while the player stays on the line (a check that the route is still the best one)
+Nav.TRIM = 4          -- yards walked before the drawn line is shortened to the player
+Nav.dest = nil        -- { map, x, y, z, failed }
+
+local planning, lastPlan, lastX, lastY = false, 0, nil, nil
+
+local function opts(log)
+  local o = GN.Test and GN.Test.opts or {}
+  local r = { log = log, audit = log } -- the audit and the log record cost time: first plan only
+  if o.cliffs then r.cliffs = true end
+  if o.drops == false then r.drops = false end
+  if o.noWater then r.noWater = true end
+  return r
+end
+
+-- Where the player stands along the route drawn now: distance off it, the length still to walk, and the index of the next point.
+local function along(points, px, py)
+  local best, bi, bq = math.huge, nil, nil
+  for i = 1, #points - 1 do
+    local a, b = points[i], points[i + 1]
+    if not (a.kind == "drop" and b.kind == "land") then
+      local dx, dy = b.x - a.x, b.y - a.y
+      local l2 = dx * dx + dy * dy
+      local u = l2 > 0 and ((px - a.x) * dx + (py - a.y) * dy) / l2 or 0
+      if u < 0 then u = 0 elseif u > 1 then u = 1 end
+      local qx, qy = a.x + dx * u, a.y + dy * u
+      local d = sqrt((px - qx) ^ 2 + (py - qy) ^ 2)
+      if d < best then best, bi, bq = d, i, { x = qx, y = qy, z = a.z + (b.z - a.z) * u, wet = a.wet } end
+    end
+  end
+  if not bi then return nil end
+  local left = sqrt((points[bi + 1].x - bq.x) ^ 2 + (points[bi + 1].y - bq.y) ^ 2)
+  for i = bi + 1, #points - 1 do
+    local a, b = points[i], points[i + 1]
+    if not (a.kind == "drop" and b.kind == "land") then left = left + sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) end
+  end
+  return best, left, bi, bq
+end
+
+local function plan(first)
+  local d = Nav.dest
+  if not d or planning then return end
+  local map, px, py = GN.PlayerWorld()
+  if not map then return end
+  if map ~= d.map then
+    P("autopath: the destination is on another map; stopped")
+    return Nav.Stop(true)
+  end
+  local dist = sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
+  if dist <= Nav.ARRIVE then
+    P("autopath: arrived")
+    GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
+    return Nav.Stop(true)
+  end
+  planning = true
+  lastPlan, lastX, lastY = GetTime(), px, py
+  GN.Floor.want = true
+  API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, opts(first), function(res)
+    planning = false
+    if not Nav.dest then return end
+    if res.ok then
+      d.failed = nil
+      -- Keep the line already drawn while it is still about as short as the new one: a new plan from a slightly different spot reshapes
+      -- the first corners every few yards, which looks like jitter. The drawn line is only trimmed to where the player now stands.
+      local old = not first and GN.lastRoute
+      if old and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
+        local ppx, ppy = select(2, GN.PlayerWorld()), select(3, GN.PlayerWorld())
+        local off, left, bi, q = along(old.points, ppx, ppy)
+        if off and off <= 3 and left <= res.length + 4 then
+          local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
+          for i = bi + 1, #old.points do kept[#kept + 1] = old.points[i] end
+          old.points, old.length = kept, left
+          Overlay.Set("route", kept, { map = res.map })
+          return
+        end
+      end
+      res.goalKey = d.map .. ":" .. d.x .. ":" .. d.y
+      Overlay.Set("route", res.points, { map = res.map })
+      GN.lastRoute = res
+      if first then
+        P("route: %.0f yd, %d points%s", res.length, #res.points, res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
+      end
+    else
+      d.failed, d.reason = true, tostring(res.reason)
+      Overlay.Clear("route")
+      GN.lastRoute = nil
+      if first then
+        local base = format("route to map %s: none (%s)", GN.Zone(d.map, d.x, d.y) or "?", d.reason)
+        if opts(false).cliffs then return P(base) end
+        -- one more try with cliff polygons allowed, so the message says whether the cliff filter is what blocks it
+        local o = opts(false)
+        o.cliffs = true
+        API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o, function(r2)
+          if r2.ok then
+            d.cliffRoute = r2.length
+            P("%s. With cliff polygons allowed there is a route of %.0f yd (Cliffs button to use it); the direct distance is %.0f yd", base, r2.length, dist)
+          else
+            P("%s, also with cliffs allowed. The mesh does not join the two spots", base)
+          end
+          GN.Log("nav", { event = "noroute", reason = d.reason, cliffRoute = r2.ok and r2.length or nil, map = d.map, x = floor(px), y = floor(py), gx = floor(d.x), gy = floor(d.y) })
+        end)
+      end
+    end
+  end)
+end
+
+function Nav.GoTo(map, x, y, z, src)
+  if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
+  Overlay.Clear("route")
+  Nav.dest = { map = map, x = x, y = y, z = z, src = src or "go" }
+  GN.DB().dest = { map = map, x = x, y = y, z = z, src = src or "go" } -- kept so a /reload carries on with the same route
+  planning = false
+  plan(true)
+  Nav.Install()
+end
+
+function Nav.Stop(quiet)
+  if Nav.dest and not quiet then P("autopath stopped") end
+  Nav.dest = nil
+  GN.DB().dest = nil
+  planning = false
+  Overlay.Clear("route")
+end
+
+function Nav.Install()
+  if Nav.frame or not CreateFrame then return end
+  Nav.frame = CreateFrame("Frame")
+  local acc = 0
+  Nav.frame:SetScript("OnUpdate", function(_, dt)
+    local d = Nav.dest
+    if not d then return end
+    acc = acc + dt
+    if acc < 0.5 or planning then return end
+    acc = 0
+    local map, px, py = GN.PlayerWorld()
+    if not map then return end
+    local route = GN.lastRoute
+    local timeUp = GetTime() - lastPlan >= Nav.EVERY
+    if not (route and route.ok and route.points) then
+      if timeUp then plan(false) end -- no route yet or none found: try again now and then
+      return
+    end
+    local off, left, bi, q = along(route.points, px, py)
+    if not off or off > Nav.OFF or map ~= d.map or timeUp then
+      plan(false)
+    elseif route.length - left >= Nav.TRIM then
+      -- the player has walked on along the line: shorten it, no search needed
+      local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
+      for i = bi + 1, #route.points do kept[#kept + 1] = route.points[i] end
+      route.points, route.length = kept, left
+      Overlay.Set("route", kept, { map = route.map })
+      if left <= Nav.ARRIVE then plan(false) end
+    end
+  end)
+end
+
+-- After a /reload or login the saved destination is routed again (a pin only if it is still set). Waits a moment for the player
+-- position and map data to be ready.
+GN.On("PLAYER_ENTERING_WORLD", function()
+  local d = GN.DB().dest
+  if not d or Nav.dest then return end
+  if d.src == "pin" and not (GN.MapPin and GN.MapPin()) then GN.DB().dest = nil return end
+  Nav.Install()
+  local waited = 0
+  local f = CreateFrame("Frame")
+  f:SetScript("OnUpdate", function(self, dt)
+    waited = waited + dt
+    if waited < 2 then return end
+    self:SetScript("OnUpdate", nil)
+    if Nav.dest or not GN.DB().dest then return end
+    local map = GN.PlayerWorld()
+    local dd = GN.DB().dest
+    if map and map == dd.map then
+      P("autopath: carrying on to map %s", GN.Zone(dd.map, dd.x, dd.y) or "?")
+      Nav.GoTo(dd.map, dd.x, dd.y, dd.z, dd.src)
+    end
+  end)
+end)
+
+-- A pin set on the world map becomes the destination at once; removing the pin stops that route.
+GN.On("USER_WAYPOINT_UPDATED", function()
+  local pin = GN.MapPin and GN.MapPin()
+  if pin then
+    Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
+  elseif Nav.dest and Nav.dest.src == "pin" then
+    Nav.Stop()
+  end
+end)
+
+-- Remove every route, destination and drawn line.
+function GN.Reset()
+  Nav.Stop(true)
+  if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
+  Overlay.ClearAll()
+  GN.lastRoute = nil
+  P("all routes cleared")
+end

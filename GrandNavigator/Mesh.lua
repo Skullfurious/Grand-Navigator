@@ -1,0 +1,587 @@
+-- Grand Navigator mesh: decodes tile blocks (tools/gn_export.py) into polygons, links and drops, and answers where a point stands.
+-- A tile is an ADT tile of the world map: x in ((31 - r) T, (32 - r) T], T = 1600/3, likewise y with c. Polygons are Detour's own,
+-- convex, in the game frame; a polygon id (gid) is tileIndex * 65536 + local index, tileIndex = r * 64 + c.
+
+local GN = GrandNavigator
+local Mesh = GN.Mesh
+local floor, sqrt, abs, huge, byte, min, max = math.floor, math.sqrt, math.abs, math.huge, string.byte, math.min, math.max
+
+local T = 1600 / 3
+local CS = T / 2000
+local CH = 0.5
+local Q = 16
+local BUCKET = 16
+local GID = 65536
+
+Mesh.T = T
+Mesh.maxTiles = 14 -- decoded tiles kept (about 3.5 MB each in the Elwynn area); older unpinned ones go first
+Mesh.addons = { [0] = "GrandNavigator_Data_EK" } -- data addon that holds a map's tiles (LoadOnDemand)
+
+local maps = {}   -- map -> { tiles = { ["r_c"] = base64 zlib }, build, recipe }
+local loaded = {} -- map -> { [r * 64 + c] = tile }
+local pending = {} -- "map:r_c" -> true while a decode is in progress
+local pins = {}   -- "map:r_c" -> count of operations using it
+local tick = 0
+local order = {}  -- map -> number of tiles loaded (for the cache cap)
+
+-- A map's tiles come from one data addon, or from several region addons (Mesh.regions, generated into Regions.lua), each registering its
+-- own tiles: Register merges them.
+function Mesh.Register(map, data)
+  local m = maps[map]
+  if not m then maps[map] = data; data.tiles = data.tiles or {}; return end
+  for k, v in pairs(data.tiles or {}) do m.tiles[k] = v end
+end
+
+Mesh.regions = Mesh.regions or {} -- map -> { prefix, size, build, recipe, blocks = { ["br_bc"] = true } }
+local regionTried = {} -- "map:br_bc" -> true once its addon has been asked for (a missing or disabled one is not asked again)
+local baseTried = {}
+
+local function loadAddon(name)
+  if C_AddOns and C_AddOns.LoadAddOn then return pcall(C_AddOns.LoadAddOn, name) end
+  if LoadAddOn then return pcall(LoadAddOn, name) end
+end
+
+-- Loads the region addon that holds tile (r, c), once. True when the tile's block exists in the data.
+local function ensure(map, r, c)
+  local rg = Mesh.regions[map]
+  if not rg then return false end
+  local bk = floor(r / rg.size) .. "_" .. floor(c / rg.size)
+  if not rg.blocks[bk] then return false end
+  local tk = map .. ":" .. bk
+  if not regionTried[tk] then
+    regionTried[tk] = true
+    loadAddon(rg.prefix .. bk)
+  end
+  return true
+end
+
+function Mesh.Has(map)
+  if Mesh.regions[map] then
+    -- the base addon (floor anchors) loads with the map; tiles load by region as they are needed
+    local name = Mesh.addons[map]
+    if name and not baseTried[map] then baseTried[map] = true; loadAddon(name) end
+    return true
+  end
+  if maps[map] then return true end
+  local name = Mesh.addons[map]
+  if name and C_AddOns and C_AddOns.LoadAddOn then
+    local ok = pcall(C_AddOns.LoadAddOn, name)
+    if ok and maps[map] then return true end
+  elseif name and LoadAddOn then
+    pcall(LoadAddOn, name)
+  end
+  return maps[map] ~= nil
+end
+
+function Mesh.Info(map)
+  local rg = Mesh.regions[map]
+  if rg then
+    local n, m = 0, maps[map]
+    for _ in pairs(m and m.tiles or {}) do n = n + 1 end
+    return { build = rg.build, recipe = rg.recipe, tiles = m and m.tiles or {}, regions = rg }
+  end
+  return maps[map]
+end
+
+function Mesh.TileOf(x, y) return 31 - floor(x / T), 31 - floor(y / T) end
+function Mesh.Gid(r, c, p) return (r * 64 + c) * GID + p end
+function Mesh.SplitGid(gid) local idx = floor(gid / GID); return floor(idx / 64), idx % 64, gid - idx * GID end
+
+function Mesh.HasTile(map, r, c)
+  if Mesh.Has(map) then ensure(map, r, c) end
+  local m = maps[map]
+  return m and m.tiles[r .. "_" .. c] ~= nil or false
+end
+
+-- Decoding ----------------------------------------------------------------------------------------------------------
+
+local function decode(map, r, c, raw)
+  local s, pos = raw, 1
+  local function rd()
+    local v, mul = 0, 1
+    while true do
+      local b = byte(s, pos); pos = pos + 1
+      if b < 128 then return v + b * mul end
+      v = v + (b - 128) * mul
+      mul = mul * 128
+    end
+  end
+  local function rz()
+    local v = rd()
+    if v % 2 == 1 then return -(v + 1) / 2 end
+    return v / 2
+  end
+  local version, V, P, L, X, D, zoff = rd(), rd(), rd(), rd(), rd(), rd(), rd()
+  assert(version == 1, "tile format")
+  zoff = zoff / 10000
+  local xmin, ymin = (31 - r) * T, (31 - c) * T
+  local vx, vy, vz = {}, {}, {}
+  local ix, iy, iz = 0, 0, 0
+  for i = 1, V do
+    ix, iy, iz = ix + rz(), iy + rz(), iz + rz()
+    vx[i], vy[i], vz[i] = xmin + ix * CS, ymin + iy * CS, zoff + iz * CH
+    if i % 4096 == 0 then GN.Slice() end
+  end
+  local pa, ps, pi = {}, {}, {}
+  for p = 1, P do pa[p] = byte(s, pos + p - 1) end
+  pos = pos + P
+  local count, n, at = 0, 0, 1
+  for p = 1, P do
+    local k = pa[p] % 4 + 3
+    ps[p] = at
+    for _ = 1, k do
+      local code = rd()
+      local id
+      if code == 0 then count = count + 1; id = count else id = count - code + 1 end
+      pi[at] = id; at = at + 1
+    end
+    if p % 2048 == 0 then GN.Slice() end
+  end
+  ps[P + 1] = at
+  -- Portal of poly a: edge code 0-5 is a's own edge, 7 is two explicit points relative to a's first vertex.
+  local function portal(a)
+    local ec = rd()
+    local base, k = ps[a], pa[a] % 4 + 3
+    if ec == 7 then
+      local v0 = pi[base]
+      local ox, oy = vx[v0], vy[v0]
+      local x1, y1, x2, y2 = rz(), rz(), rz(), rz()
+      return ox + x1 / Q, oy + y1 / Q, ox + x2 / Q, oy + y2 / Q
+    end
+    local i1, i2 = pi[base + ec], pi[base + (ec + 1) % k]
+    return vx[i1], vy[i1], vx[i2], vy[i2]
+  end
+  -- Directed link records, then compressed into per-poly runs.
+  local la, lb, l1, l2, l3, l4 = {}, {}, {}, {}, {}, {}
+  local nl = 0
+  local deg = {}
+  for p = 1, P + 1 do deg[p] = 0 end
+  local myIdx = r * 64 + c
+  local prev = 0
+  for _ = 1, L do
+    local a = prev + rd(); local b = a + rd(); prev = a
+    local x1, y1, x2, y2 = portal(a + 1)
+    a, b = a + 1, b + 1
+    nl = nl + 1; la[nl], lb[nl], l1[nl], l2[nl], l3[nl], l4[nl] = a, myIdx * GID + b, x1, y1, x2, y2
+    nl = nl + 1; la[nl], lb[nl], l1[nl], l2[nl], l3[nl], l4[nl] = b, myIdx * GID + a, x1, y1, x2, y2
+    deg[a] = deg[a] + 1; deg[b] = deg[b] + 1
+    if _ % 2048 == 0 then GN.Slice() end
+  end
+  prev = 0
+  for _ = 1, X do
+    local a = prev + rd(); prev = a
+    local tc = rd(); local b = rd()
+    local x1, y1, x2, y2 = portal(a + 1)
+    local r2, c2 = r + floor(tc / 3) - 1, c + tc % 3 - 1
+    a = a + 1
+    nl = nl + 1; la[nl], lb[nl], l1[nl], l2[nl], l3[nl], l4[nl] = a, (r2 * 64 + c2) * GID + b + 1, x1, y1, x2, y2
+    deg[a] = deg[a] + 1
+  end
+  local drops = {}
+  prev = 0
+  for _ = 1, D do
+    local a = prev + rd(); prev = a
+    local tc = rd(); local b = rd()
+    local v0 = pi[ps[a + 1]]
+    local ox, oy, oz = vx[v0], vy[v0], vz[v0]
+    local sx, sy, sz, ex, ey, ez = rz(), rz(), rz(), rz(), rz(), rz()
+    local r2, c2 = r + floor(tc / 3) - 1, c + tc % 3 - 1
+    local list = drops[a + 1]
+    if not list then list = {}; drops[a + 1] = list end
+    list[#list + 1] = {
+      to = (r2 * 64 + c2) * GID + b + 1,
+      sx = ox + sx / Q, sy = oy + sy / Q, sz = oz + sz / Q,
+      ex = ox + ex / Q, ey = oy + ey / Q, ez = oz + ez / Q,
+    }
+  end
+  local ls = {}
+  local acc = 1
+  for p = 1, P do ls[p] = acc; acc = acc + deg[p] end
+  ls[P + 1] = acc
+  local fill = {}
+  for p = 1, P do fill[p] = ls[p] end
+  local nb, x1s, y1s, x2s, y2s = {}, {}, {}, {}, {}
+  for i = 1, nl do
+    local a = la[i]
+    local k = fill[a]; fill[a] = k + 1
+    nb[k], x1s[k], y1s[k], x2s[k], y2s[k] = lb[i], l1[i], l2[i], l3[i], l4[i]
+  end
+  -- Spatial buckets (16 yd) over each polygon's box.
+  local bk = {}
+  for p = 1, P do
+    local lox, hix, loy, hiy = huge, -huge, huge, -huge
+    for j = ps[p], ps[p + 1] - 1 do
+      local v = pi[j]
+      local x, y = vx[v], vy[v]
+      if x < lox then lox = x end
+      if x > hix then hix = x end
+      if y < loy then loy = y end
+      if y > hiy then hiy = y end
+    end
+    local b0x, b1x = floor((lox - xmin) / BUCKET), floor((hix - xmin) / BUCKET)
+    local b0y, b1y = floor((loy - ymin) / BUCKET), floor((hiy - ymin) / BUCKET)
+    for bx = b0x, b1x do
+      for by = b0y, b1y do
+        local key = bx * 64 + by
+        local list = bk[key]
+        if not list then bk[key] = { p } else list[#list + 1] = p end
+      end
+    end
+    if p % 2048 == 0 then GN.Slice() end
+  end
+  return {
+    map = map, r = r, c = c, idx = myIdx, xmin = xmin, ymin = ymin, np = P, nv = V,
+    vx = vx, vy = vy, vz = vz, pa = pa, ps = ps, pi = pi,
+    ls = ls, nb = nb, x1 = x1s, y1 = y1s, x2 = x2s, y2 = y2s, drops = drops, bk = bk, pl = {},
+  }
+end
+
+local function evict(map)
+  local set = loaded[map]
+  while (order[map] or 0) > Mesh.maxTiles do
+    local oldest, oldKey
+    for idx, t in pairs(set) do
+      if not pins[map .. ":" .. t.r .. "_" .. t.c] and (not oldest or t.used < oldest) then oldest, oldKey = t.used, idx end
+    end
+    if not oldKey then return end
+    set[oldKey] = nil
+    order[map] = order[map] - 1
+  end
+end
+
+-- The decoded tile (r, c) of a map, or nil when the map has no data there. Inside a job it yields while decoding.
+function Mesh.Tile(map, r, c)
+  if r < 0 or c < 0 or r > 63 or c > 63 then return nil end
+  local set = loaded[map]
+  if not set then set = {}; loaded[map] = set end
+  local idx = r * 64 + c
+  local t = set[idx]
+  tick = tick + 1
+  if t then t.used = tick; return t end
+  if not Mesh.Has(map) then return nil end
+  ensure(map, r, c)
+  local key = r .. "_" .. c
+  local enc = maps[map] and maps[map].tiles[key]
+  if not enc then return nil end
+  local pkey = map .. ":" .. key
+  local owner = pending[pkey]
+  if owner then
+    -- another job is decoding this tile: wait for it (a dead job never finishes, so its claim is dropped)
+    while pending[pkey] do
+      local pc = pending[pkey]
+      -- a claim is stale when its job died, or when it is old (a decode that raised an error mid-way never clears its claim)
+      if (type(pc) == "table" and pc.job and type(pc.job) == "table" and pc.job.dead) or (type(pc) == "table" and GetTime() - pc.t > 6) then pending[pkey] = nil break end
+      if GN.InJob() then coroutine.yield() else return nil end
+    end
+    t = set[idx]
+    if t then t.used = tick end
+    return t
+  end
+  pending[pkey] = { job = GN.CurrentJob(), t = GetTime() }
+  -- Lua 5.1 cannot yield inside pcall, so only the native unpacking is guarded; the decode below yields freely. A caller that wraps
+  -- this in pcall inside a job gets a yield error, which leaves the claim above behind; waiters drop claims older than 6 s.
+  local ok, raw = pcall(function()
+    local bin = C_EncodingUtil.DecodeBase64(enc)
+    return bin and C_EncodingUtil.DecompressString(bin, Enum.CompressionMethod.Zlib)
+  end)
+  if not (ok and raw) then pending[pkey] = nil; error("tile " .. key .. " would not unpack", 0) end
+  GN.Slice()
+  local res = decode(map, r, c, raw)
+  pending[pkey] = nil
+  res.used = tick
+  set[idx] = res
+  order[map] = (order[map] or 0) + 1
+  evict(map)
+  return res
+end
+
+function Mesh.Pin(map, t) local k = map .. ":" .. t.r .. "_" .. t.c; pins[k] = (pins[k] or 0) + 1; return k end
+function Mesh.Unpin(k) if pins[k] then pins[k] = pins[k] > 1 and pins[k] - 1 or nil end end
+
+function Mesh.Loaded(map)
+  local n, polys = 0, 0
+  for _, t in pairs(loaded[map] or {}) do n = n + 1; polys = polys + t.np end
+  return n, polys
+end
+
+function Mesh.Drop(map) loaded[map] = nil; order[map] = 0 end
+
+-- The tile that holds polygon gid (decoded on demand) and the polygon's local index.
+function Mesh.Of(map, gid)
+  local idx = floor(gid / GID)
+  local set = loaded[map]
+  local t = set and set[idx]
+  if t then t.used = tick; return t, gid - idx * GID end
+  t = Mesh.Tile(map, floor(idx / 64), idx % 64)
+  return t, gid - idx * GID
+end
+
+-- Geometry ------------------------------------------------------------------------------------------------------------
+
+function Mesh.Steep(t, p) return floor(t.pa[p] / 4) % 2 == 1 end
+function Mesh.Water(t, p) return t.pa[p] >= 8 end
+
+-- The polygon's plane (as the baker's reference uses it): centre, slope, and the height range its vertices span.
+function Mesh.Plane(t, p)
+  local pl = t.pl[p]
+  if pl then return pl end
+  local ps, pi, vx, vy, vz = t.ps, t.pi, t.vx, t.vy, t.vz
+  local a, b = ps[p], ps[p + 1] - 1
+  local n = b - a + 1
+  local sx, sy, sz, nx, ny, nz = 0, 0, 0, 0, 0, 0
+  local zmin, zmax = huge, -huge
+  local j = pi[b]
+  local x1, y1, z1 = vx[j], vy[j], vz[j]
+  for k = a, b do
+    local i = pi[k]
+    local x2, y2, z2 = vx[i], vy[i], vz[i]
+    sx, sy, sz = sx + x2, sy + y2, sz + z2
+    nx = nx + (y1 - y2) * (z1 + z2)
+    ny = ny + (z1 - z2) * (x1 + x2)
+    nz = nz + (x1 - x2) * (y1 + y2)
+    if z2 < zmin then zmin = z2 end
+    if z2 > zmax then zmax = z2 end
+    x1, y1, z1 = x2, y2, z2
+  end
+  local gx, gy = 0, 0
+  if abs(nz) >= 1e-9 then gx, gy = -nx / nz, -ny / nz end
+  pl = { sx / n, sy / n, sz / n, gx, gy, zmin, zmax }
+  t.pl[p] = pl
+  return pl
+end
+
+-- Height of polygon p at (x, y): linear inside the fan of triangles from its first vertex, so it is exact on every edge and two
+-- polygons that share an edge agree along it (a best-fit plane does not on warped polygons: 4 yd off on Duskwood's hills).
+function Mesh.Height(t, p, x, y)
+  local ps, pi, vx, vy, vz = t.ps, t.pi, t.vx, t.vy, t.vz
+  local a, b = ps[p], ps[p + 1] - 1
+  local i0 = pi[a]
+  local x0, y0, z0 = vx[i0], vy[i0], vz[i0]
+  local bestW, bestZ = -huge, z0
+  local i1 = pi[a + 1]
+  local x1, y1, z1 = vx[i1], vy[i1], vz[i1]
+  for k = a + 2, b do
+    local i2 = pi[k]
+    local x2, y2, z2 = vx[i2], vy[i2], vz[i2]
+    local d = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    if d > 1e-9 or d < -1e-9 then
+      local l1 = ((y1 - y2) * (x - x2) + (x2 - x1) * (y - y2)) / d
+      local l2 = ((y2 - y0) * (x - x2) + (x0 - x2) * (y - y2)) / d
+      local l3 = 1 - l1 - l2
+      local w = l1
+      if l2 < w then w = l2 end
+      if l3 < w then w = l3 end
+      if w > bestW then
+        bestW = w
+        bestZ = l1 * z0 + l2 * z1 + l3 * z2
+        if w >= -1e-9 then break end
+      end
+    end
+    x1, y1, z1 = x2, y2, z2
+  end
+  return bestZ
+end
+
+-- A cliff polygon: a face too steep to walk that the bake still left as ground, such as a sliver 0.27 yd wide that spans five yards of
+-- height on Duskwood's hill. The baked slope limit is 61.6 degrees; a fan triangle steeper than CLIFF (tan 67 degrees) that also spans at
+-- least CLIFF_RISE yd of height is a wall. Heights are quantised to half a yard, so a smaller rise over a tiny triangle proves nothing.
+-- Routes do not cross cliff polygons; they would otherwise take a vertical shortcut (found offline: 14 yd of "ground" in 1 yd).
+Mesh.CLIFF = 8.0
+Mesh.CLIFF_RISE = 2.0
+Mesh.CLIFF_AREA = 1.0 -- yd2: a fan triangle smaller than this (in plan view) is a sliver of near-collinear vertices, and its slope proves nothing
+function Mesh.Cliff(t, p)
+  local c = t.cliff
+  if not c then c = {}; t.cliff = c end
+  local v = c[p]
+  if v ~= nil then return v end
+  local ps, pi, vx, vy, vz = t.ps, t.pi, t.vx, t.vy, t.vz
+  local a, b = ps[p], ps[p + 1] - 1
+  local i0 = pi[a]
+  local x0, y0, z0 = vx[i0], vy[i0], vz[i0]
+  v = false
+  local i1 = pi[a + 1]
+  local x1, y1, z1 = vx[i1], vy[i1], vz[i1]
+  for k = a + 2, b do
+    local i2 = pi[k]
+    local x2, y2, z2 = vx[i2], vy[i2], vz[i2]
+    local zlo, zhi = z0, z0
+    if z1 < zlo then zlo = z1 elseif z1 > zhi then zhi = z1 end
+    if z2 < zlo then zlo = z2 elseif z2 > zhi then zhi = z2 end
+    if zhi - zlo >= Mesh.CLIFF_RISE then
+      local ux, uy, uz = x1 - x0, y1 - y0, z1 - z0
+      local wx, wy, wz = x2 - x0, y2 - y0, z2 - z0
+      local nx, ny, nz = uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx
+      local flat = abs(nz)
+      if flat >= 2 * Mesh.CLIFF_AREA and sqrt(nx * nx + ny * ny) > Mesh.CLIFF * flat then v = true break end
+    end
+    x1, y1, z1 = x2, y2, z2
+  end
+  c[p] = v
+  return v
+end
+
+function Mesh.Centre(t, p)
+  local pl = Mesh.Plane(t, p)
+  return pl[1], pl[2], pl[3]
+end
+
+local function sdist(px, py, ax, ay, bx, by)
+  local dx, dy = bx - ax, by - ay
+  local l2 = dx * dx + dy * dy
+  local u = l2 > 0 and ((px - ax) * dx + (py - ay) * dy) / l2 or 0
+  if u < 0 then u = 0 elseif u > 1 then u = 1 end
+  local cx, cy = ax + dx * u, ay + dy * u
+  return sqrt((px - cx) ^ 2 + (py - cy) ^ 2), cx, cy
+end
+
+-- Whether (x, y) lies inside polygon p (a point on its edge counts).
+function Mesh.Inside(t, p, x, y)
+  local ps, pi, vx, vy = t.ps, t.pi, t.vx, t.vy
+  local a, b = ps[p], ps[p + 1] - 1
+  local j = pi[b]
+  local x1, y1 = vx[j], vy[j]
+  local pos, neg = false, false
+  for k = a, b do
+    local i = pi[k]
+    local x2, y2 = vx[i], vy[i]
+    local cr = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)
+    if cr > 0.01 then pos = true elseif cr < -0.01 then neg = true end
+    if pos and neg then return false end
+    x1, y1 = x2, y2
+  end
+  return true
+end
+
+-- Distance from (x, y) to polygon p in the plane (0 inside) and the nearest point of it.
+function Mesh.Distance(t, p, x, y)
+  if Mesh.Inside(t, p, x, y) then return 0, x, y end
+  local ps, pi, vx, vy = t.ps, t.pi, t.vx, t.vy
+  local a, b = ps[p], ps[p + 1] - 1
+  local j = pi[b]
+  local x1, y1 = vx[j], vy[j]
+  local best, bx, by = huge
+  for k = a, b do
+    local i = pi[k]
+    local x2, y2 = vx[i], vy[i]
+    local d, cx, cy = sdist(x, y, x1, y1, x2, y2)
+    if d < best then best, bx, by = d, cx, cy end
+    x1, y1 = x2, y2
+  end
+  return best, bx, by
+end
+
+-- Candidates ----------------------------------------------------------------------------------------------------------
+-- The polygons a point stands on. Each is { gid, x, y, z, d, water, steep }: (x, y, z) is the point on the polygon (the point itself
+-- when inside, otherwise the nearest edge point), d the horizontal distance to it. A point with no polygon under it takes the
+-- nearest ones within snap yards (one per layer). With z given, only the layer(s) nearest that height remain.
+-- Layers closer than LAYER_GAP in height are one layer.
+local LAYER_GAP = 3
+Mesh.LAYER_GAP = LAYER_GAP
+
+-- all = true also returns the nearest polygon of every other layer within snap yards, even when some polygon contains the point (a player next
+-- to a wall stands in the baked margin of their own layer, where only the layer below or above has a polygon under the exact point).
+function Mesh.Candidates(map, x, y, z, snap, all)
+  snap = snap or 0
+  local out, seen = {}, {}
+  local r0, c0 = Mesh.TileOf(x - snap, y - snap)
+  local r1, c1 = Mesh.TileOf(x + snap, y + snap)
+  local near = {}
+  for r = min(r0, r1), max(r0, r1) do
+    for c = min(c0, c1), max(c0, c1) do
+      local t = Mesh.Tile(map, r, c)
+      if t then
+        local b0x, b1x = floor((x - snap - t.xmin) / BUCKET), floor((x + snap - t.xmin) / BUCKET)
+        local b0y, b1y = floor((y - snap - t.ymin) / BUCKET), floor((y + snap - t.ymin) / BUCKET)
+        for bx = b0x, b1x do
+          for by = b0y, b1y do
+            local list = t.bk[bx * 64 + by]
+            if list then
+              for _, p in ipairs(list) do
+                local gid = t.idx * GID + p
+                if not seen[gid] then
+                  seen[gid] = true
+                  local d, cx, cy = Mesh.Distance(t, p, x, y)
+                  if d == 0 then
+                    out[#out + 1] = { gid = gid, x = x, y = y, z = Mesh.Height(t, p, x, y), d = 0, water = Mesh.Water(t, p), steep = Mesh.Steep(t, p) }
+                  elseif d <= snap then
+                    near[#near + 1] = { gid = gid, x = cx, y = cy, z = Mesh.Height(t, p, cx, cy), d = d, water = Mesh.Water(t, p), steep = Mesh.Steep(t, p) }
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if (#out == 0 or all) and #near > 0 then
+    table.sort(near, function(a, b) return a.d < b.d end)
+    for _, cnd in ipairs(near) do
+      local fresh = true
+      for _, o in ipairs(out) do if abs(o.z - cnd.z) < LAYER_GAP then fresh = false break end end
+      if fresh then out[#out + 1] = cnd end
+    end
+  end
+  if z and #out > 1 then
+    local best = huge
+    for _, cnd in ipairs(out) do local dz = abs(cnd.z - z); if dz < best then best = dz end end
+    local keep = {}
+    for _, cnd in ipairs(out) do if abs(cnd.z - z) <= best + 1.5 then keep[#keep + 1] = cnd end end
+    out = keep
+  end
+  table.sort(out, function(a, b) return a.z < b.z end)
+  return out
+end
+
+-- Closed pockets ----------------------------------------------------------------------------------------------------------------
+-- Walking on level ground (steep and cliff polygons, which can only be gone down, are not crossed) joins most polygons into one huge network.
+-- A polygon whose walkable patch runs out below POCKET_CAP polygons is in a closed pocket: ground a player gets to only by falling or sliding
+-- down, such as the flat terrain under the Stormwind city floor, or a roof nobody can climb to. The baked data contains these surfaces (PathLab's
+-- data does too and tells them apart with its "main" and "down" ground lists); a start or goal on one is a worse guess than any open layer.
+Mesh.POCKET_CAP = 6000
+local pockets = {}
+function Mesh.IsPocket(map, gid)
+  local pm = pockets[map]
+  if not pm then pm = {}; pockets[map] = pm end
+  local known = pm[gid]
+  if known ~= nil then return known end
+  local seen, queue, head = { [gid] = true }, { gid }, 1
+  local cap = Mesh.POCKET_CAP
+  while head <= #queue and #queue < cap do
+    local g = queue[head]; head = head + 1
+    local t, p = Mesh.Of(map, g)
+    if t then
+      local sa = Mesh.Steep(t, p)
+      for k = t.ls[p], t.ls[p + 1] - 1 do
+        local w = t.nb[k]
+        if not seen[w] then
+          local tw, pw = Mesh.Of(map, w)
+          if tw and not (sa or Mesh.Steep(tw, pw) or Mesh.Cliff(tw, pw)) then seen[w] = true; queue[#queue + 1] = w end
+        end
+      end
+    end
+    if head % 64 == 0 then GN.Slice() end
+  end
+  local pocket = head > #queue
+  if pocket then for g in pairs(seen) do pm[g] = true end else pm[gid] = false end
+  return pocket
+end
+-- The candidates that are not in a closed pocket, or all of them when every one is (the player may really have fallen into one).
+function Mesh.OpenOnly(map, list)
+  if #list < 2 then return list end
+  local open = {}
+  for _, c in ipairs(list) do if not Mesh.IsPocket(map, c.gid) then open[#open + 1] = c end end
+  if #open == 0 then return list end
+  return open
+end
+function Mesh.ForgetPockets(map) if map then pockets[map] = nil else pockets = {} end end
+
+-- Layers of a candidate list: groups within LAYER_GAP in height, lowest first: { { z, cands = {...} }, ... }.
+function Mesh.Layers(cands)
+  local layers = {}
+  for _, cnd in ipairs(cands) do
+    local last = layers[#layers]
+    if last and cnd.z - last.z < LAYER_GAP then last.cands[#last.cands + 1] = cnd else layers[#layers + 1] = { z = cnd.z, cands = { cnd } } end
+  end
+  return layers
+end

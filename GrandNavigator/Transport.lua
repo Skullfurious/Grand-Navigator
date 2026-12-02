@@ -1,0 +1,370 @@
+-- Grand Navigator trip planner: walking legs joined by flight paths, boats, zeppelins, the tram and portals, with expected waits.
+-- Data: GrandNavigator_Data_Transport (Tools/export_transport.py). World yards: x north, y west; a map is a continent's world map id.
+-- Plan(from, to, opts) is pure and fast (walking between stops is a straight-line estimate); Check/Trip run it as a job and walk every
+-- walking leg through the navmesh search, replacing the estimate, and replan without any leg the mesh cannot walk.
+
+local GN = GrandNavigator
+local T = GN.Transport or {}
+GN.Transport = T
+local floor, sqrt, huge = math.floor, math.sqrt, math.huge
+
+local WALK = 7.0        -- yd/s on foot
+local DETOUR = 1.35     -- roads and corners: straight line times this
+local BOARD = 10        -- seconds to reach the flight master or the transport once at its spot, and to get on
+local FLY_WAIT = 4      -- seconds from talking to the flight master to take-off
+local PORTAL_WAIT = 3
+local ADDON = "GrandNavigator_Data_Transport"
+
+T.WALK, T.DETOUR = WALK, DETOUR
+
+function T.Register(data) T.data = data; T.graph = nil end
+
+local function loadData()
+  if T.data then return T.data end
+  if C_AddOns and C_AddOns.LoadAddOn then pcall(C_AddOns.LoadAddOn, ADDON) elseif LoadAddOn then pcall(LoadAddOn, ADDON) end
+  return T.data
+end
+function T.Has() return loadData() ~= nil end
+
+-- Walking speed: 7 yd/s, faster with a riding skill the character knows (mounts do not work indoors, so the gain is cut).
+function T.Speed()
+  local s = WALK
+  if IsSpellKnown then
+    if IsSpellKnown(86458) then s = WALK * 1.8 elseif IsSpellKnown(86457) then s = WALK * 1.45 end
+  end
+  return s
+end
+
+-- Which flight masters the character has been to ------------------------------------------------------------------------------
+local CONTINENT_UIMAPS = { 1414, 1415 } -- Kalimdor, Eastern Kingdoms
+
+function T.Known()
+  local db = GN.DB and GN.DB() or {}
+  db.taxi = db.taxi or {}
+  return db.taxi
+end
+
+-- Reads the client's taxi map: the nodes it shows as reachable or current are discovered. Nodes are remembered once seen.
+function T.Refresh()
+  local known = T.Known()
+  local E = Enum and Enum.FlightPathState
+  local seen = 0
+  if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes and E then
+    for _, ui in ipairs(CONTINENT_UIMAPS) do
+      local ok, list = pcall(C_TaxiMap.GetAllTaxiNodes, ui)
+      if ok and type(list) == "table" then
+        for _, n in ipairs(list) do
+          if n.state == E.Reachable or n.state == E.Current then
+            known[n.nodeID] = true
+            seen = seen + 1
+          end
+        end
+      end
+    end
+  end
+  T.lastSeen = seen
+  return seen
+end
+
+local function playerFaction()
+  local f = UnitFactionGroup and UnitFactionGroup("player")
+  return f == "Horde" and "H" or f == "Alliance" and "A" or ""
+end
+
+-- Graph ------------------------------------------------------------------------------------------------------------------------
+local function landOf(data, map, x, y)
+  for i, l in ipairs(data.landmasses or {}) do
+    if l[1] == map and x >= l[2] and x <= l[3] and y >= l[4] and y <= l[5] then return i end
+  end
+  return 0
+end
+
+local function factionOk(f, mine) return f == "" or mine == "" or f == mine end
+
+-- Vertices, ride and portal edges, and all-pairs flight times, for one faction and set of discovered flight masters.
+local function build(data, faction, known, allKnown)
+  local V, byNode, byDock = {}, {}, {}
+  local function add(v) V[#V + 1] = v; v.i = #V; v.land = landOf(data, v.map, v.x, v.y); return v end
+  for id, n in pairs(data.nodes) do
+    if factionOk(n[6], faction) then
+      byNode[id] = add({ kind = "node", id = id, map = n[1], x = n[2], y = n[3], z = n[4], name = n[5], known = (allKnown or known[id]) and true or false })
+    end
+  end
+  local legs = {}
+  for _, f in ipairs(data.flights) do
+    if byNode[f[1]] and byNode[f[2]] then
+      local l = legs[f[1]]; if not l then l = {}; legs[f[1]] = l end
+      l[#l + 1] = { f[2], f[3] }
+    end
+  end
+  local fly = {}
+  for id in pairs(byNode) do
+    local dist, done = { [id] = 0 }, {}
+    while true do
+      local u, du
+      for k, d in pairs(dist) do if not done[k] and (not du or d < du) then u, du = k, d end end
+      if not u then break end
+      done[u] = true
+      for _, e in ipairs(legs[u] or {}) do
+        local nd = du + e[2]
+        if not dist[e[1]] or nd < dist[e[1]] then dist[e[1]] = nd end
+      end
+    end
+    fly[id] = dist
+  end
+  local edges = {}
+  local function link(e) local l = edges[e.from.i]; if not l then l = {}; edges[e.from.i] = l end; l[#l + 1] = e end
+  local function dock(id)
+    local d = data.docks[id]
+    if not d then return nil end
+    local v = byDock[id]
+    if not v then
+      local x, y, z = d[2], d[3], d[4]
+      if d[7] then x, y, z = d[7], d[8], d[9] end
+      v = add({ kind = "dock", id = id, map = d[1], x = x, y = y, z = z, name = d[5] ~= "" and d[5] or nil })
+      byDock[id] = v
+    end
+    return v
+  end
+  for _, r in ipairs(data.rides) do
+    local id, kind, f, period, site, stops = r[1], r[2], r[3], r[4], r[5], r[6]
+    if kind ~= "lift" and factionOk(f, faction) then
+      for a = 1, #stops do
+        for b = 1, #stops do
+          if a ~= b then
+            local sa, sb = stops[a], stops[b]
+            local va, vb = dock(sa[1]), dock(sb[1])
+            if va and vb then
+              local dwell = (sa[3] - sa[2]) % period
+              local ride = ((sb[2] - sa[3]) % period) / 1000
+              -- you arrive at a random moment of the loop: the vehicle is there for dwell of period, else it is away for the rest
+              local away = (period - dwell) / 1000
+              local wait = away * away / (2 * period / 1000)
+              link({ from = va, to = vb, cost = wait + ride + BOARD, kind = kind, id = id, wait = wait, ride = ride, period = period / 1000, site = site })
+            end
+          end
+        end
+      end
+    end
+  end
+  for i, p in ipairs(data.portals) do
+    if factionOk(p[3], faction) then
+      local a = add({ kind = "portal", map = p[4], x = p[5], y = p[6], z = p[7], name = p[1], portal = i })
+      local b = add({ kind = "arrival", map = p[8], x = p[9], y = p[10], z = p[11], name = p[1], portal = i })
+      link({ from = a, to = b, cost = p[12] + PORTAL_WAIT, kind = "portal", name = p[1] })
+    end
+  end
+  return { V = V, fly = fly, byNode = byNode, edges = edges, faction = faction }
+end
+
+local function graphFor(faction, known, allKnown)
+  local data = loadData()
+  if not data then return nil end
+  local sig = faction .. (allKnown and "*" or "")
+  local n = 0
+  for _ in pairs(known) do n = n + 1 end
+  local g = T.graph
+  if g and g.sig == sig and g.nKnown == n then return g end
+  g = build(data, faction, known, allKnown)
+  g.sig, g.nKnown = sig, n
+  T.graph = g
+  return g
+end
+
+-- Planning ---------------------------------------------------------------------------------------------------------------------
+local function walkSeconds(a, b, speed)
+  local dx, dy = a.x - b.x, a.y - b.y
+  return sqrt(dx * dx + dy * dy) * DETOUR / speed
+end
+
+local function mmss(s)
+  s = floor(s + 0.5)
+  return string.format("%d:%02d", floor(s / 60), s % 60)
+end
+T.Clock = mmss
+
+local function id(v) return v.kind == "start" and "S" or v.kind == "goal" and "G" or v.i end
+local function pairKey(a, b) return id(a) .. ">" .. id(b) end
+
+-- from, to = { map, x, y [, z] }. opts: speed (yd/s), faction ("A", "H", ""), forbid[pairKey] = true (no walking between two stops),
+-- noFlight, noRides, allKnown (treat every flight master as discovered).
+function T.Plan(from, to, opts)
+  opts = opts or {}
+  local data = loadData()
+  if not data then return { ok = false, reason = "no_data" } end
+  local known = T.Known()
+  local allKnown = opts.allKnown
+  if allKnown == nil then
+    allKnown = true
+    for _ in pairs(known) do allKnown = false break end
+  end
+  local faction = opts.faction or playerFaction()
+  local g = graphFor(faction, known, allKnown)
+  local speed = opts.speed or T.Speed()
+  local V = g.V
+  local S = { kind = "start", map = from.map, x = from.x, y = from.y, z = from.z, name = "start" }
+  local G = { kind = "goal", map = to.map, x = to.x, y = to.y, z = to.z, name = "goal" }
+  S.land, G.land = landOf(data, S.map, S.x, S.y), landOf(data, G.map, G.x, G.y)
+  local n = #V
+  S.i, G.i = n + 1, n + 2
+  local all = {}
+  for i = 1, n do all[i] = V[i] end
+  all[n + 1], all[n + 2] = S, G
+  local forbid = opts.forbid or {}
+
+  local dist, prev, via, done = {}, {}, {}, {}
+  for i = 1, n + 2 do dist[i] = huge end
+  dist[S.i] = 0
+  local function relax(u, v, cost, edge)
+    local nd = dist[u.i] + cost
+    if nd < dist[v.i] then dist[v.i], prev[v.i], via[v.i] = nd, u.i, edge end
+  end
+  for _ = 1, n + 2 do
+    local u, du = nil, huge
+    for i = 1, n + 2 do if not done[i] and dist[i] < du then u, du = all[i], dist[i] end end
+    if not u then break end
+    done[u.i] = true
+    if u == G then break end
+    for i = 1, n + 2 do
+      local v = all[i]
+      if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] then
+        relax(u, v, walkSeconds(u, v, speed), { kind = "walk" })
+      end
+    end
+    if u.kind == "node" and u.known and not opts.noFlight then
+      for nid, t in pairs(g.fly[u.id] or {}) do
+        local v = g.byNode[nid]
+        if v and v ~= u and v.known and not done[v.i] then relax(u, v, t + FLY_WAIT + BOARD, { kind = "flight", seconds = t + FLY_WAIT + BOARD }) end
+      end
+    end
+    if not opts.noRides then
+      for _, e in ipairs(g.edges[u.i] or {}) do
+        if not done[e.to.i] then relax(u, e.to, e.cost, e) end
+      end
+    end
+  end
+  if dist[G.i] == huge then return { ok = false, reason = "unreachable" } end
+  local chain, i = {}, G.i
+  while i do chain[#chain + 1] = i; i = prev[i] end
+  local out = {}
+  for k = #chain, 2, -1 do
+    local a, b = all[chain[k]], all[chain[k - 1]]
+    local e = via[chain[k - 1]]
+    local last = out[#out]
+    if e.kind == "walk" and last and last.kind == "walk" then
+      last.b = b
+      last.hops[#last.hops + 1] = b
+    else
+      out[#out + 1] = { kind = e.kind, a = a, b = b, edge = e, hops = { a, b } }
+    end
+  end
+  -- a walk of a few yards between two legs is just standing there
+  local kept = {}
+  for _, l in ipairs(out) do
+    if l.kind == "walk" and #out > 1 and sqrt((l.a.x - l.b.x) ^ 2 + (l.a.y - l.b.y) ^ 2) < 10 then
+    else
+      kept[#kept + 1] = l
+    end
+  end
+  out = kept
+  local total = 0
+  for _, l in ipairs(out) do
+    if l.kind == "walk" then
+      l.yards = sqrt((l.a.x - l.b.x) ^ 2 + (l.a.y - l.b.y) ^ 2) * DETOUR
+      l.seconds = l.yards / speed
+      l.estimate = true
+    elseif l.kind == "flight" or l.kind == "portal" then
+      l.seconds = l.edge.seconds or l.edge.cost
+    else
+      l.seconds, l.wait = l.edge.cost, l.edge.wait
+    end
+    total = total + l.seconds
+  end
+  return { ok = true, legs = out, seconds = total, speed = speed, faction = faction, allKnown = allKnown }
+end
+
+local function legName(v)
+  if v.kind == "start" then return "you" end
+  if v.kind == "goal" then return "the goal" end
+  return v.name or v.kind
+end
+
+-- One line of text per leg.
+function T.Describe(trip)
+  local lines = {}
+  for i, l in ipairs(trip.legs) do
+    local s
+    if l.kind == "walk" then
+      s = string.format("walk %.0f yd%s (%s) to %s", l.yards or 0, l.estimate and " est." or "", mmss(l.seconds), legName(l.b))
+    elseif l.kind == "flight" then
+      s = string.format("fly %s -> %s (%s)", legName(l.a), legName(l.b), mmss(l.seconds))
+    elseif l.kind == "portal" then
+      s = string.format("take the %s (%s)", legName(l.a), mmss(l.seconds))
+    else
+      local site = (l.edge.site and l.edge.site ~= "") and (" " .. l.edge.site) or ""
+      s = string.format("%s%s %s -> %s: wait about %s, ride %s (loop %s)", l.edge.kind, site, legName(l.a), legName(l.b), mmss(l.edge.wait), mmss(l.edge.ride), mmss(l.edge.period))
+    end
+    lines[#lines + 1] = i .. ". " .. s
+  end
+  return lines
+end
+
+-- A trip with checked walking legs ---------------------------------------------------------------------------------------------
+local function checkWalk(l, speed)
+  local Search = GN.Search
+  if not (Search and l.a.map == l.b.map and GN.Mesh and GN.Mesh.Has(l.a.map)) then return "skip" end
+  local res = Search.Find(l.a.map, { x = l.a.x, y = l.a.y, z = l.a.kind ~= "start" and l.a.z or nil }, { x = l.b.x, y = l.b.y, z = l.b.kind ~= "goal" and l.b.z or nil }, { limit = 120000 })
+  if res.ok then
+    l.yards, l.seconds, l.estimate, l.route = res.length, res.length / speed, false, res
+    return "ok"
+  end
+  if res.reason == "unreachable" or res.reason == "limit" then return "blocked" end
+  return "skip" -- off the mesh or no data there: the estimate stays
+end
+
+-- Plans, walks every walking leg of the plan through the navmesh search, and plans again without the walking links that failed.
+-- Run it inside GN.Run (it yields while searching).
+function T.Check(from, to, opts)
+  opts = opts or {}
+  local o = {}
+  for k, v in pairs(opts) do o[k] = v end
+  local forbid = {}
+  for k, v in pairs(opts.forbid or {}) do forbid[k] = v end
+  o.forbid = forbid
+  for _ = 1, 10 do
+    local trip = T.Plan(from, to, o)
+    if not trip.ok then return trip end
+    local bad
+    for _, l in ipairs(trip.legs) do
+      if l.kind == "walk" and (l.yards or 0) > 40 and checkWalk(l, trip.speed) == "blocked" then bad = l break end
+    end
+    if not bad then
+      local total = 0
+      for _, l in ipairs(trip.legs) do total = total + l.seconds end
+      trip.seconds, trip.checked = total, true
+      return trip
+    end
+    -- no walking between any two stops the failed leg passed through
+    for i = 1, #bad.hops do for j = 1, #bad.hops do if i ~= j then forbid[pairKey(bad.hops[i], bad.hops[j])] = true end end end
+  end
+  return { ok = false, reason = "no_walkable_trip" }
+end
+
+function T.Trip(from, to, opts, callback)
+  GN.Run(function() return T.Check(from, to, opts) end, function(ok, res)
+    if not ok then res = { ok = false, reason = "error", error = tostring(res) } end
+    if callback then callback(res) end
+  end)
+end
+
+if GN.API then GN.API.Trip = T.Trip; GN.API.TripPlan = T.Plan end
+
+-- Learn the discovered flight masters whenever the client shows them.
+if CreateFrame then
+  local f = CreateFrame("Frame")
+  if f.RegisterEvent then
+    pcall(f.RegisterEvent, f, "TAXIMAP_OPENED")
+    pcall(f.RegisterEvent, f, "PLAYER_ENTERING_WORLD")
+    f:SetScript("OnEvent", function() pcall(T.Refresh) end)
+  end
+end

@@ -1,0 +1,405 @@
+-- Grand Navigator slash commands: /gn (and /grandnav). /diag and /debug live in Debug.lua; the buttons of the action bar call these same commands.
+-- Everything that matters is written to GrandNavigatorDB (log, walks, paths, anchors, debug, diag) so the results can be checked offline.
+
+local GN = GrandNavigator
+local Overlay, Floor, Mesh, API, Test = GN.Overlay, GN.Floor, GN.Mesh, GN.API, GN.Test
+local sqrt, floor, abs, max = math.sqrt, math.floor, math.abs, math.max
+
+local P = function(...) GN.Print(...) end
+local function r1(v) return floor(v * 10 + 0.5) / 10 end
+
+-- Text popup (copyable) -------------------------------------------------------------------------------------------------------
+local popup
+function GN.ShowText(title, text)
+  if not popup then
+    local ok, f = pcall(CreateFrame, "Frame", "GrandNavigatorText", UIParent, "BasicFrameTemplateWithInset")
+    if not ok then
+      f = CreateFrame("Frame", "GrandNavigatorText", UIParent)
+      local bg = f:CreateTexture(nil, "BACKGROUND")
+      bg:SetAllPoints(); bg:SetTexture("Interface\\Buttons\\WHITE8X8"); bg:SetVertexColor(0.05, 0.05, 0.07, 0.96)
+      local close = CreateFrame("Button", nil, f)
+      close:SetSize(50, 18); close:SetPoint("TOPRIGHT", -6, -4)
+      local ct = close:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      ct:SetPoint("CENTER"); ct:SetText("Close")
+      close:SetScript("OnClick", function() f:Hide() end)
+    end
+    popup = f
+    popup:SetSize(760, 500); popup:SetPoint("CENTER"); popup:SetFrameStrata("DIALOG")
+    popup:EnableMouse(true); popup:SetMovable(true); popup:RegisterForDrag("LeftButton"); popup:SetClampedToScreen(true)
+    popup:SetScript("OnDragStart", popup.StartMoving); popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
+    popup.title = popup:CreateFontString(nil, "OVERLAY", "GameFontNormal"); popup.title:SetPoint("TOP", 0, -6)
+    local sf = CreateFrame("ScrollFrame", "GrandNavigatorTextScroll", popup, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", 12, -30); sf:SetPoint("BOTTOMRIGHT", -32, 12)
+    local eb = CreateFrame("EditBox", nil, sf)
+    eb:SetMultiLine(true); eb:SetFontObject("ChatFontNormal"); eb:SetWidth(700); eb:SetHeight(400); eb:SetAutoFocus(false)
+    pcall(eb.SetMaxLetters, eb, 2000000)
+    eb:SetScript("OnEscapePressed", function() popup:Hide() end)
+    eb:SetScript("OnTextChanged", function() if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end end)
+    sf:SetScrollChild(eb)
+    popup.edit = eb
+    if UISpecialFrames then table.insert(UISpecialFrames, "GrandNavigatorText") end
+  end
+  popup.title:SetText(title)
+  popup.edit:SetText(text)
+  popup.edit:HighlightText()
+  popup:Show()
+  popup.edit:SetFocus()
+end
+
+-- Helpers ------------------------------------------------------------------------------------------------------------------------
+local function playerPoint()
+  local map, x, y = GN.PlayerWorld()
+  if not map then return nil end
+  return { map = map, x = x, y = y, player = true }
+end
+
+-- The waypoint set on the world map (the player's map pin), as a world point.
+function GN.MapPin()
+  if not (C_Map and C_Map.GetUserWaypoint) then return nil end
+  local wp = C_Map.GetUserWaypoint()
+  if not wp then return nil end
+  local map, x, y = GN.World(wp.uiMapID, wp.position.x, wp.position.y)
+  if map then return { map = map, x = x, y = y } end
+end
+
+local function parseTarget(args)
+  local nums, flags = {}, {}
+  for w in args:gmatch("%S+") do
+    local n = tonumber(w)
+    if n then nums[#nums + 1] = n else flags[#flags + 1] = w end
+  end
+  return nums, flags
+end
+
+local function optsFrom(flags)
+  local o = {}
+  for _, f in ipairs(flags) do
+    local k, v = f:match("^(%w+)=([%d%.%-]+)$")
+    if k then o[k] = tonumber(v)
+    elseif f == "cliffs" then o.cliffs = true
+    elseif f == "nodrops" then o.drops = false
+    elseif f == "nowater" then o.noWater = true
+    elseif f == "nosteep" then o.steepUp = false
+    elseif f == "noaudit" then o.audit = false end
+  end
+  return o
+end
+
+-- The route options currently switched on in the bar / test mode, then the flags typed on top of them.
+local function routeOpts(flags)
+  local o = {}
+  if Test.opts.cliffs then o.cliffs = true end
+  if not Test.opts.drops then o.drops = false end
+  if Test.opts.noWater then o.noWater = true end
+  for k, v in pairs(optsFrom(flags or {})) do o[k] = v end
+  return o
+end
+
+local function describe(res)
+  if not res.ok then return "no route: " .. tostring(res.reason) .. (res.error and (" " .. res.error) or "") end
+  local a = res.audit
+  local s = format("%.0f yd (3D %.0f), %d points, %d polygons, %.0f ms, %d tiles, layers %d->%d%s%s",
+    res.length, res.length3d, #res.points, #res.corridor, res.ms, res.tiles, res.fromLayers, res.toLayers,
+    res.snapFrom > 0.5 and format(", start %.1f yd off the mesh", res.snapFrom) or "",
+    res.snapTo > 0.5 and format(", goal %.1f yd off the mesh", res.snapTo) or "")
+  if a then s = s .. "\n  audit: " .. GN.Audit.Summary(a) end
+  if res.fromLayers > 1 and not res.floorKnown then s = s .. "\n  start floor unknown: cheapest layer used (see /gn floor)" end
+  return s
+end
+
+local function show(name, res)
+  if res.ok then
+    Overlay.Set(name, res.points, { map = res.map })
+    GN.lastRoute = res
+  else
+    Overlay.Clear(name)
+  end
+end
+
+-- Commands --------------------------------------------------------------------------------------------------------------------
+local C = {}
+
+function C.help()
+  P("commands (the bar at the top of the screen has a button for each):")
+  P("  test [on|off]   test mode: Ctrl+Shift+Left-click minimap / world map / OpenMap places a waypoint (3D world: where you stand)")
+  P("  a [x y] | b [x y|pin]   set the first / last waypoint (your spot, coordinates, or your map pin)")
+  P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
+  P("  Ctrl+Shift+Left-click the minimap / world map / OpenMap: autopath from you to that spot (stop: /gn stop)")
+  P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
+  P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
+  P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram and portals (no numbers: your map pin)")
+  P("  go [x y [z]] [cliffs] [nodrops] [nowater] [nosteep] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
+  P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
+  P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
+  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite")
+  P("  /diag   run every check and open the report;   /debug   start recording, again to stop and open the log")
+end
+
+function C.status()
+  local map = GN.PlayerWorld()
+  local n, polys = Mesh.Loaded(map or 0)
+  P("v%s  map %s  mesh data: %s  tiles in memory: %d (%d polygons, cap %d)  Lua memory: %.1f MB", GN.version, tostring(map), tostring(map and Mesh.Has(map)), n, polys, Mesh.maxTiles, collectgarbage("count") / 1024)
+  local f, cal = GN.FrameInfo()
+  P("axis frame %d (%s), floor: %s", f, cal and "confirmed against the map" or "not yet confirmed", Floor.state.known and format("known z %.1f (%s)", Floor.state.z or 0, Floor.state.how) or format("%s, %d layers", Floor.state.how, Floor.state.layers or 0))
+  P("test mode %s, %d waypoints, cliffs %s, drops %s, avoid water %s", Test.on and "ON" or "off", #Test.wps, tostring(Test.opts.cliffs), tostring(Test.opts.drops), tostring(Test.opts.noWater))
+end
+
+function C.pos()
+  local map, x, y = GN.PlayerWorld()
+  if not map then return P("no position from the map API") end
+  local ua, ub, uc, ud = GN.UnitPositionRaw()
+  P("you are at map coordinates %s", GN.Zone(map, x, y) or "unknown")
+  P("map %s  x %.2f  y %.2f   (UnitPosition: %s %s %s %s)", tostring(map), x, y, tostring(ua and r1(ua)), tostring(ub and r1(ub)), tostring(uc), tostring(ud))
+  local r, c = Mesh.TileOf(x, y)
+  P("tile %d_%d  data: %s", r, c, tostring(Mesh.HasTile(map, r, c)))
+  if Mesh.Has(map) then
+    GN.Run(function()
+      local layers = Mesh.Layers(Mesh.Candidates(map, x, y, nil, Floor.SNAP))
+      if #layers == 0 then return P("no mesh under you (nearest within %d yd: none)", Floor.SNAP) end
+      for i, l in ipairs(layers) do P("  layer %d: z %.1f  (%d polygons)", i, l.z, #l.cands) end
+    end)
+  end
+end
+
+function C.floor(args)
+  local n = tonumber(args)
+  local map, x, y = GN.PlayerWorld()
+  if not map then return P("no position") end
+  GN.Run(function()
+    Floor.Update(map, x, y)
+    if n then
+      local ok, err = Floor.Force(n)
+      if not ok then return P("cannot: %s", err) end
+      P("floor forced to layer %d (z %.1f)", n, Floor.state.z or 0)
+      return
+    end
+    local layers = Floor.Layers()
+    local s = Floor.state
+    P("floor: %s (%s), %d layer(s) here", s.known and "known" or "ambiguous", s.how, #layers)
+    for i, l in ipairs(layers) do P("  %d: z %.1f %s", i, l.z, l.current and "<- you" or "") end
+  end)
+end
+
+function C.track(args)
+  Floor.want = args ~= "off"
+  P("floor tracking %s (samples your position 4 times a second to follow which layer you are on)", Floor.want and "on" or "off")
+end
+
+function C.anchor()
+  local s = Floor.state
+  if not (s.map and s.known and s.z) then return P("floor not known: use /gn floor N first") end
+  GN.Anchors.Add(s.map, s.x, s.y, s.z, 12)
+  P("anchor stored at %.0f, %.0f z %.1f (12 yd)", s.x, s.y, s.z)
+end
+
+function C.stop() GN.Nav.Stop() end
+
+function C.why(args)
+  local text = Overlay.WhyText(tonumber(args) or 30)
+  P("layer history (newest last; set = drawn, clear = removed, with the file and line that asked):")
+  for line in text:gmatch("[^\n]+") do P("  " .. line) end
+end
+
+function C.bad(args) GN.Debug.BadRoute(args) end
+
+function C.go(args)
+  local nums, flags = parseTarget(args)
+  local from = playerPoint()
+  if not from then return P("no position") end
+  local to
+  if #nums >= 2 then to = { map = from.map, x = nums[1], y = nums[2], z = nums[3] } else to = GN.MapPin() end
+  if not to then return P("usage: /gn go x y [z]  (or set a waypoint on the world map)") end
+  if #flags == 0 then return GN.Nav.GoTo(to.map, to.x, to.y, to.z) end
+  Floor.want = true
+  API.Route(from, to, routeOpts(flags), function(res)
+    P("go: " .. describe(res))
+    show("route", res)
+  end)
+end
+
+-- Trips: walking, flight paths, boats, zeppelins, the tram and portals ---------------------------------------------------------------
+function C.trip(args)
+  local nums, flags = parseTarget(args)
+  local from = playerPoint()
+  if not from then return P("no position") end
+  local to
+  if #nums >= 2 then to = { map = from.map, x = nums[1], y = nums[2], z = nums[3] } else to = GN.MapPin() end
+  if not to then return P("usage: /gn trip [x y] [go] [all] [noflight] [norides] [speed=N]  (no numbers: your map pin, which may be on another continent)") end
+  local TR = GN.Transport
+  if not (TR and TR.Has()) then return P("trip: the GrandNavigator_Data_Transport addon is not loaded") end
+  local o, go = {}, false
+  for _, f in ipairs(flags) do
+    local k, v = f:match("^(%w+)=([%d%.]+)$")
+    if k == "speed" then o.speed = tonumber(v)
+    elseif f == "go" then go = true
+    elseif f == "all" then o.allKnown = true
+    elseif f == "noflight" then o.noFlight = true
+    elseif f == "norides" then o.noRides = true end
+  end
+  TR.Refresh()
+  TR.Trip(from, to, o, function(res)
+    if not res.ok then return P("trip: no trip found (%s)", tostring(res.reason)) end
+    P("trip: about %s in all (walking %.1f yd/s%s)", TR.Clock(res.seconds), res.speed, res.allKnown and "; no flight masters learned yet, so all are assumed known: open a flight master's map once to record yours" or "")
+    for _, line in ipairs(TR.Describe(res)) do P("  " .. line) end
+    GN.trip = res
+    if go then
+      local first = res.legs[1]
+      if first and first.kind == "walk" then GN.Nav.GoTo(first.a.map, first.b.x, first.b.y, first.b.z, "trip")
+      elseif first then P("trip: the first leg is not a walk: go to the %s", tostring(first.a.name or first.kind)) end
+    end
+  end)
+end
+
+-- Test mode and the waypoint path -----------------------------------------------------------------------------------------------
+function C.test(args)
+  if args == "on" then Test.Toggle(true) elseif args == "off" then Test.Toggle(false) else Test.Toggle() end
+end
+
+function C.a(args)
+  local nums = parseTarget(args)
+  if #nums >= 2 then Test.SetEnd("a", nums[1], nums[2]) else Test.SetEnd("a") end
+end
+
+function C.b(args)
+  local nums = parseTarget(args)
+  if #nums >= 2 then return Test.SetEnd("b", nums[1], nums[2]) end
+  if args:find("pin") then
+    local pin = GN.MapPin()
+    if not pin then return P("no map pin: set a waypoint on the world map first") end
+    return Test.SetEnd("b", pin.x, pin.y)
+  end
+  Test.SetEnd("b")
+end
+
+function C.draw(args)
+  local sub, rest = args:match("^(%S*)%s*(.-)$")
+  if sub == "start" or sub == "clear" then return Test.Clear() end
+  if sub == "undo" then return Test.Undo() end
+  if sub == "add" or sub == "" then return Test.Here() end
+  if sub == "check" then return Test.Check() end
+  if sub == "route" then Test.Recompute(); return P("routing %d waypoints", #Test.wps) end
+  if sub == "save" then return Test.Save(rest) end
+  if sub == "load" then return Test.Load(rest) end
+  if sub == "list" then
+    local names = Test.Names()
+    if #names == 0 then return P("no saved paths") end
+    for _, k in ipairs(names) do P("  %s (%d waypoints)", k, #GN.DB().paths[k].points) end
+    return
+  end
+  P("/gn draw add|undo|clear|route|check|save N|load N|list")
+end
+
+-- Walk recorder ----------------------------------------------------------------------------------------------------------------
+function C.rec(args)
+  local sub, rest = args:match("^(%S*)%s*(.-)$")
+  local db = GN.DB()
+  if sub == "start" then
+    local name = GN.Rec.Start(rest)
+    return P("recording '%s' (every 0.5 s); /gn rec stop to finish", name)
+  elseif sub == "stop" then
+    if not GN.Rec.Stop() then return P("not recording") end
+    return
+  elseif sub == "show" and db.walks[rest] then
+    local pts = {}
+    for i, s in ipairs(db.walks[rest].samples) do pts[i] = { x = s[2], y = s[3], z = s[7] or 0 } end
+    Overlay.Set("walk", pts, { map = db.walks[rest].map, dots = false, thick = 2 })
+    return P("showing '%s'", rest)
+  elseif sub == "list" then
+    for k, v in pairs(db.walks) do P("  %s (%d samples)", k, #v.samples) end
+    return
+  end
+  P("/gn rec start [name] | stop | show name | list")
+end
+
+-- Display toggles -------------------------------------------------------------------------------------------------------------
+function C.labels(args) Overlay.labels = args ~= "off"; P("point labels %s", Overlay.labels and "on" or "off") end
+function C.mesh(args)
+  args = args or ""
+  local n = tonumber(args:match("%d+%.?%d*"))
+  if args:find("off") then Overlay.mesh = nil
+  else
+    Overlay.mesh = n or Overlay.mesh or 45
+    if args:find("tri") then Overlay.meshStyle = "tri" elseif args:find("outline") then Overlay.meshStyle = "outline" end
+    if args:find("all") then Overlay.meshAll = true elseif args:find("own") then Overlay.meshAll = false end
+  end
+  if Overlay.mesh then P("mesh view on, %d yd, style %s%s (/gn mesh off | N | tri | outline | all | own)", Overlay.mesh, tostring(Overlay.meshStyle or "outline"), Overlay.meshAll and ", all layers" or "")
+  else P("mesh view off") end
+  Overlay.Refresh()
+end
+function C.clear() GN.Reset() end
+function C.overlay() Overlay.Retry(); P("overlay restarted") end
+function C.cache(args)
+  local n = tonumber(args)
+  if n and n >= 2 then Mesh.maxTiles = n end
+  P("tile cache: %d tiles", Mesh.maxTiles)
+end
+
+function C.bar(args)
+  if args == "reset" then return GN.Bar.Reset() end
+  if args == "show" then return GN.Bar.Show(true) end
+  if args == "hide" then return GN.Bar.Show(false) end
+  GN.Bar.Show()
+end
+
+function C.diag() GN.Debug.Diag() end
+function C.debug() GN.Debug.Toggle() end
+
+function C.log(args)
+  local db = GN.DB()
+  local n = tonumber(args) or 8
+  for i = max(1, #db.log - n + 1), #db.log do
+    local r = db.log[i]
+    if r.kind == "route" then
+      P("%d route %s %.0f,%.0f -> %.0f,%.0f  %s", i, r.at, r.from.x, r.from.y, r.to.x, r.to.y, r.ok and format("%.0f yd %d pts, audit %s", r.length, #r.points, r.audit and (r.audit.off .. "/" .. r.audit.samples .. " off") or "-") or tostring(r.reason))
+    elseif r.kind == "testpath" then
+      P("%d testpath %s %d waypoints, %s yd", i, r.at, #r.waypoints, tostring(r.length))
+    else
+      P("%d %s %s", i, r.kind, r.at)
+    end
+  end
+  P("%d records; /reload or log out writes them to WTF\\...\\SavedVariables\\GrandNavigator.lua", #db.log)
+end
+
+function C.export()
+  local current = GN.lastRoute
+  if not (current and current.points) then return P("no route yet") end
+  local lines = { format("-- Grand Navigator route, %d points, %.1f yd", #current.points, current.length) }
+  for i, p in ipairs(current.points) do lines[#lines + 1] = format("%d  %.2f  %.2f  %.2f  %s", i, p.x, p.y, p.z, p.kind or "") end
+  GN.ShowText("Grand Navigator: last route", table.concat(lines, "\n"))
+end
+
+-- Built-in test suite: the cases from the offline comparison, so every build can be re-run in the same places.
+function C.suite(args)
+  local _, flags = parseTarget(args)
+  local o = optsFrom(flags)
+  o.log = true
+  local map = 0
+  P("suite (raw navmesh length in brackets):")
+  for _, case in ipairs(GN.SUITE) do
+    API.Route({ map = map, x = case[2][1], y = case[2][2] }, { map = map, x = case[3][1], y = case[3][2] }, o, function(res)
+      if res.ok then
+        P("  %s: %.0f yd [%d], %d pts, %.0f ms, audit %s", case[1], res.length, case[4], #res.points, res.ms, res.audit and (res.audit.off .. "/" .. res.audit.samples .. " off") or "-")
+      else
+        P("  %s: %s", case[1], tostring(res.reason))
+      end
+    end)
+  end
+end
+
+function GN.Cmd(line)
+  local cmd, args = (line or ""):match("^%s*(%S*)%s*(.-)%s*$")
+  cmd = cmd:lower()
+  if cmd == "" then cmd = "help" end
+  local fn = C[cmd]
+  if not fn then return P("unknown command '%s' (/gn help)", cmd) end
+  local ok, err = pcall(fn, args)
+  if not ok then P("error in /gn %s: %s", cmd, tostring(err)) end
+end
+
+SLASH_GRANDNAVIGATOR1, SLASH_GRANDNAVIGATOR2 = "/gn", "/grandnav"
+SlashCmdList["GRANDNAVIGATOR"] = function(msg) GN.Cmd(msg) end
+
+GN.On("PLAYER_LOGIN", function()
+  local map = GN.PlayerWorld()
+  P("v%s loaded. /gn help, /diag, /debug; the action bar is at the top of the screen. Mesh data for this map: %s", GN.version, tostring(map and Mesh.Has(map) or false))
+end)

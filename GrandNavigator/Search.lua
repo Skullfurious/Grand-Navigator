@@ -1,0 +1,487 @@
+-- Grand Navigator search: A* over the mesh's polygons between portal midpoints (Detour's recipe), then funnel string-pulling of
+-- the corridor, so every route point lies on the mesh. Steep ground is left only below where the route entered it (down-only), water
+-- costs SWIM yards a yard, and one-way drops are followed in their own direction.
+-- Search.Find(map, from, to, opts) -> result (see below). Run it inside GN.Run for frame-sliced work, or directly for a blocking call.
+
+local GN = GrandNavigator
+local Search, Mesh = GN.Search, GN.Mesh
+local sqrt, floor, abs, huge, max, min = math.sqrt, math.floor, math.abs, math.huge, math.max, math.min
+
+local SWIM = 3.0 -- a yard of water costs three yards of land: bridges and shores win unless the detour is more than three times the water crossed
+local RUN, GRAVITY = 7.0, 19.2911 -- a fall costs the time it takes at the client's gravity, run at the player's speed
+local GID = 65536
+-- Steep ground (50 to 61.6 degrees) is left only below where the route entered it (down-only), so mountains are cut into pieces you can
+-- leave but not enter. Search.Find (the wrapper at the end of this file) tries climbing steep ground at STEEP_UP times the cost of flat
+-- ground, and keeps the climbing route only when the down-only rule has no route or one at least CLIMB_GAIN times longer. opts.steepUp = false
+-- forces the down-only rule, a number forces climbing at that cost.
+local STEEP_UP = 2.5
+local CLIMB_GAIN = 2.5
+Search.STEEP_UP, Search.CLIMB_GAIN = STEEP_UP, CLIMB_GAIN
+Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 250000, drops = true }
+
+-- Binary heap on parallel arrays: key, f, g at push.
+local function newHeap() return { n = 0, k = {}, f = {}, g = {} } end
+local function push(h, key, f, g)
+  local n = h.n + 1
+  h.n = n
+  local hk, hf, hg = h.k, h.f, h.g
+  local i = n
+  while i > 1 do
+    local par = floor(i / 2)
+    if hf[par] <= f then break end
+    hk[i], hf[i], hg[i] = hk[par], hf[par], hg[par]
+    i = par
+  end
+  hk[i], hf[i], hg[i] = key, f, g
+end
+local function pop(h)
+  local n = h.n
+  local hk, hf, hg = h.k, h.f, h.g
+  local rk, rf, rg = hk[1], hf[1], hg[1]
+  local k, f, g = hk[n], hf[n], hg[n]
+  hk[n], hf[n], hg[n] = nil, nil, nil
+  n = n - 1
+  h.n = n
+  if n > 0 then
+    local i = 1
+    while true do
+      local c = i * 2
+      if c > n then break end
+      if c < n and hf[c + 1] < hf[c] then c = c + 1 end
+      if hf[c] >= f then break end
+      hk[i], hf[i], hg[i] = hk[c], hf[c], hg[c]
+      i = c
+    end
+    hk[i], hf[i], hg[i] = k, f, g
+  end
+  return rk, rf, rg
+end
+
+local function stateKey(gid, z, steep)
+  if not steep then return gid * 4096 end
+  local q = floor(z * 2 + 0.5) + 1024
+  if q < 0 then q = 0 elseif q > 4095 then q = 4095 end
+  return gid * 4096 + q
+end
+
+local function tri2(ax, ay, bx, by, cx, cy) return (cx - ax) * (by - ay) - (bx - ax) * (cy - ay) end
+
+-- Simple stupid funnel. portals[i] = { lx, ly, lz, rx, ry, rz } for i = 1..n; start and goal are { x, y, z }. Returns { {x, y, z}, ... }.
+local function funnel(start, goal, portals)
+  local n = #portals
+  local P = { [0] = { start[1], start[2], start[3], start[1], start[2], start[3] } }
+  for i = 1, n do P[i] = portals[i] end
+  P[n + 1] = { goal[1], goal[2], goal[3], goal[1], goal[2], goal[3] }
+  local path = { { start[1], start[2], start[3] } }
+  local ax, ay, az = start[1], start[2], start[3]
+  local lx, ly, lz, rx, ry, rz = ax, ay, az, ax, ay, az
+  local ai, li, ri = 0, 0, 0
+  local i = 1
+  local guard = 0
+  while i <= n + 1 do
+    guard = guard + 1
+    if guard > 8 * (n + 2) + 100 then break end
+    local pr = P[i]
+    local plx, ply, plz, prx, pry, prz = pr[1], pr[2], pr[3], pr[4], pr[5], pr[6]
+    local restart = false
+    if tri2(ax, ay, rx, ry, prx, pry) <= 0 then
+      if (ax == rx and ay == ry) or tri2(ax, ay, lx, ly, prx, pry) > 0 then
+        rx, ry, rz, ri = prx, pry, prz, i
+      else
+        path[#path + 1] = { lx, ly, lz }
+        ax, ay, az, ai = lx, ly, lz, li
+        lx, ly, lz, rx, ry, rz = ax, ay, az, ax, ay, az
+        li, ri = ai, ai
+        i = ai + 1
+        restart = true
+      end
+    end
+    if not restart then
+      if tri2(ax, ay, lx, ly, plx, ply) >= 0 then
+        if (ax == lx and ay == ly) or tri2(ax, ay, rx, ry, plx, ply) < 0 then
+          lx, ly, lz, li = plx, ply, plz, i
+        else
+          path[#path + 1] = { rx, ry, rz }
+          ax, ay, az, ai = rx, ry, rz, ri
+          lx, ly, lz, rx, ry, rz = ax, ay, az, ax, ay, az
+          li, ri = ai, ai
+          i = ai + 1
+          restart = true
+        end
+      end
+    end
+    if not restart then i = i + 1 end
+  end
+  local last = path[#path]
+  if last[1] ~= goal[1] or last[2] ~= goal[2] then path[#path + 1] = { goal[1], goal[2], goal[3] } end
+  return path
+end
+
+-- Result ---------------------------------------------------------------------------------------------------------------
+-- { ok = true, points = { {x, y, z, kind}, ... }, length, length3d, cost, corridor = { gid, ... }, from = gid, to = gid,
+--   fromCands, toCands (how many layers the ends could stand on), snapFrom, snapTo (yd off the mesh), expansions, ms, tiles }
+-- { ok = false, reason = "no_data" | "start_off_mesh" | "goal_off_mesh" | "unreachable" | "limit" | "tile_missing", ... }
+-- kind is nil for an ordinary corner, "drop" where a fall starts and "land" where it ends.
+
+local function ends(map, pt, polys, snap, opts, which)
+  local list = {}
+  if polys and #polys > 0 then
+    for _, gid in ipairs(polys) do
+      local t, p = Mesh.Of(map, gid)
+      if t then
+        local d, cx, cy = Mesh.Distance(t, p, pt.x, pt.y)
+        list[#list + 1] = { gid = gid, x = cx, y = cy, z = Mesh.Height(t, p, cx, cy), d = d, water = Mesh.Water(t, p), steep = Mesh.Steep(t, p) }
+      end
+    end
+  else
+    list = Mesh.OpenOnly(map, Mesh.Candidates(map, pt.x, pt.y, pt.z, snap))
+  end
+  return list
+end
+
+local function findOnce(map, from, to, opts)
+  opts = opts or {}
+  local def = Search.defaults
+  local inset = opts.inset or def.inset
+  local swim = opts.swim or def.swim
+  local snap = opts.snap or def.snap
+  local limit = opts.limit or def.limit
+  local climb = opts.steepUp
+  if not climb or climb <= 0 then climb = nil elseif climb < 1 then climb = 1 end
+  local useDrops = opts.drops
+  if useDrops == nil then useDrops = def.drops end
+  local t0 = GN.clock()
+  local mem0 = collectgarbage and collectgarbage("count") or 0
+  if not Mesh.Has(map) then return { ok = false, reason = "no_data" } end
+
+  local pinned, pinnedSet = {}, {}
+  local function touch(t)
+    if not pinnedSet[t.idx] then pinnedSet[t.idx] = true; pinned[#pinned + 1] = Mesh.Pin(map, t) end
+    return t
+  end
+  local function unpin() for _, k in ipairs(pinned) do Mesh.Unpin(k) end end
+  local function fail(reason, extra)
+    unpin()
+    local r = extra or {}
+    r.ok, r.reason, r.ms = false, reason, GN.clock() - t0
+    return r
+  end
+
+  local starts = ends(map, from, opts.fromPolys, snap, opts, "from")
+  if #starts == 0 then return fail("start_off_mesh") end
+  local goals = ends(map, to, opts.toPolys, snap, opts, "to")
+  if #goals == 0 then return fail("goal_off_mesh") end
+  local goalSet = {}
+  for _, g in ipairs(goals) do goalSet[g.gid] = g end
+  local gx, gy = to.x, to.y
+
+  local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
+  local climbedTo = {} -- states reached by climbing steep ground
+  local heap = newHeap()
+  for _, s in ipairs(starts) do
+    local key = stateKey(s.gid, s.z, s.steep and not climb)
+    if not g[key] then
+      g[key], ax[key], ay[key], az[key] = 0, s.x, s.y, s.z
+      push(heap, key, sqrt((s.x - gx) ^ 2 + (s.y - gy) ^ 2), 0)
+    end
+  end
+
+  local bestTotal, bestKey, bestGoal = huge, nil, nil
+  local expansions = 0
+  while heap.n > 0 do
+    local key, f, gv = pop(heap)
+    if f >= bestTotal then break end
+    if gv <= g[key] then
+      expansions = expansions + 1
+      if expansions % 256 == 0 then
+        GN.Slice()
+        if expansions > limit then return fail("limit", { expansions = expansions }) end
+      end
+      local gid = floor(key / 4096)
+      local t, p = Mesh.Of(map, gid)
+      if not t then return fail("tile_missing") end
+      touch(t)
+      local kx, ky = ax[key], ay[key]
+      local water = Mesh.Water(t, p)
+      local wf = water and swim or 1
+      local goal = goalSet[gid]
+      if goal then
+        local total = gv + sqrt((kx - goal.x) ^ 2 + (ky - goal.y) ^ 2) * wf
+        if total < bestTotal then bestTotal, bestKey, bestGoal = total, key, goal end
+      end
+      local steepU = Mesh.Steep(t, p)
+      local ls, nb, x1, y1, x2, y2 = t.ls, t.nb, t.x1, t.y1, t.x2, t.y2
+      for k = ls[p], ls[p + 1] - 1 do
+        local w = nb[k]
+        -- Cost point on the shared edge: where the straight line to the goal crosses it (middle when parallel), kept off the ends.
+        -- Midpoints made large polygons look like zigzags, so the cheapest corridor was not the shortest one.
+        local ex, ey = x2[k] - x1[k], y2[k] - y1[k]
+        local dx, dy = gx - kx, gy - ky
+        local den = dx * ey - dy * ex
+        local u = 0.5
+        if abs(den) > 1e-9 then
+          u = ((x1[k] - kx) * dy - (y1[k] - ky) * dx) / den
+          if u < 0.1 then u = 0.1 elseif u > 0.9 then u = 0.9 end
+        end
+        local mx, my = x1[k] + ex * u, y1[k] + ey * u
+        local blocked = false
+        if steepU and not climb and Mesh.Height(t, p, mx, my) > az[key] + 0.01 then blocked = true end
+        if not blocked then
+          local tw, pw = Mesh.Of(map, w)
+          if tw then
+            touch(tw)
+            if not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
+              local steepW = Mesh.Steep(tw, pw) and not climb
+              local z = steepW and Mesh.Height(tw, pw, mx, my) or nil
+              local wl = wf
+              if climb and steepU and Mesh.Height(t, p, mx, my) > Mesh.Height(t, p, kx, ky) + 0.05 then wl = wf * climb end
+              local nd = gv + sqrt((kx - mx) ^ 2 + (ky - my) ^ 2) * wl
+              local wkey = stateKey(w, z, steepW)
+              local old = g[wkey]
+              if not old or nd < old then
+                g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, mx, my, z, nil, k
+                climbedTo[wkey] = (wl ~= wf) or nil
+                push(heap, wkey, nd + sqrt((mx - gx) ^ 2 + (my - gy) ^ 2), nd)
+              end
+            end
+          end
+        end
+      end
+      local dl = useDrops and t.drops[p]
+      if dl then
+        for _, d in ipairs(dl) do
+          local tw, pw = Mesh.Of(map, d.to)
+          if tw then
+            touch(tw)
+            if not d.snapped then
+              -- The baked ledge and landing points are raycast hits, up to half a yard off their polygons: put both on the mesh
+              -- (nearest point of the polygon, height from the polygon) so every point of a route lies on walkable surface.
+              local dist, cx, cy = Mesh.Distance(t, p, d.sx, d.sy)
+              if dist > 0 and cx then d.sx, d.sy = cx, cy end
+              d.sz = Mesh.Height(t, p, d.sx, d.sy)
+              dist, cx, cy = Mesh.Distance(tw, pw, d.ex, d.ey)
+              if dist > 0 and cx then d.ex, d.ey = cx, cy end
+              d.ez = Mesh.Height(tw, pw, d.ex, d.ey)
+              d.snapped = true
+            end
+            local fall = max(0, d.sz - d.ez)
+            local horiz = sqrt((d.ex - d.sx) ^ 2 + (d.ey - d.sy) ^ 2)
+            local nd = gv + sqrt((kx - d.sx) ^ 2 + (ky - d.sy) ^ 2) * wf + horiz + RUN * sqrt(2 * fall / GRAVITY)
+            local wkey = stateKey(d.to, d.ez, Mesh.Steep(tw, pw) and not climb)
+            local old = g[wkey]
+            if not old or nd < old then
+              g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, d.ex, d.ey, d.ez, d, nil
+              push(heap, wkey, nd + sqrt((d.ex - gx) ^ 2 + (d.ey - gy) ^ 2), nd)
+            end
+          end
+        end
+      end
+    end
+  end
+  if not bestKey then return fail("unreachable", { expansions = expansions, fromCands = #starts, toCands = #goals }) end
+
+  -- Corridor, start first.
+  local chain = {}
+  local key = bestKey
+  while key do
+    chain[#chain + 1] = key
+    key = parent[key]
+  end
+  for i = 1, floor(#chain / 2) do chain[i], chain[#chain + 1 - i] = chain[#chain + 1 - i], chain[i] end
+  local climbs = 0
+  for i = 2, #chain do if climbedTo[chain[i]] then climbs = climbs + 1 end end
+  local startState = chain[1]
+  local startC
+  for _, s in ipairs(starts) do if stateKey(s.gid, s.z, s.steep and not climb) == startState then startC = s break end end
+  local sp = { startC.x, startC.y, startC.z }
+  local gp = { bestGoal.x, bestGoal.y, bestGoal.z }
+
+  local points = { }
+  local portals, segStart = {}, sp
+  local corridor = {}
+  local function emit(list)
+    for _, q in ipairs(list) do
+      local last = points[#points]
+      if not (last and abs(last.x - q[1]) < 1e-4 and abs(last.y - q[2]) < 1e-4 and abs(last.z - q[3]) < 1e-4) then
+        points[#points + 1] = { x = q[1], y = q[2], z = q[3] }
+      end
+    end
+  end
+  for i = 1, #chain do corridor[i] = floor(chain[i] / 4096) end
+  for i = 1, #chain - 1 do
+    local u, w = chain[i], chain[i + 1]
+    local drop = via[w]
+    if drop then
+      emit(funnel(segStart, { drop.sx, drop.sy, drop.sz }, portals))
+      points[#points].kind = "drop"
+      points[#points + 1] = { x = drop.ex, y = drop.ey, z = drop.ez, kind = "land" }
+      portals, segStart = {}, { drop.ex, drop.ey, drop.ez }
+    else
+      local tu, pu = Mesh.Of(map, floor(u / 4096))
+      local k = link[w]
+      local px1, py1, px2, py2 = tu.x1[k], tu.y1[k], tu.x2[k], tu.y2[k]
+      local mx, my = (px1 + px2) * 0.5, (py1 + py2) * 0.5
+      local cx, cy = Mesh.Centre(tu, pu)
+      local len = sqrt((px2 - px1) ^ 2 + (py2 - py1) ^ 2)
+      if len > 0 and inset > 0 then
+        local f = min(inset / len, 0.45)
+        px1, py1, px2, py2 = px1 + (px2 - px1) * f, py1 + (py2 - py1) * f, px2 + (px1 - px2) * f, py2 + (py1 - py2) * f
+      end
+      local z1, z2 = Mesh.Height(tu, pu, px1, py1), Mesh.Height(tu, pu, px2, py2)
+      if tri2(cx, cy, mx, my, px1, py1) < 0 then
+        portals[#portals + 1] = { px1, py1, z1, px2, py2, z2 }
+      else
+        portals[#portals + 1] = { px2, py2, z2, px1, py1, z1 }
+      end
+    end
+  end
+  emit(funnel(segStart, gp, portals))
+  if points[#points].kind == "land" and #points >= 1 and #portals == 0 and abs(points[#points].x - gp[1]) < 1e-4 and abs(points[#points].y - gp[2]) < 1e-4 then
+    -- the route ends on the landing itself
+  end
+
+  -- Smoothing: the funnel keeps a small inset from every corner, which leaves hooks and overshoots next to corners. Where a straight line
+  -- between two route points stays inside the corridor's polygons, the points between them are dropped. Drops and landings are kept.
+  do
+    local cp = {}
+    for i = 1, #corridor do
+      if i == 1 or corridor[i] ~= corridor[i - 1] then
+        local tt, pp = Mesh.Of(map, corridor[i])
+        if tt then
+          -- centre and radius, so a sample only tests the polygons it is near
+          local cx, cy = Mesh.Centre(tt, pp)
+          local r2 = 0
+          for k = tt.ps[pp], tt.ps[pp + 1] - 1 do
+            local vi = tt.pi[k]
+            local d2 = (tt.vx[vi] - cx) ^ 2 + (tt.vy[vi] - cy) ^ 2
+            if d2 > r2 then r2 = d2 end
+          end
+          cp[#cp + 1] = { tt, pp, cx, cy, (sqrt(r2) + 0.1) ^ 2, Mesh.Water(tt, pp) }
+        end
+      end
+    end
+    local tests = 0
+    local function inside(x, y)
+      tests = tests + 1
+      if tests % 400 == 0 then GN.Slice() end
+      for i = 1, #cp do
+        local c = cp[i]
+        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Inside(c[1], c[2], x, y) then return true end
+      end
+      for i = 1, #cp do
+        local c = cp[i]
+        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Distance(c[1], c[2], x, y) < 0.05 then return true end
+      end
+      return false
+    end
+    -- A sample is walkable when it lies in a corridor polygon, or on any other polygon at about the height the line has there (so the
+    -- line may cut across polygons the search did not use, but never onto another layer, a cliff, a steep ramp or the water test below).
+    local function walkable(x, y, z)
+      if inside(x, y) then return true end
+      for _, c in ipairs(Mesh.Candidates(map, x, y, nil, 0.05)) do
+        local t, pp = Mesh.Of(map, c.gid)
+        if t and abs(c.z - z) <= 1.0 and not Mesh.Steep(t, pp) and not Mesh.Cliff(t, pp) then return true end
+      end
+      return false
+    end
+    local function clear(a, b)
+      local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+      local n = floor(sqrt(dx * dx + dy * dy) / 1.0)
+      for s = 1, n do
+        local u = s / (n + 1)
+        if not walkable(a.x + dx * u, a.y + dy * u, a.z + dz * u) then return false end
+      end
+      return true
+    end
+    local out, i = { points[1] }, 1
+    while i < #points do
+      local a = points[i]
+      local jmax = i + 1
+      if not a.kind then
+        for j = min(#points, i + 8), i + 2, -1 do
+          local stop = false
+          for m = i + 1, j do if points[m].kind and m < j then stop = true break end end
+          if not stop and not points[j].kind and clear(a, points[j]) then jmax = j break end
+        end
+        if jmax == i + 1 and #points >= i + 2 then
+          -- allow ending on a drop or landing point too
+          local j = i + 2
+          if points[i + 1].kind == nil and points[j] and clear(a, points[j]) and not points[j].kind then jmax = j end
+        end
+      end
+      out[#out + 1] = points[jmax]
+      i = jmax
+    end
+    points = out
+
+    -- Water: a route point where the line enters the water and one where it leaves it, and every point records in .wet whether the
+    -- stretch to the next point is wet (the overlay draws those stretches blue).
+    local function wetAt(x, y)
+      for i = 1, #cp do
+        local c = cp[i]
+        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Inside(c[1], c[2], x, y) then return c[6] end
+      end
+      return nil
+    end
+    local res = {}
+    for i = 1, #points do
+      local a, b = points[i], points[i + 1]
+      res[#res + 1] = a
+      if b and not (a.kind == "drop") then
+        local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+        local n = floor(sqrt(dx * dx + dy * dy) / 0.5)
+        local state = wetAt(a.x, a.y) or false
+        a.wet = state
+        local lastX, lastY, lastZ = a.x, a.y, a.z
+        for k = 1, n do
+          local u = k / (n + 1)
+          local x, y = a.x + dx * u, a.y + dy * u
+          local w = wetAt(x, y)
+          if w ~= nil and w ~= state then
+            local mx, my, mz = (lastX + x) * 0.5, (lastY + y) * 0.5, a.z + dz * (u - 0.5 / (n + 1))
+            res[#res + 1] = { x = mx, y = my, z = mz, wet = w, water = w and "enter" or "leave" }
+            state = w
+          end
+          lastX, lastY, lastZ = x, y, a.z + dz * u
+        end
+      end
+    end
+    points = res
+  end
+
+  local flat, len3 = 0, 0
+  for i = 2, #points do
+    local a, b = points[i - 1], points[i]
+    local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+    if not (a.kind == "drop" and b.kind == "land") then flat = flat + sqrt(dx * dx + dy * dy) end
+    len3 = len3 + sqrt(dx * dx + dy * dy + dz * dz)
+  end
+  local tiles = #pinned
+  unpin()
+  return {
+    ok = true, points = points, length = flat, length3d = len3, cost = bestTotal, corridor = corridor,
+    from = corridor[1], to = corridor[#corridor], fromCands = #starts, toCands = #goals, fromLayers = #Mesh.Layers(starts), toLayers = #Mesh.Layers(goals),
+    snapFrom = startC.d, snapTo = bestGoal.d, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
+    memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs,
+  }
+end
+
+local function copyOpts(o, over)
+  local c = {}
+  for k, v in pairs(o) do c[k] = v end
+  for k, v in pairs(over) do c[k] = v end
+  return c
+end
+
+-- The search routes use: one search that may climb steep ground; when its route does not climb, it is also the down-only route and is
+-- returned. When it climbs, the down-only search runs (bounded by the first search's size) and wins unless it finds nothing or a route CLIMB_GAIN times longer.
+function Search.Find(map, from, to, opts)
+  opts = opts or {}
+  if opts.steepUp ~= nil then return findOnce(map, from, to, opts) end
+  local c = findOnce(map, from, to, copyOpts(opts, { steepUp = STEEP_UP }))
+  if not c.ok or (c.climbs or 0) == 0 then return c end
+  local o = findOnce(map, from, to, copyOpts(opts, { steepUp = false, limit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000) }))
+  if o.ok and o.length <= c.length * CLIMB_GAIN then return o end
+  c.climbed = true
+  return c
+end

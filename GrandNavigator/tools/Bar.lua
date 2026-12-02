@@ -1,0 +1,215 @@
+-- Grand Navigator action bar: every test tool as a button at the top of the screen, each with a tooltip that says what it does
+-- and which slash command it is. Drag the "GN" tab to move the bar; right-click the tab to hide it (/gn bar brings it back).
+-- Buttons that are switches light up while they are on; Debug pulses red while recording.
+
+local GN = GrandNavigator
+local Bar = {}
+GN.Bar = Bar
+local Test, Overlay, Floor, Debug, Rec = GN.Test, GN.Overlay, GN.Floor, GN.Debug, GN.Rec
+local min, max, floor = math.min, math.max, math.floor
+
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local BH, GAP, GROUP_GAP = 22, 3, 9
+local COLORS = {
+  path = { 0.25, 0.6, 0.95 }, route = { 0.95, 0.7, 0.2 }, view = { 0.35, 0.8, 0.5 }, floor = { 0.7, 0.5, 0.95 }, debug = { 0.95, 0.3, 0.3 },
+}
+
+local P = function(...) GN.Print(...) end
+local function cmd(line) GN.Cmd(line) end
+
+local loadIdx = 0
+local meshSizes = { 25, 45, 80 }
+
+-- Button definitions: label, group, width, tip = { title, text, command, right = "what a right-click does" }, click(btn, mouse), lit() ------
+local DEFS = {
+  { id = "bad", label = "Bad route", group = "debug", w = 66,
+    tip = { "Report a bad route", "Press this when the route on screen cannot be walked. It saves where you stand, which way you face, your floor, every point of the route and the mesh around you, and opens it as text to copy. /reload afterwards so the saved file can be read.", "/gn bad [note]" },
+    click = function() cmd("bad") end },
+  { id = "reset", label = "Reset", group = "route", w = 46,
+    tip = { "Reset all routes", "Removes the route, the destination and every drawn line. Ctrl+Shift+Left-click on the minimap, World Map or OpenMap, or setting a pin on the world map, starts a new route from where you stand.", "/gn clear" },
+    click = function() GN.Reset() end, lit = function() return GN.Nav and GN.Nav.dest ~= nil end },
+}
+
+-- Building -------------------------------------------------------------------------------------------------------------------------
+local frame, buttons = nil, {}
+Bar.buttons = buttons
+
+local function showTip(self)
+  local def = self.def
+  local tip = type(def.tip) == "function" and def.tip() or def.tip
+  GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+  GameTooltip:SetText(tip[1], 1, 1, 1)
+  GameTooltip:AddLine(tip[2], 0.85, 0.85, 0.85, true)
+  if def.lit then GameTooltip:AddLine("Now: " .. (def.lit() and "ON" or "off"), 0.4, 1, 0.5) end
+  GameTooltip:AddLine("Command: " .. tip[3], 0.5, 0.8, 1)
+  if tip.right and tip.right ~= "" then GameTooltip:AddLine("Right-click: " .. tip.right, 1, 0.82, 0.3, true) end
+  GameTooltip:Show()
+end
+
+Bar.ShowTip = showTip
+
+local function makeButton(parent, def)
+  local b = CreateFrame("Button", nil, parent)
+  b.def = def
+  b:SetSize(def.w or 40, BH)
+  local c = COLORS[def.group] or COLORS.path
+  b.border = b:CreateTexture(nil, "BACKGROUND")
+  b.border:SetPoint("TOPLEFT", -1, 1); b.border:SetPoint("BOTTOMRIGHT", 1, -1)
+  b.border:SetTexture(WHITE); b.border:SetVertexColor(c[1] * 0.7, c[2] * 0.7, c[3] * 0.7, 1)
+  b.bg = b:CreateTexture(nil, "BORDER")
+  b.bg:SetAllPoints(); b.bg:SetTexture(WHITE); b.bg:SetVertexColor(0.07, 0.08, 0.1, 0.94)
+  b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+  b.hl:SetAllPoints(); b.hl:SetTexture(WHITE); b.hl:SetVertexColor(1, 1, 1, 0.14)
+  b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  b.text:SetPoint("CENTER", 0, 0); b.text:SetText(def.label)
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  b:SetScript("OnClick", function(self, mouse)
+    local ok, err = pcall(def.click, self, mouse)
+    if not ok then P("button %s: %s", def.label, tostring(err)) end
+    Bar.Update()
+  end)
+  b:SetScript("OnEnter", showTip)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return b
+end
+
+function Bar.Layout()
+  if not frame then return end
+  local scale = frame:GetScale() or 1
+  local maxW = min(1240, (UIParent:GetWidth() * 0.94) / scale)
+  local x, y, rowW, lastGroup = 30, -3, 30, nil
+  for _, b in ipairs(buttons) do
+    local w = b:GetWidth()
+    local gap = (lastGroup and b.def.group ~= lastGroup) and GROUP_GAP or GAP
+    if x + gap + w > maxW then x, y = 30, y - (BH + 3); gap = 0 end
+    x = x + (x == 30 and 0 or gap)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
+    x = x + w
+    rowW = max(rowW, x)
+    lastGroup = b.def.group
+  end
+  frame:SetSize(rowW + 4, -y + BH + 3)
+end
+
+local function savePos()
+  local db = GN.DB()
+  local point, _, rel, x, y = frame:GetPoint(1)
+  db.opts.bar = { point = point, rel = rel, x = x, y = y, hidden = not frame:IsShown() }
+end
+
+function Bar.Build()
+  if frame or not CreateFrame then return end
+  frame = CreateFrame("Frame", "GrandNavigatorBar", UIParent)
+  Bar.frame = frame
+  frame:SetFrameStrata("HIGH")
+  frame:SetClampedToScreen(true)
+  frame:SetScale(0.95)
+  frame:SetMovable(true)
+  local pos = GN.DB().opts.bar
+  frame:ClearAllPoints()
+  if pos and pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0) else frame:SetPoint("TOP", UIParent, "TOP", 0, -6) end
+
+  local bg = frame:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints(); bg:SetTexture(WHITE); bg:SetVertexColor(0, 0, 0, 0.35)
+
+  local grip = CreateFrame("Button", nil, frame)
+  grip:SetSize(26, 22)
+  grip:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -3)
+  local gt = grip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  gt:SetPoint("CENTER"); gt:SetText("GN"); gt:SetTextColor(0.4, 0.8, 1)
+  Bar.gripText = gt
+  grip:RegisterForDrag("LeftButton")
+  grip:RegisterForClicks("RightButtonUp")
+  grip:SetScript("OnDragStart", function() frame:StartMoving() end)
+  grip:SetScript("OnDragStop", function() frame:StopMovingOrSizing(); savePos() end)
+  grip:SetScript("OnClick", function() frame:Hide(); savePos(); P("action bar hidden: /gn bar brings it back") end)
+  grip:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:SetText("Grand Navigator " .. GN.version, 1, 1, 1)
+    GameTooltip:AddLine("Drag to move the bar. Right-click to hide it (/gn bar shows it again, /gn bar reset puts it back at the top).", 0.85, 0.85, 0.85, true)
+    GameTooltip:Show()
+  end)
+  grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  for _, def in ipairs(DEFS) do buttons[#buttons + 1] = makeButton(frame, def) end
+  Bar.Layout()
+
+  local acc = 0
+  frame:SetScript("OnUpdate", function(_, dt)
+    acc = acc + dt
+    if acc < 0.25 then return end
+    acc = 0
+    Bar.Update()
+  end)
+  if pos and pos.hidden then frame:Hide() end
+  Bar.Update()
+end
+
+local pulse = false
+function Bar.Update()
+  if not frame then return end
+  pulse = not pulse
+  for _, b in ipairs(buttons) do
+    local def = b.def
+    local on = def.lit and def.lit() or false
+    local c = COLORS[def.group] or COLORS.path
+    if on then
+      local k = (def.pulse and pulse) and 0.6 or 1
+      b.bg:SetVertexColor(c[1] * 0.55 * k, c[2] * 0.55 * k, c[3] * 0.55 * k, 0.97)
+      b.text:SetTextColor(1, 1, 1)
+    else
+      b.bg:SetVertexColor(0.07, 0.08, 0.1, 0.94)
+      b.text:SetTextColor(1, 0.82, 0)
+    end
+  end
+  local n = #Test.wps
+  if Bar.gripText then Bar.gripText:SetText(n > 0 and ("GN " .. n) or "GN") end
+end
+
+function Bar.Show(on)
+  if not frame then Bar.Build() end
+  if not frame then return end
+  if on == nil then on = not frame:IsShown() end
+  frame:SetShown(on)
+  savePos()
+end
+
+function Bar.Reset()
+  if not frame then Bar.Build() end
+  frame:ClearAllPoints()
+  frame:SetPoint("TOP", UIParent, "TOP", 0, -6)
+  frame:Show()
+  savePos()
+end
+
+-- Save-as popup ----------------------------------------------------------------------------------------------------------------------
+function Bar.AskSave()
+  if #Test.wps == 0 then return P("nothing to save: place waypoints first") end
+  if not (StaticPopupDialogs and StaticPopup_Show) then return Test.Save("path " .. date("%H:%M:%S")) end
+  if not StaticPopupDialogs["GN_SAVEPATH"] then
+    StaticPopupDialogs["GN_SAVEPATH"] = {
+      text = "Save the path as:", button1 = ACCEPT or "Save", button2 = CANCEL or "Cancel", hasEditBox = 1, maxLetters = 40,
+      OnShow = function(self)
+        local eb = self.EditBox or self.editBox
+        if eb then eb:SetText("path " .. date("%H:%M:%S")); eb:HighlightText() end
+      end,
+      OnAccept = function(self)
+        local eb = self.EditBox or self.editBox
+        if eb then Test.Save(eb:GetText()) end
+      end,
+      EditBoxOnEnterPressed = function(self)
+        Test.Save(self:GetText())
+        self:GetParent():Hide()
+      end,
+      EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+      timeout = 0, whileDead = 1, hideOnEscape = 1,
+    }
+  end
+  StaticPopup_Show("GN_SAVEPATH")
+end
+
+GN.On("PLAYER_LOGIN", function()
+  local ok, err = pcall(Bar.Build)
+  if not ok then P("action bar could not be built: %s", tostring(err)) end
+end)
