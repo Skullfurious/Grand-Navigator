@@ -121,7 +121,7 @@ local function Seg(pool, anchor, x0, y0, x1, y1, c, thick, plain)
   if plain then
     l.line:SetColorTexture(c[1], c[2], c[3], 0.85); l.line:SetThickness(thick)
   else
-    l.case:SetColorTexture(0.04, 0.03, 0.02, 0.85); l.case:SetThickness(thick + 2.5)
+    l.case:SetColorTexture(0, 0, 0, 1); l.case:SetThickness(thick + 2.5)
     l.line:SetColorTexture(c[1], c[2], c[3], 1); l.line:SetThickness(thick)
   end
   l.case:ClearAllPoints(); l.line:ClearAllPoints()
@@ -191,6 +191,7 @@ local function Ordered()
   return list
 end
 
+Overlay.GREEN = { 0.25, 0.9, 0.35 } -- rides: flights, boats, trams
 Overlay.WATER = { 0.2, 0.55, 1 } -- a stretch of the route through water
 
 local function pointColor(layer, points, i)
@@ -249,7 +250,7 @@ local function DrawMini(map, wx, wy)
       if layer.dots then
         for i = 1, #pts do
           local px, py = Raw(pts[i].x, pts[i].y)
-          if Inside(px, py) then
+          if Inside(px, py) and (layer.dots ~= "ends" or i == 1 or i == #pts) then
             Dot(mini, "CENTER", px, py, (i == 1 or i == #pts or pts[i].kind == "wp") and Overlay.dotSize + 3 or Overlay.dotSize, pointColor(layer, pts, i), { 1, 1, 1 })
             if Overlay.labels or layer.labels then Label(mini, "CENTER", px, py, pts[i].label or i) end
           end
@@ -286,7 +287,7 @@ local function DrawWorld(map)
       for i = 1, #pts do
         local x, y = Project(pts[i].x, pts[i].y)
         if prevX and x and not (pts[i - 1].kind == "drop" and pts[i].kind == "land") then Seg(world, "TOPLEFT", prevX, prevY, x, y, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2) end
-        if x and layer.dots then
+        if x and layer.dots and (layer.dots ~= "ends" or i == 1 or i == #pts) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })
           if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].label or i) end
         end

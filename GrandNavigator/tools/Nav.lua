@@ -175,12 +175,12 @@ local function plan(first)
           local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
           for i = bi + 1, #old.points do kept[#kept + 1] = old.points[i] end
           old.points, old.length = kept, left
-          Overlay.Set("route", kept, { map = res.map })
+          Overlay.Set("route", kept, { map = res.map, dots = "ends", thick = 2.5 })
           return
         end
       end
       res.goalKey = d.map .. ":" .. d.x .. ":" .. d.y
-      Overlay.Set("route", res.points, { map = res.map })
+      Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 2.5 })
       GN.lastRoute = res
       if first then
         P("route: %.0f yd, %d points%s", res.length, #res.points, res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
@@ -307,7 +307,7 @@ GN.On("USER_WAYPOINT_UPDATED", function()
     local wp = C_Map.GetUserWaypoint()
     local rec = { map = pin.map, x = floor(pin.x), y = floor(pin.y) }
     if wp and wp.position then
-      rec.uiMap, rec.u, rec.v = wp.uiMapID, floor(wp.position.x * 10000) / 100, floor(wp.position.y * 10000) / 100
+      rec.uiMap, rec.mu, rec.mv = wp.uiMapID, floor(wp.position.x * 10000) / 100, floor(wp.position.y * 10000) / 100
       local okI, info = pcall(C_Map.GetMapInfo, wp.uiMapID)
       rec.mapName = okI and info and info.name or nil
       local okA, at = pcall(C_Map.GetMapInfoAtPosition, wp.uiMapID, wp.position.x, wp.position.y)
@@ -316,7 +316,7 @@ GN.On("USER_WAYPOINT_UPDATED", function()
       if okM and mp then rec.menethilU, rec.menethilV = floor(mp.x * 10000) / 100, floor(mp.y * 10000) / 100 end
     end
     GN.Log("pin", rec)
-    P("pin on %s %s,%s (%s) -> world %d, %d", tostring(rec.mapName), tostring(rec.u), tostring(rec.v), tostring(rec.under or "?"), rec.x, rec.y)
+    P("pin on %s %s,%s (%s) -> world %d, %d", tostring(rec.mapName), tostring(rec.mu), tostring(rec.mv), tostring(rec.under or "?"), rec.x, rec.y)
     Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
   elseif Nav.dest and Nav.dest.src == "pin" then
     Nav.Stop()

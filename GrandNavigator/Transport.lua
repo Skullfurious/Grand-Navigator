@@ -322,10 +322,94 @@ local function legText(l, i, n)
   return head .. string.format("take the %s at %s to %s (wait about %s, then ride)", l.kind, from, to, mmss(l.wait or 0))
 end
 
+-- Drawing the whole trip: rides as straight green lines with their duration, the walking legs after the first as searched routes (yellow, blue in water).
+local tripLayers = {}
+local KIND_NAME = { flight = "Flight", boat = "Boat", tram = "Tram", zeppelin = "Zeppelin", portal = "Portal" }
+local function clearTrip()
+  local O = GN.Overlay
+  for name in pairs(tripLayers) do if O then O.Clear(name) end end
+  tripLayers = {}
+end
+local tripToken = 0
+local function drawTrip(legs)
+  local O, API = GN.Overlay, GN.API
+  clearTrip()
+  tripToken = tripToken + 1
+  local tok = tripToken
+  if not (O and O.Set) then return end
+  for i, l in ipairs(legs) do
+    if l.kind ~= "walk" and l.a.map == l.b.map and l.kind ~= "portal" then
+      local name = "trip" .. i
+      local secs = l.seconds and mmss(l.seconds) or ""
+      O.Set(name, { { x = l.a.x, y = l.a.y, z = l.a.z or 0, label = "" }, { x = l.b.x, y = l.b.y, z = l.b.z or 0, label = (KIND_NAME[l.kind] or l.kind) .. " " .. secs } },
+        { map = l.a.map, color = O.GREEN, thick = 2.5, dots = "ends", labels = true })
+      tripLayers[name] = true
+    end
+  end
+  -- walking legs after the first one: searched one after another (the first is the autopath's own line)
+  local walks = {}
+  for i, l in ipairs(legs) do if l.kind == "walk" and i > 1 and l.a.map == l.b.map and (l.yards or 0) > 20 then walks[#walks + 1] = i end end
+  local k = 0
+  local function nextWalk()
+    k = k + 1
+    local i = walks[k]
+    if not i or tok ~= tripToken or not API then return end
+    local l = legs[i]
+    API.Route({ map = l.a.map, x = l.a.x, y = l.a.y, z = l.a.kind ~= "start" and l.a.z or nil }, { map = l.b.map, x = l.b.x, y = l.b.y, z = l.b.kind ~= "goal" and l.b.z or nil }, {}, function(res)
+      if tok ~= tripToken then return end
+      if res.ok and follow and follow.i ~= i then
+        local name = "trip" .. i
+        O.Set(name, res.points, { map = l.a.map, dots = "ends", thick = 2.5 })
+        tripLayers[name] = true
+      end
+      nextWalk()
+    end)
+  end
+  nextWalk()
+end
+
+-- Flight map: ring the node to click for the flight leg being followed.
+local glow
+local function highlightTaxi()
+  if not follow then return end
+  local l = follow.legs[follow.i]
+  if not l or l.kind ~= "flight" or not l.b.name then return end
+  local function key(n) return (tostring(n):match("^[^,]+") or ""):lower():gsub("%s+$", "") end
+  local want = key(l.b.name)
+  local found
+  for i = 1, (NumTaxiNodes and NumTaxiNodes() or 0) do
+    local nm = TaxiNodeName and TaxiNodeName(i)
+    if nm and key(nm) == want then found = _G["TaxiButton" .. i]; break end
+  end
+  if glow then glow:Hide() end
+  if found then
+    if not glow then
+      glow = CreateFrame("Frame", nil, UIParent)
+      glow:SetSize(56, 56)
+      local t = glow:CreateTexture(nil, "OVERLAY")
+      t:SetAllPoints()
+      t:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+      t:SetBlendMode("ADD")
+      t:SetVertexColor(0.3, 1, 0.4, 1)
+      glow:SetScript("OnUpdate", function(self, el)
+        self.t = (self.t or 0) + el
+        self:SetAlpha(0.55 + 0.45 * math.sin(self.t * 5))
+      end)
+    end
+    glow:SetParent(found)
+    glow:SetFrameLevel((found:GetFrameLevel() or 1) + 5)
+    glow:ClearAllPoints(); glow:SetPoint("CENTER", found, "CENTER", 0, 0)
+    glow:Show()
+  end
+  GN.Print("flight map: click %s", l.b.name)
+end
+
 local function advance()
   follow.i = follow.i + 1
   local l = follow.legs[follow.i]
+  if l and GN.Overlay and tripLayers["trip" .. follow.i] and l.kind == "walk" then GN.Overlay.Clear("trip" .. follow.i); tripLayers["trip" .. follow.i] = nil end
   if not l then
+    clearTrip()
     GN.Print("trip: arrived")
     follow = nil
     if GN.Nav and GN.Nav.Status then GN.Nav.Status("done", "Trip finished", 6) end
@@ -344,6 +428,7 @@ end
 function T.Follow(res)
   if not (res and res.ok and res.legs and #res.legs > 0) then return false end
   follow = { legs = res.legs, i = 0 }
+  drawTrip(res.legs)
   advance()
   return true
 end
@@ -351,6 +436,8 @@ end
 function T.StopFollow()
   if not follow then return end
   follow = nil
+  clearTrip()
+  if glow then glow:Hide() end
   if GN.Nav and GN.Nav.Status then GN.Nav.Status(nil) end
 end
 
@@ -444,6 +531,6 @@ if CreateFrame then
   if f.RegisterEvent then
     pcall(f.RegisterEvent, f, "TAXIMAP_OPENED")
     pcall(f.RegisterEvent, f, "PLAYER_ENTERING_WORLD")
-    f:SetScript("OnEvent", function() pcall(T.Refresh) end)
+    f:SetScript("OnEvent", function(_, ev) pcall(T.Refresh); if ev == "TAXIMAP_OPENED" then pcall(highlightTaxi) end end)
   end
 end

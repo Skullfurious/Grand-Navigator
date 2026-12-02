@@ -139,11 +139,15 @@ end
 function C.status()
   local map = GN.PlayerWorld()
   local n, polys = Mesh.Loaded(map or 0)
-  P("v%s  map %s  mesh data: %s  tiles in memory: %d (%d polygons, cap %d)  Lua memory: %.1f MB", GN.version, tostring(map), tostring(map and Mesh.Has(map)), n, polys, Mesh.maxTiles, collectgarbage("count") / 1024)
+  local out = {}
+  local function L(...) out[#out + 1] = format(...) end
+  L("Grand Navigator status  %s", date("%Y-%m-%d %H:%M:%S"))
+  L("v%s  map %s  mesh data: %s  tiles in memory: %d (%d polygons, cap %d)  Lua memory: %.1f MB", GN.version, tostring(map), tostring(map and Mesh.Has(map)), n, polys, Mesh.maxTiles, collectgarbage("count") / 1024)
   local f, cal = GN.FrameInfo()
-  P("axis frame %d (%s), floor: %s", f, cal and "confirmed against the map" or "not yet confirmed", Floor.state.known and format("known z %.1f (%s)", Floor.state.z or 0, Floor.state.how) or format("%s, %d layers", Floor.state.how, Floor.state.layers or 0))
-  P("test mode %s, %d waypoints, cliffs %s, drops %s, avoid water %s", Test.on and "ON" or "off", #Test.wps, tostring(Test.opts.cliffs), tostring(Test.opts.drops), tostring(Test.opts.noWater))
-  if GN.Debug and GN.Debug.StatusLines then for _, line in ipairs(GN.Debug.StatusLines()) do P("%s", line) end end
+  L("axis frame %d (%s), floor: %s", f, cal and "confirmed against the map" or "not yet confirmed", Floor.state.known and format("known z %.1f (%s)", Floor.state.z or 0, Floor.state.how) or format("%s, %d layers", Floor.state.how, Floor.state.layers or 0))
+  L("test mode %s, %d waypoints, cliffs %s, drops %s, avoid water %s", Test.on and "ON" or "off", #Test.wps, tostring(Test.opts.cliffs), tostring(Test.opts.drops), tostring(Test.opts.noWater))
+  if GN.Debug and GN.Debug.StatusLines then for _, line in ipairs(GN.Debug.StatusLines()) do out[#out + 1] = line end end
+  GN.ShowText("Grand Navigator: status (Ctrl+A, Ctrl+C to copy)", table.concat(out, "\n"))
 end
 
 function C.pos()
