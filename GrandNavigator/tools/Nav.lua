@@ -12,7 +12,7 @@ GN.Nav = Nav
 
 Nav.ARRIVE = 5        -- yards from the goal that count as arrived
 Nav.OFF = 8           -- yards from the drawn line that make a new plan necessary
-Nav.EVERY = 40        -- seconds between plans while the player stays on the line (a check that the route is still the best one)
+Nav.EVERY = 40        -- seconds between tries while there is no route yet
 Nav.TRIM = 4          -- yards walked before the drawn line is shortened to the player
 Nav.dest = nil        -- { map, x, y, z, failed }
 
@@ -243,21 +243,27 @@ function Nav.Stop(quiet)
   Overlay.Clear("route")
 end
 
+-- Route score: 100 while you stand on the drawn line, falling to 0 at Nav.OFF yards away from it. The line itself follows you every tenth of a second
+-- (its first point is where you stand, the part behind you is dropped) without any search; a new search runs only when the score stays at 0
+-- (you left the line), the destination or map changed, or the line is used up.
+Nav.score = nil
+local offTicks = 0
 function Nav.Install()
   if Nav.frame or not CreateFrame then return end
   Nav.frame = CreateFrame("Frame")
-  local acc = 0
+  local acc, lastDrawX, lastDrawY = 0, nil, nil
   Nav.frame:SetScript("OnUpdate", function(_, dt)
     local d = Nav.dest
-    if not d then return end
+    if not d then Nav.score = nil return end
     acc = acc + dt
-    if acc < 0.5 or planning then return end
+    if acc < 0.1 or planning then return end
     acc = 0
     local map, px, py = GN.PlayerWorld()
     if not map then return end
     local route = GN.lastRoute
     local timeUp = GetTime() - lastPlan >= Nav.EVERY
     if not (route and route.ok and route.points) then
+      Nav.score = nil
       if d.failed then
         -- a failed search costs 10 to 20 seconds of work: try again only after the player has moved well away from where it failed
         if timeUp and sqrt((px - lastX) ^ 2 + (py - lastY) ^ 2) > 300 then plan(false) end
@@ -265,15 +271,22 @@ function Nav.Install()
       return
     end
     local off, left, bi, q = along(route.points, px, py)
-    if not off or off > Nav.OFF or map ~= d.map or timeUp then
-      plan(false)
-    elseif route.length - left >= Nav.TRIM then
-      -- the player has walked on along the line: shorten it, no search needed
-      local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
+    if not off or map ~= d.map then Nav.score = 0; return plan(false) end
+    Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
+    if off > Nav.OFF then
+      offTicks = offTicks + 1
+      if offTicks >= 3 then offTicks = 0; return plan(false) end -- off the line for 0.3 s: search again
+      return
+    end
+    offTicks = 0
+    if left <= Nav.ARRIVE then return plan(false) end
+    -- on the line: the drawn line starts at the player and drops what lies behind, with no search
+    if not lastDrawX or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then
+      lastDrawX, lastDrawY = px, py
+      local kept = { { x = px, y = py, z = q.z, wet = q.wet } }
       for i = bi + 1, #route.points do kept[#kept + 1] = route.points[i] end
-      route.points, route.length = kept, left
+      route.points, route.length = kept, left + off
       Overlay.Set("route", kept, { map = route.map, dots = "ends", thick = 2.5 })
-      if left <= Nav.ARRIVE then plan(false) end
     end
   end)
 end

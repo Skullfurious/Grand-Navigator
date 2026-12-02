@@ -543,6 +543,7 @@ function Debug.StatusLines()
   local d = GN.Nav and GN.Nav.dest
   L("destination: %s", d and format("%s %d, %d (%s)%s", tostring(d.map), d.x, d.y, tostring(d.src), d.failed and (" FAILED " .. tostring(d.reason)) or "") or "none")
   local f = GN.Transport and GN.Transport.Following and GN.Transport.Following()
+  L("route score: %s", GN.Nav and GN.Nav.score and (GN.Nav.score .. " / 100") or "no route")
   L("trip being followed: %s", f and format("leg %s of %s", tostring(f.i), tostring(f.legs and #f.legs)) or "none")
   for _, t in ipairs(GN.tripLog or {}) do L("  trip check %s: %d yd, walk about %ds, trip %s (%s, %d legs)", t.at, t.dist, t.walk, tostring(t.trip and (t.trip .. "s") or "-"), t.why, t.legs) end
   local perf = GN.perf or {}
