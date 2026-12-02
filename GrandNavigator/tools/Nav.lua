@@ -65,19 +65,19 @@ local function statusUpdate()
     f:Show()
   elseif status.state and now < status.untilT then
     f.text:SetText(status.text)
-    if status.state == "done" then f.text:SetTextColor(0.4, 1, 0.4) else f.text:SetTextColor(1, 0.4, 0.4) end
+    if status.state == "done" then f.text:SetTextColor(0.4, 1, 0.4) elseif status.state == "info" then f.text:SetTextColor(0.5, 0.8, 1) else f.text:SetTextColor(1, 0.4, 0.4) end
     f:Show()
   else
     status.state = nil
     f:Hide()
   end
 end
-function Nav.Status(state, text)
+function Nav.Status(state, text, seconds)
   status.state, status.text = state, text
-  if state == "calc" then status.t0 = GetTime() else status.untilT = GetTime() + 5 end
+  if state == "calc" then status.t0 = GetTime() else status.untilT = GetTime() + (seconds or 5) end
   if not statusFrame and CreateFrame then
     local f = CreateFrame("Frame", "GrandNavigatorStatus", UIParent)
-    f:SetSize(340, 24)
+    f:SetSize(520, 24)
     f:SetPoint("TOP", UIParent, "TOP", 0, -110)
     f:SetFrameStrata("HIGH")
     f.bg = f:CreateTexture(nil, "BACKGROUND")
@@ -166,7 +166,7 @@ local function plan(first)
         if dist < 400 then base = base .. format(" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh marks slopes over 50 degrees as down-only)", dist) end
         if dist > 3000 and d.reason == "limit" then base = base .. " - gave up: too long to search on foot, or the mesh does not join the two spots"
         elseif dist >= 400 and d.reason == "limit" then base = base .. " - no walkable way found: the spot is probably cut off (water, steep ground or a closed area)" end
-        if dist > 1500 and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
+        if dist > 1500 and d.src ~= "trip" and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
           say("%s", base)
           return GN.Transport.Suggest({ map = d.map, x = px, y = py }, { map = d.map, x = d.x, y = d.y })
         end
@@ -190,6 +190,7 @@ local function plan(first)
 end
 
 function Nav.GoTo(map, x, y, z, src)
+  if src ~= "trip" and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
   Overlay.Clear("route")
   Nav.dest = { map = map, x = x, y = y, z = z, src = src or "go" }
@@ -202,6 +203,7 @@ function Nav.GoTo(map, x, y, z, src)
 end
 
 function Nav.Stop(quiet)
+  if not quiet and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if Nav.dest and not quiet then P("autopath stopped") end
   Nav.dest = nil
   GN.DB().dest = nil
@@ -273,6 +275,20 @@ end)
 GN.On("USER_WAYPOINT_UPDATED", function()
   local pin = GN.MapPin and GN.MapPin()
   if pin then
+    -- what the client says the pin is, next to where Menethil Harbor (-3792, -783) lies on the same map: a pin on Menethil must come out near it
+    local wp = C_Map.GetUserWaypoint()
+    local rec = { map = pin.map, x = floor(pin.x), y = floor(pin.y) }
+    if wp and wp.position then
+      rec.uiMap, rec.u, rec.v = wp.uiMapID, floor(wp.position.x * 10000) / 100, floor(wp.position.y * 10000) / 100
+      local okI, info = pcall(C_Map.GetMapInfo, wp.uiMapID)
+      rec.mapName = okI and info and info.name or nil
+      local okA, at = pcall(C_Map.GetMapInfoAtPosition, wp.uiMapID, wp.position.x, wp.position.y)
+      rec.under = okA and at and at.name or nil
+      local okM, _, mp = pcall(C_Map.GetMapPosFromWorldPos, 0, CreateVector2D(-3792.3, -783.3), wp.uiMapID)
+      if okM and mp then rec.menethilU, rec.menethilV = floor(mp.x * 10000) / 100, floor(mp.y * 10000) / 100 end
+    end
+    GN.Log("pin", rec)
+    P("pin on %s %s,%s (%s) -> world %d, %d", tostring(rec.mapName), tostring(rec.u), tostring(rec.v), tostring(rec.under or "?"), rec.x, rec.y)
     Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
   elseif Nav.dest and Nav.dest.src == "pin" then
     Nav.Stop()

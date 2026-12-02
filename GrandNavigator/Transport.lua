@@ -227,7 +227,7 @@ function T.Plan(from, to, opts)
     if u == G then break end
     for i = 1, n + 2 do
       local v = all[i]
-      if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] then
+      if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] and not (GN.Coarse and GN.Coarse.Connected(u.map, u, v) == false) then
         relax(u, v, walkSeconds(u, v, speed), { kind = "walk" })
       end
     end
@@ -296,10 +296,77 @@ function T.Suggest(from, to)
   T.Refresh()
   T.Trip(from, to, {}, function(res)
     if not res.ok then return GN.Print("trip: no trip found either (%s)", tostring(res.reason)) end
-    GN.Print("walking alone does not get there; a trip (flights, boats, portals) would take about %s. /gn trip %d %d lists the legs", T.Clock(res.seconds), math.floor(to.x), math.floor(to.y))
+    GN.Print("walking alone does not get there; following a trip (flights, boats, portals) of about %s (/gn stop cancels). /gn trip %d %d lists the legs", T.Clock(res.seconds), math.floor(to.x), math.floor(to.y))
     GN.trip = res
+    T.Follow(res)
   end)
   return true
+end
+
+-- Trip follower ---------------------------------------------------------------------------------------------------------
+-- Walks the legs of a trip one after another: a walk leg becomes an autopath to the next stop; a flight, boat, tram or portal leg shows what to
+-- take. A leg is finished when the player is near where it ends (the same place on the right map), so rides and flights need no events.
+local follow
+local function playerDist(p)
+  local map, x, y = GN.PlayerWorld()
+  if not map or map ~= p.map then return huge end
+  return sqrt((x - p.x) ^ 2 + (y - p.y) ^ 2)
+end
+
+local function legText(l, i, n)
+  local from, to = legName(l.a), legName(l.b)
+  local head = string.format("Trip %d/%d: ", i, n)
+  if l.kind == "walk" then return head .. string.format("walk to %s (about %.0f yd)", to, l.yards or 0) end
+  if l.kind == "flight" then return head .. string.format("fly from %s to %s (about %s): talk to the flight master", from, to, mmss(l.seconds or 0)) end
+  if l.kind == "portal" then return head .. string.format("take the portal at %s to %s", from, to) end
+  return head .. string.format("take the %s at %s to %s (wait about %s, then ride)", l.kind, from, to, mmss(l.wait or 0))
+end
+
+local function advance()
+  follow.i = follow.i + 1
+  local l = follow.legs[follow.i]
+  if not l then
+    GN.Print("trip: arrived")
+    follow = nil
+    if GN.Nav and GN.Nav.Status then GN.Nav.Status("done", "Trip finished", 6) end
+    return
+  end
+  local text = legText(l, follow.i, #follow.legs)
+  GN.Print(text)
+  if GN.Nav and GN.Nav.Status then GN.Nav.Status("info", text, 1800) end
+  if l.kind == "walk" and GN.Nav and GN.Nav.GoTo then
+    GN.Nav.GoTo(l.b.map, l.b.x, l.b.y, l.b.z, "trip")
+  elseif GN.Nav and GN.Nav.Stop and GN.Nav.dest then
+    GN.Nav.Stop(true)
+  end
+end
+
+function T.Follow(res)
+  if not (res and res.ok and res.legs and #res.legs > 0) then return false end
+  follow = { legs = res.legs, i = 0 }
+  advance()
+  return true
+end
+
+function T.StopFollow()
+  if not follow then return end
+  follow = nil
+  if GN.Nav and GN.Nav.Status then GN.Nav.Status(nil) end
+end
+
+function T.Following() return follow end
+
+if CreateFrame then
+  local acc = 0
+  local ticker = CreateFrame("Frame")
+  ticker:SetScript("OnUpdate", function(_, dt)
+    if not follow then return end
+    acc = acc + dt
+    if acc < 1 then return end
+    acc = 0
+    local l = follow.legs[follow.i]
+    if l and playerDist(l.b) <= (l.kind == "walk" and 25 or 120) then advance() end
+  end)
 end
 
 function T.Describe(trip)
@@ -322,16 +389,16 @@ function T.Describe(trip)
 end
 
 -- A trip with checked walking legs ---------------------------------------------------------------------------------------------
+local WALK_DETOUR = 1.15 -- tile-chain length to real walking distance
 local function checkWalk(l, speed)
-  local Search = GN.Search
-  if not (Search and l.a.map == l.b.map and GN.Mesh and GN.Mesh.Has(l.a.map)) then return "skip" end
-  local res = Search.Find(l.a.map, { x = l.a.x, y = l.a.y, z = l.a.kind ~= "start" and l.a.z or nil }, { x = l.b.x, y = l.b.y, z = l.b.kind ~= "goal" and l.b.z or nil }, { limit = 120000 })
-  if res.ok then
-    l.yards, l.seconds, l.estimate, l.route = res.length, res.length / speed, false, res
-    return "ok"
-  end
-  if res.reason == "unreachable" or res.reason == "limit" then return "blocked" end
-  return "skip" -- off the mesh or no data there: the estimate stays
+  local C = GN.Coarse
+  if not (C and l.a.map == l.b.map and C.Has(l.a.map)) then return "skip" end
+  local path, d = C.Path(l.a.map, l.a, l.b)
+  if not path then return "blocked" end
+  local straight = sqrt((l.a.x - l.b.x) ^ 2 + (l.a.y - l.b.y) ^ 2)
+  l.yards = math.max(straight * 1.05, d * WALK_DETOUR)
+  l.seconds, l.estimate = l.yards / speed, true
+  return "ok"
 end
 
 -- Plans, walks every walking leg of the plan through the navmesh search, and plans again without the walking links that failed.

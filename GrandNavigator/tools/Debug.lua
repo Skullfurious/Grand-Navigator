@@ -732,6 +732,16 @@ function Debug.BadRoute(note)
         if shownClicks >= 4 then break end
       end
     end
+    L("recent map pins (map the pin sits on, its position there, the zone under it, where Menethil Harbor lies on that map):")
+    local shownPins = 0
+    for i = #GN.DB().log, 1, -1 do
+      local r = GN.DB().log[i]
+      if r.kind == "pin" then
+        L("  %s uiMap %s (%s) at %s, %s under %s -> world %s, %s ; Menethil on that map is %s, %s", tostring(r.at), tostring(r.uiMap), tostring(r.mapName), tostring(r.u), tostring(r.v), tostring(r.under), tostring(r.x), tostring(r.y), tostring(r.menethilU), tostring(r.menethilV))
+        shownPins = shownPins + 1
+        if shownPins >= 4 then break end
+      end
+    end
     -- the walk so far if recording
     if Rec.Active() then L("walk recorder is running ('%s')", tostring(Rec.Name())) end
     local text = table.concat(out, "\n")

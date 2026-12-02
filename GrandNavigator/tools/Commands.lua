@@ -243,11 +243,7 @@ function C.trip(args)
     P("trip: about %s in all (walking %.1f yd/s%s)", TR.Clock(res.seconds), res.speed, res.allKnown and "; no flight masters learned yet, so all are assumed known: open a flight master's map once to record yours" or "")
     for _, line in ipairs(TR.Describe(res)) do P("  " .. line) end
     GN.trip = res
-    if go then
-      local first = res.legs[1]
-      if first and first.kind == "walk" then GN.Nav.GoTo(first.a.map, first.b.x, first.b.y, first.b.z, "trip")
-      elseif first then P("trip: the first leg is not a walk: go to the %s", tostring(first.a.name or first.kind)) end
-    end
+    if go then TR.Follow(res) end
   end)
 end
 

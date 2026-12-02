@@ -12,6 +12,8 @@ Mesh.lua
 Regions.lua
 Anchors.lua
 Floor.lua
+Coarse.lua
+CoarseData.lua
 Search.lua
 Api.lua
 Transport.lua

@@ -124,6 +124,7 @@ end
 -- kind is nil for an ordinary corner, "drop" where a fall starts and "land" where it ends.
 
 local GOAL_LOWER_PENALTY = 40
+local MAX_CLIMB_SLOPE = math.tan(math.rad(50)) -- rise over run of the steepest climb that is walked
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
   if polys and #polys > 0 then
@@ -184,6 +185,7 @@ local function findOnce(map, from, to, opts)
   local gx, gy = to.x, to.y
   -- weighted A*: a heuristic weight above 1 trades a slightly longer route for far fewer steps on long routes (1 = exact shortest)
   local hw = opts.hweight or 1
+  local allow = opts.allow -- optional set of tile indices the search may enter (Coarse.Corridor)
 
   local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
   local climbedTo = {} -- states reached by climbing steep ground
@@ -216,7 +218,14 @@ local function findOnce(map, from, to, opts)
       local wf = water and swim or 1
       local goal = goalSet[gid]
       -- a goal on a steep polygon is only reachable from above: walking up inside it is the slope the client refuses
-      if goal and not climb and Mesh.Steep(t, p) and Mesh.Height(t, p, goal.x, goal.y) > az[key] + 0.01 then goal = nil end
+      if goal and Mesh.Steep(t, p) then
+        if not climb then
+          if Mesh.Height(t, p, goal.x, goal.y) > az[key] + 0.01 then goal = nil end
+        else
+          local rise = Mesh.Height(t, p, goal.x, goal.y) - Mesh.Height(t, p, kx, ky)
+          if rise > 0.05 and rise > sqrt((goal.x - kx) ^ 2 + (goal.y - ky) ^ 2) * MAX_CLIMB_SLOPE then goal = nil end
+        end
+      end
       if goal then
         local total = gv + sqrt((kx - goal.x) ^ 2 + (ky - goal.y) ^ 2) * wf + (goal.pen or 0)
         if total < bestTotal then bestTotal, bestKey, bestGoal = total, key, goal end
@@ -238,8 +247,13 @@ local function findOnce(map, from, to, opts)
         local mx, my = x1[k] + ex * u, y1[k] + ey * u
         local blocked = false
         if steepU and not climb and Mesh.Height(t, p, mx, my) > az[key] + 0.01 then blocked = true end
+        if steepU and climb then
+          local rise = Mesh.Height(t, p, mx, my) - Mesh.Height(t, p, kx, ky)
+          if rise > 0.05 and rise > sqrt((mx - kx) ^ 2 + (my - ky) ^ 2) * MAX_CLIMB_SLOPE then blocked = true end
+        end
         if not blocked then
-          local tw, pw = Mesh.Of(map, w)
+          local tw, pw
+          if not allow or allow[floor(w / 65536)] then tw, pw = Mesh.Of(map, w) end
           if tw then
             touch(tw)
             if not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
@@ -489,10 +503,23 @@ end
 -- returned. When it climbs, the down-only search runs (bounded by the first search's size) and wins unless it finds nothing or a route CLIMB_GAIN times longer.
 function Search.Find(map, from, to, opts)
   opts = opts or {}
-  -- Steep polygons (50 to 61.6 degrees) are down-only: the client does not let a character walk up them, and a route that climbs one is not walkable
-  -- (seen in game on the hills north-west of Stormwind). Climbing stays available on request: opts.steepUp = Search.STEEP_UP.
+  -- Steep polygons (50 to 61.6 degrees) are down-only, except where the way up is gentle enough to walk: a climb across a steep polygon counts only when
+  -- the path itself rises at no more than MAX_CLIMB_SLOPE (stairs and ramps in cities are flagged steep but are walked at about 45 degrees; the 60 degree
+  -- hillside seen in game north-west of Stormwind is not). opts.steepUp = false forbids every climb.
   if opts.steepUp ~= nil then return findOnce(map, from, to, opts) end
-  if true then return findOnce(map, from, to, copyOpts(opts, { steepUp = false })) end
+  -- Long routes: the coarse tile graph answers "no walkable chain of tiles" at once and, otherwise, confines the search to the tiles along
+  -- the coarse path (widened); if that corridor fails the search runs again without it.
+  local C = GN.Coarse
+  if C and not opts.allow and not opts.noCoarse and C.Has(map) and from.x and to.x and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 1200 ^ 2 then
+    local path, why = C.Path(map, from, to)
+    if not path and why == "disconnected" then return { ok = false, reason = "unreachable", coarse = true, ms = 0, expansions = 0 } end
+    if path then
+      for _, ring in ipairs({ 0, 1, 3 }) do
+        local r = Search.Find(map, from, to, copyOpts(opts, { allow = C.Corridor(path, ring) }))
+        if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.corridor = ring; return r end
+      end
+    end
+  end
   local c = findOnce(map, from, to, copyOpts(opts, { steepUp = STEEP_UP }))
   if not c.ok or (c.climbs or 0) == 0 then return c end
   local o = findOnce(map, from, to, copyOpts(opts, { steepUp = false, limit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000) }))
