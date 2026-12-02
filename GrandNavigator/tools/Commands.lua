@@ -254,6 +254,24 @@ function C.trip(args)
   end)
 end
 
+-- What the client says about flight paths right now (works with the flight master's map open or shut): /gn taxi
+function C.taxi()
+  local TR = GN.Transport
+  local E = Enum and Enum.FlightPathState
+  P("C_TaxiMap: %s, Enum.FlightPathState: %s, taxi map open: %s", tostring(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes ~= nil), tostring(E ~= nil), tostring(NumTaxiNodes and NumTaxiNodes() or 0))
+  for _, ui in ipairs({ 1414, 1415 }) do
+    local ok, list = pcall(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes or function() end, ui)
+    local by, n = {}, 0
+    if ok and type(list) == "table" then for _, nd in ipairs(list) do n = n + 1; by[tostring(nd.state)] = (by[tostring(nd.state)] or 0) + 1 end end
+    local parts = {}
+    for k, v in pairs(by) do parts[#parts + 1] = k .. "=" .. v end
+    P("uiMap %d: %s, %d nodes (state:count) %s", ui, ok and "ok" or "error", n, table.concat(parts, " "))
+  end
+  local known = 0
+  for _ in pairs(TR.Known()) do known = known + 1 end
+  P("stored as discovered: %d (Reachable=%s Current=%s)", known, E and tostring(E.Reachable) or "?", E and tostring(E.Current) or "?")
+end
+
 -- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat, /gn notram
 for _, k in ipairs({ "flight", "zeppelin", "boat", "tram" }) do
   C["no" .. k] = function()
