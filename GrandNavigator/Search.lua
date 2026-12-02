@@ -125,6 +125,9 @@ end
 
 local GOAL_LOWER_PENALTY = 40
 local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in all (stairs and ramps); more is a hillside or a wall
+-- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
+-- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
+local HARD_COST = 1.6
 local MAX_CLIMB_SLOPE = math.tan(math.rad(50)) -- rise over run of the steepest climb that is walked
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
@@ -224,6 +227,7 @@ local function findOnce(map, from, to, opts)
       if opts.nearest then local dn = (kx - gx) ^ 2 + (ky - gy) ^ 2; if dn < nearD then nearD, nearKey = dn, key end end
       local water = Mesh.Water(t, p)
       local wf = water and swim or 1
+      if not water and Mesh.Hard(t, p) then wf = wf * (opts.comfort or HARD_COST) end
       local goal = goalSet[gid]
       -- a goal on a steep polygon is only reachable from above: walking up inside it is the slope the client refuses
       if goal and Mesh.Steep(t, p) then
@@ -582,10 +586,22 @@ function Search.Find(map, from, to, opts)
         if r then return r end
       end
       -- the tile chain (patch graph) is exact about what is walkable; the gate plan only guides the very long routes
+      local climbing
       for _, ring in ipairs(useGates and { 0, 1, 2 } or { 1, 3 }) do
         local allow = useGates and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
         local r = Search.Find(map, from, to, copyOpts(opts, { allow = allow }))
+        if r.ok and (r.climbs or 0) > 4 and not useGates then
+          -- a corridor route over many cliff faces (Searing Gorge to Ironforge): the corridor was drawn along that climb, so the walk round it is not in it.
+          -- Keep it, and let a search with no corridor say whether a way round exists.
+          r.ring = ring; climbing = r
+          break
+        end
         if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.ring = ring; return r end
+      end
+      if climbing then
+        local o = Search.Find(map, from, to, copyOpts(opts, { noCoarse = true, limit = 3 * (opts.limit or Search.defaults.limit) }))
+        if o.ok and o.length <= climbing.length * CLIMB_GAIN then return o end
+        return climbing
       end
     end
   end
@@ -616,7 +632,11 @@ function Search.Find(map, from, to, opts)
     return o.ok and o or c
   end
   if (c.climbs or 0) == 0 then return c end
-  local o = solve({ steepUp = false, limit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000) })
+  -- a route that climbs more than a few steep faces is a mountain crossing: the walk round it may be several times longer, so it gets a larger search before the
+  -- climb is believed (Searing Gorge to Ironforge climbed 23 cliff faces to save 2000 yards)
+  local oLimit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000)
+  if (c.climbs or 0) > 4 then oLimit = max(oLimit, 3 * (opts.limit or Search.defaults.limit)) end
+  local o = solve({ steepUp = false, limit = oLimit })
   if o.ok and o.length <= c.length * CLIMB_GAIN then return o end
   c.climbed = true
   return c
