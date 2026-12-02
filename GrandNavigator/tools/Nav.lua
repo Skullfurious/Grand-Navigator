@@ -131,7 +131,11 @@ local function plan(first)
       planning = false
       local walk = dist * 1.35 / TR.Speed()
       local rides = false
+      GN.tripLog = GN.tripLog or {}
       if res.ok then for _, l in ipairs(res.legs) do if l.kind ~= "walk" then rides = true end end end
+      local tl = GN.tripLog
+      tl[#tl + 1] = { at = date and date("%H:%M:%S") or "", dist = floor(dist), walk = floor(walk), trip = res.ok and floor(res.seconds) or nil, why = res.ok and (rides and "rides" or "walk only") or tostring(res.reason), legs = res.ok and #res.legs or 0 }
+      if #tl > 8 then table.remove(tl, 1) end
       if res.ok and rides and res.seconds < walk * 0.8 then
         Nav.Status(nil)
         GN.trip = res

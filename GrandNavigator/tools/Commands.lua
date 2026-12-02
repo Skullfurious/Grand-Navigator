@@ -143,6 +143,7 @@ function C.status()
   local f, cal = GN.FrameInfo()
   P("axis frame %d (%s), floor: %s", f, cal and "confirmed against the map" or "not yet confirmed", Floor.state.known and format("known z %.1f (%s)", Floor.state.z or 0, Floor.state.how) or format("%s, %d layers", Floor.state.how, Floor.state.layers or 0))
   P("test mode %s, %d waypoints, cliffs %s, drops %s, avoid water %s", Test.on and "ON" or "off", #Test.wps, tostring(Test.opts.cliffs), tostring(Test.opts.drops), tostring(Test.opts.noWater))
+  if GN.Debug and GN.Debug.StatusLines then for _, line in ipairs(GN.Debug.StatusLines()) do P("%s", line) end end
 end
 
 function C.pos()

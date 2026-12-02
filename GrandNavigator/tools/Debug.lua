@@ -526,6 +526,33 @@ end
 -- line to the next point stays on the mesh. Opens as text and is saved to GrandNavigatorDB.bad (last 20) for offline analysis.
 local function deg(rad) return rad * 180 / math.pi end
 
+-- A general health snapshot: what is loaded, what is being followed, the recent decisions. Used by /gn status, the Status button and every bad-route report.
+function Debug.StatusLines()
+  local out = {}
+  local function L(f, ...) out[#out + 1] = format(f, ...) end
+  local map = GN.PlayerWorld()
+  local n, polys = GN.Mesh.Loaded(map or 0)
+  L("status: v%s  map %s  mesh %s  tiles in memory %d (%d polys)  Lua %.1f MB", tostring(GN.version), tostring(map), tostring(map and GN.Mesh.Has(map)), n, polys, collectgarbage("count") / 1024)
+  local gl = GN.Gates and { GN.Gates.Has(0), GN.Gates.Has(1) }
+  L("shortcut table: %s   coarse graph: %s   transport data: %s", gl and (tostring(gl[1]) .. "/" .. tostring(gl[2]) .. " (EK/KA)") or "no module", GN.Coarse and (tostring(GN.Coarse.Has(0)) .. "/" .. tostring(GN.Coarse.Has(1))) or "no module", tostring(GN.Transport and GN.Transport.Has and GN.Transport.Has()))
+  if GN.Transport and GN.Transport.Known then
+    local k, c = GN.Transport.Known(), 0
+    for _ in pairs(k) do c = c + 1 end
+    L("flight masters known: %d%s", c, c == 0 and " (none stored: every master is assumed known)" or "")
+  end
+  local d = GN.Nav and GN.Nav.dest
+  L("destination: %s", d and format("%s %d, %d (%s)%s", tostring(d.map), d.x, d.y, tostring(d.src), d.failed and (" FAILED " .. tostring(d.reason)) or "") or "none")
+  local f = GN.Transport and GN.Transport.Following and GN.Transport.Following()
+  L("trip being followed: %s", f and format("leg %s of %s", tostring(f.i), tostring(f.legs and #f.legs)) or "none")
+  for _, t in ipairs(GN.tripLog or {}) do L("  trip check %s: %d yd, walk about %ds, trip %s (%s, %d legs)", t.at, t.dist, t.walk, tostring(t.trip and (t.trip .. "s") or "-"), t.why, t.legs) end
+  local perf = GN.perf or {}
+  for i = math.max(1, #perf - 4), #perf do
+    local p = perf[i]
+    L("  search %s %s %d yd, %d ms, exp %s%s", p.at, p.ok and "ok" or tostring(p.reason), p.dist, p.ms, tostring(p.exp), p.stitched and " (from the shortcut table)" or "")
+  end
+  return out
+end
+
 function Debug.BadRoute(note)
   local map, px, py = GN.PlayerWorld()
   if not map then return P("bad route: no player position") end
@@ -535,6 +562,7 @@ function Debug.BadRoute(note)
     local v, b, _, toc = GetBuildInfo()
     L("Grand Navigator BAD ROUTE report  %s  v%s  client %s build %s", rec.at, GN.version, tostring(v), tostring(b))
     if note and note ~= "" then L("note: %s", note) end
+    for _, line in ipairs(Debug.StatusLines()) do L("%s", line) end
     -- player
     local facing = GetPlayerFacing and GetPlayerFacing() or nil
     local cw = facing and (360 - deg(facing)) % 360 or nil

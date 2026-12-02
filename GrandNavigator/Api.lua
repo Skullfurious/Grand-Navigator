@@ -99,7 +99,7 @@ local function plan(from, to, opts)
   local perf = GN.perf or {}
   GN.perf = perf
   perf[#perf + 1] = { at = date and date("%H:%M:%S") or "?", ok = res.ok, reason = res.reason, ms = res.ms and math.floor(res.ms) or 0, exp = res.expansions, tiles = res.tiles,
-    dist = math.floor(sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)), len = res.length and math.floor(res.length), limit = o.limit, hw = o.hweight, climbed = res.climbed, cliffs = o.cliffs and true or nil, memKB = math.floor(collectgarbage("count") - memBefore) }
+    dist = math.floor(sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)), len = res.length and math.floor(res.length), limit = o.limit, hw = o.hweight, climbed = res.climbed, stitched = res.stitched, exp = res.expansions, cliffs = o.cliffs and true or nil, memKB = math.floor(collectgarbage("count") - memBefore) }
   while #perf > 30 do table.remove(perf, 1) end
   res.map, res.floorKnown, res.floorGuess = map, floorKnown, floorGuess
   res.fromPt, res.toPt = f, t
