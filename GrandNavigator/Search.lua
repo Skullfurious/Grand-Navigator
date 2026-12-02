@@ -188,10 +188,14 @@ local function findOnce(map, from, to, opts)
   for _, g in ipairs(goals) do goalSet[g.gid] = g end
   local gx, gy = to.x, to.y
   -- weighted A*: a heuristic weight above 1 trades a slightly longer route for far fewer steps on long routes (1 = exact shortest)
-  local hw = opts.hweight or 1
+  local hw = opts.hweight
   local hf = opts.hfun
   local function H(x, y) if hf then return hf(x, y) end return sqrt((x - gx) ^ 2 + (y - gy) ^ 2) * hw end
   local allow = opts.allow -- optional set of tile indices the search may enter (Coarse.Corridor)
+  local Roads = GN.Roads
+  local roadOn = Roads and opts.roads ~= false and Roads.Has(map) -- bare ground costs a little more than road: a route prefers the road when it is not much longer
+  -- bare ground costs up to 25% more than road, which makes the straight-line estimate too low: a little weight on it keeps the search from fanning out
+  if not hw then hw = roadOn and Roads.HW or 1 end
 
   local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
   local climbedTo = {} -- states reached by climbing steep ground
@@ -279,6 +283,7 @@ local function findOnce(map, from, to, opts)
               local z = steepW and Mesh.Height(tw, pw, mx, my) or nil
               local wl = wf
               if climb and steepU and Mesh.Height(t, p, mx, my) > Mesh.Height(t, p, kx, ky) + 0.05 then wl = wf * climb end
+              if roadOn and not water then wl = wl * Roads.Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5) end
               local nd = gv + sqrt((kx - mx) ^ 2 + (ky - my) ^ 2) * wl
               local wkey = stateKey(w, z, steepW)
               local old = g[wkey]
