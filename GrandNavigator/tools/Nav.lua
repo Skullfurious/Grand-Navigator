@@ -129,7 +129,9 @@ local function plan(first)
     Nav.job = TR.Trip({ map = map, x = px, y = py }, { map = d.map, x = d.x, y = d.y }, {}, function(res)
       if tokT ~= Nav.planToken or not Nav.dest then return end
       planning = false
-      local walk = dist * 1.35 / TR.Speed()
+      -- walking time: the shortcut table's length of the way round hills and water when it has one, else the straight line plus a quarter
+      local gp = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
+      local walk = (gp and gp.length or dist * 1.35) / TR.Speed()
       local rides = false
       GN.tripLog = GN.tripLog or {}
       if res.ok then for _, l in ipairs(res.legs) do if l.kind ~= "walk" then rides = true end end end
@@ -270,7 +272,7 @@ function Nav.Install()
       local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
       for i = bi + 1, #route.points do kept[#kept + 1] = route.points[i] end
       route.points, route.length = kept, left
-      Overlay.Set("route", kept, { map = route.map })
+      Overlay.Set("route", kept, { map = route.map, dots = "ends", thick = 2.5 })
       if left <= Nav.ARRIVE then plan(false) end
     end
   end)

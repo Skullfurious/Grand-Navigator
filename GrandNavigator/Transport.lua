@@ -337,14 +337,40 @@ local function drawTrip(legs)
   tripToken = tripToken + 1
   local tok = tripToken
   if not (O and O.Set) then return end
-  for i, l in ipairs(legs) do
-    if l.kind ~= "walk" and l.a.map == l.b.map and l.kind ~= "portal" then
-      local name = "trip" .. i
-      local secs = l.seconds and mmss(l.seconds) or ""
-      O.Set(name, { { x = l.a.x, y = l.a.y, z = l.a.z or 0, label = "" }, { x = l.b.x, y = l.b.y, z = l.b.z or 0, label = (KIND_NAME[l.kind] or l.kind) .. " " .. secs } },
-        { map = l.a.map, color = O.GREEN, thick = 2.5, dots = "ends", labels = true })
-      tripLayers[name] = true
+  local function ride(name, from, to, label)
+    O.Set(name, { { x = from.x, y = from.y, z = from.z or 0, label = "" }, { x = to.x, y = to.y, z = to.z or 0, label = label } }, { map = from.map, color = O.GREEN, thick = 2.5, dots = "ends", labels = true })
+    tripLayers[name] = true
+  end
+  local i = 1
+  while i <= #legs do
+    local l = legs[i]
+    local handled = false
+    if l.kind == "portal" and l.a.map ~= l.b.map then
+      -- a way underground or into another zone and back out (the Deeprun Tram): one green line across the surface map, from the entrance to the far exit
+      for j = i + 1, #legs do
+        if legs[j].kind == "portal" and legs[j].b.map == l.a.map then
+          local secs, what = 0, "Portal"
+          for q = i, j do
+            secs = secs + (legs[q].seconds or 0)
+            if legs[q].kind ~= "walk" and legs[q].kind ~= "portal" then what = KIND_NAME[legs[q].kind] or legs[q].kind end
+          end
+          ride("trip" .. i, l.a, legs[j].b, what .. " " .. mmss(secs))
+          i, handled = j, true
+          break
+        end
+      end
     end
+    if not handled and l.kind ~= "walk" then
+      if l.a.map == l.b.map and l.kind ~= "portal" then
+        ride("trip" .. i, l.a, l.b, (KIND_NAME[l.kind] or l.kind) .. " " .. mmss(l.seconds or 0))
+      elseif l.a.map ~= l.b.map then
+        -- across continents: a marked stop on each map
+        local what = KIND_NAME[l.kind] or l.kind
+        ride("trip" .. i, l.a, l.a, what .. " to " .. tostring(l.b.name or "another map") .. " " .. mmss(l.seconds or 0))
+        ride("trip" .. i .. "b", l.b, l.b, what .. " arrives here")
+      end
+    end
+    i = i + 1
   end
   -- walking legs after the first one: searched one after another (the first is the autopath's own line)
   local walks = {}
