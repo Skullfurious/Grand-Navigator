@@ -66,9 +66,8 @@ function T.Refresh()
       local ok, list = pcall(C_TaxiMap.GetAllTaxiNodes, ui)
       if ok and type(list) == "table" then
         for _, n in ipairs(list) do
-          -- with the taxi map open the client lists only the nodes the character has discovered (18 of 36 for a mid-level Alliance character);
-          -- the ones it calls unreachable are discovered too, just not joined to this master by a known route
-          if n.state == E.Reachable or n.state == E.Current or n.state == E.Unreachable then
+          -- Unreachable nodes are ones the map does not show at all (7 of 18 for an Alliance character at Stormwind): not discovered
+          if n.state == E.Reachable or n.state == E.Current then
             known[n.nodeID] = true
             seen = seen + 1
           end
