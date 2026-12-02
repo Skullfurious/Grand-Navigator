@@ -154,7 +154,7 @@ local function build(data, faction, known, allKnown)
       link({ from = a, to = b, cost = p[12] + PORTAL_WAIT, kind = "portal", name = p[1] })
     end
   end
-  return { V = V, fly = fly, byNode = byNode, edges = edges, faction = faction }
+  return { V = V, fly = fly, byNode = byNode, edges = edges, faction = faction, walkCache = {} }
 end
 
 local function graphFor(faction, known, allKnown)
@@ -230,10 +230,23 @@ function T.Plan(from, to, opts)
       if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] then
         local sec = walkSeconds(u, v, speed)
         local C = GN.Coarse
-        -- the tile chain says whether the two are joined on foot and how far round it really is (the way out of Ironforge is not the straight line over the mountain)
+        -- the tile chain says whether the two are joined on foot
         local d = C and C.Has(u.map) and C.NodeDist(u.map, u, v)
         if d ~= false then
           if d then sec = math.max(sec, d * 1.15 / speed) end
+          -- how far round it really is (the way out of Ironforge is not the straight line over the mountain): the shortcut table's length, asked only when
+          -- this walk would improve the plan, and kept
+          if dist[u.i] + sec < dist[v.i] and GN.Gates and GN.Gates.Has(u.map) then
+            -- only pairs of fixed stops are kept: the start and the goal differ from plan to plan
+            local key = (u.i <= n and v.i <= n) and (u.i .. ">" .. v.i) or nil
+            local real = key and g.walkCache[key]
+            if real == nil then
+              local gp = GN.Gates.Plan(u.map, u, v)
+              real = gp and gp.length / speed or false
+              if key then g.walkCache[key] = real end
+            end
+            if real then sec = math.max(sec, real) end
+          end
           relax(u, v, sec, { kind = "walk" })
         end
       end

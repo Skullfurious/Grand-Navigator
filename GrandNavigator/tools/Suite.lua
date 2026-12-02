@@ -49,6 +49,20 @@ local CASES = {
   { "Cenarion Hold to Gadgetzan", "Silithus to Tanaris.", "Cenarion Hold", "Gadgetzan" },
   { "Ratchet to Gadgetzan (walk)", "Barrens to Tanaris on foot, past a Horde town.", "Ratchet", "Gadgetzan", walk = true },
   { "Talonbranch Glade to Astranaar", "Felwood to Ashenvale.", "Talonbranch", "Astranaar" },
+  -- The same hard routes as the other faction (f = "H" or "A" pretends to be that faction: only its flight masters, zeppelins and boats are used).
+  { "Orgrimmar to Thunder Bluff (walk)", "Durotar, the Barrens and Mulgore on foot, long.", "Orgrimmar", "Thunder Bluff", walk = true, f = "H" },
+  { "Orgrimmar to Undercity", "The zeppelin; an Alliance player never gets it.", "Orgrimmar", "Undercity", f = "H" },
+  { "Undercity to Grom'gol", "Zeppelin to Stranglethorn.", "Undercity", "Grom'gol", f = "H" },
+  { "Orgrimmar to Booty Bay", "Zeppelin to Grom'gol, then a flight or a walk.", "Orgrimmar", "Booty Bay", f = "H" },
+  { "Crossroads to Ratchet (walk)", "A plain Barrens walk.", "Crossroads", "Ratchet", walk = true, f = "H" },
+  { "Sun Rock Retreat to Crossroads (walk)", "Stonetalon to the Barrens on foot.", "Sun Rock", "Crossroads", walk = true, f = "H" },
+  { "Tarren Mill to Hammerfall", "Hillsbrad to Arathi, Horde side.", "Tarren Mill", "Hammerfall", f = "H" },
+  { "Undercity to Kargath", "Tirisfal to the Badlands.", "Undercity", "Kargath", f = "H" },
+  { "Ratchet to Booty Bay", "The neutral boat: the same for both factions.", "Ratchet", "Booty Bay", f = "H" },
+  { "Stormwind to Auberdine", "Alliance boats and flights are not Horde's: expect no trip, or a long way round.", { 0, -8833, 479, nil, "Stormwind" }, "Auberdine", f = "H" },
+  { "Orgrimmar to Gadgetzan", "Starting in a Horde city: no Horde flights or zeppelins.", { 1, 1678, -4316, nil, "Orgrimmar" }, "Gadgetzan", f = "A" },
+  { "Orgrimmar to Ratchet", "Starting in a Horde city, on foot or by the Alliance's own rides only.", { 1, 1678, -4316, nil, "Orgrimmar" }, "Ratchet", f = "A" },
+  { "Gadgetzan to Ratchet", "Flights to the neutral port.", "Gadgetzan", "Ratchet", f = "H" },
 }
 Suite.cases = CASES
 
@@ -57,6 +71,7 @@ local function myFaction()
   local f = UnitFactionGroup and UnitFactionGroup("player")
   return f == "Horde" and "H" or f == "Alliance" and "A" or ""
 end
+local function cname(c) return (c.f == "H" and "[AS HORDE] " or c.f == "A" and "[AS ALLIANCE] " or "") .. c[1] end
 local function node(name)
   local T = GN.Transport
   if not (T and T.Has and T.Has() and T.data) then return nil end
@@ -86,8 +101,10 @@ end
 
 local function execute(c, done)
   local API, TR, O = GN.API, GN.Transport, GN.Overlay
-  local rec = { t0 = clock() }
+  local rec = { t0 = clock(), faction = c.f }
+  Suite.faction = c.f
   local a, b = resolve(c[3]), resolve(c[4])
+  Suite.faction = nil
   if not (a and b) then rec.ok, rec.reason, rec.kind = false, "a stop of this test is not in the transport data", "none"; rec.ms = 0; return done(rec) end
   rec.a, rec.b = a, b
   rec.dist = a.map == b.map and sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) or nil
@@ -107,10 +124,10 @@ local function execute(c, done)
     end)
   end
   local gp = a.map == b.map and GN.Gates and GN.Gates.Has(a.map) and GN.Gates.Plan(a.map, a, b)
-  local far = a.map ~= b.map or rec.dist > 2500 or (gp and gp.length > 2500 and gp.length > 1.8 * rec.dist)
+  local far = a.map ~= b.map or rec.dist > 1200 or (gp and gp.length > 1200 and gp.length > 1.8 * rec.dist)
   if a.map == b.map and (c.walk or not far or not (TR and TR.Has and TR.Has())) then return walk() end
   TR.Refresh()
-  TR.Trip({ map = a.map, x = a.x, y = a.y, z = a.z }, { map = b.map, x = b.x, y = b.y }, {}, function(res)
+  TR.Trip({ map = a.map, x = a.x, y = a.y, z = a.z }, { map = b.map, x = b.x, y = b.y }, { faction = c.f }, function(res)
     if my ~= token then return end
     rec.tripMs = clock() - rec.t0
     if not res.ok then
@@ -228,7 +245,7 @@ local function buildLog(final)
   L("%d tests: %d correct, %d incorrect, %d skipped; answers took %s in all", #CASES, ok, bad, skipped, secs(total))
   for i, r in ipairs(state.results) do
     L("")
-    L("#%d %s  [%s]", i, CASES[r.idx][1], r.verdict == "ok" and "CORRECT" or r.verdict == "bad" and "INCORRECT" or "SKIPPED")
+    L("#%d %s  [%s]", i, cname(CASES[r.idx]), r.verdict == "ok" and "CORRECT" or r.verdict == "bad" and "INCORRECT" or "SKIPPED")
     L("  intent: %s", CASES[r.idx][2])
     if r.rec then
       for line in summary(r.rec):gmatch("[^\n]+") do L("  %s", line) end
@@ -300,6 +317,13 @@ function Suite.Build()
   frame:SetScript("OnDragStart", frame.StartMoving); frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
   local edge = frame:CreateTexture(nil, "BACKGROUND"); edge:SetPoint("TOPLEFT", -1, 1); edge:SetPoint("BOTTOMRIGHT", 1, -1); edge:SetTexture(WHITE); edge:SetVertexColor(0.95, 0.3, 0.3, 1)
   local bg = frame:CreateTexture(nil, "BORDER"); bg:SetAllPoints(); bg:SetTexture(WHITE); bg:SetVertexColor(0.05, 0.05, 0.07, 0.96)
+  -- a strip across the top of the screen while a test pretends to be the other faction
+  local ban = CreateFrame("Frame", nil, UIParent)
+  ban:SetSize(520, 34); ban:SetPoint("TOP", UIParent, "TOP", 0, -56); ban:SetFrameStrata("FULLSCREEN_DIALOG")
+  ban.bg = ban:CreateTexture(nil, "BACKGROUND"); ban.bg:SetAllPoints(); ban.bg:SetTexture(WHITE)
+  ban.text = ban:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); ban.text:SetPoint("CENTER")
+  ban:Hide()
+  Suite.banner = ban
   frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal"); frame.title:SetPoint("TOPLEFT", 12, -10)
   frame.intent = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); frame.intent:SetPoint("TOPLEFT", 12, -30); frame.intent:SetWidth(536); frame.intent:SetJustifyH("LEFT")
   frame.body = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); frame.body:SetPoint("TOPLEFT", 12, -62); frame.body:SetWidth(536); frame.body:SetJustifyH("LEFT"); frame.body:SetJustifyV("TOP")
@@ -332,7 +356,7 @@ function Suite.Build()
   end)
   frame.btnLog = button(frame, "Log", 50, function() Suite.Log(false) end)
   Suite.frame = frame
-  frame.btnClose = button(frame, "Close", 56, function() token = token + 1; clearDrawing(); frame:Hide() end)
+  frame.btnClose = button(frame, "Close", 56, function() token = token + 1; clearDrawing(); Suite.banner:Hide(); frame:Hide() end)
   local x = 12
   for _, b in ipairs({ frame.btnStart, frame.btnOk, frame.btnBad, frame.btnSkip, frame.btnRerun, frame.btnMap, frame.btnLog, frame.btnClose }) do
     b:SetPoint("BOTTOMLEFT", x, 10); x = x + b:GetWidth() + 6
@@ -342,6 +366,14 @@ end
 
 show = function(mode)
   local f = frame
+  local bc = (mode == "running" or mode == "result") and CASES[state.i]
+  if bc and bc.f then
+    Suite.banner.bg:SetVertexColor(bc.f == "H" and 0.7 or 0.1, bc.f == "H" and 0.08 or 0.3, bc.f == "H" and 0.08 or 0.75, 0.92)
+    Suite.banner.text:SetText(format("TESTING AS %s (this character is %s)", bc.f == "H" and "HORDE" or "ALLIANCE", (UnitFactionGroup and UnitFactionGroup("player")) or "?"))
+    Suite.banner:Show()
+  else
+    Suite.banner:Hide()
+  end
   vis(f.btnStart, mode == "idle" or mode == "done")
   local res = mode == "result"
   vis(f.btnOk, res); vis(f.btnBad, res); vis(f.btnRerun, res)
@@ -353,12 +385,12 @@ show = function(mode)
     f.body:SetText("Correct = the route could be walked and is sensible. Incorrect = type what was wrong, then press Incorrect again. Log writes everything so far as text to copy.")
   elseif mode == "running" then
     local c = CASES[state.i]
-    f.title:SetText(format("%d/%d  %s", state.i, #CASES, c[1]))
+    f.title:SetText(format("%d/%d  %s", state.i, #CASES, cname(c)))
     f.intent:SetText(c[2])
     f.body:SetText("Planning...")
   elseif mode == "result" then
     local c = CASES[state.i]
-    f.title:SetText(format("%d/%d  %s", state.i, #CASES, c[1]))
+    f.title:SetText(format("%d/%d  %s", state.i, #CASES, cname(c)))
     f.intent:SetText(c[2])
     f.body:SetText(summary(state.rec) .. "\n\nThe route is drawn in yellow (blue in water, green for rides). Look at it on the map, then judge it.")
   else

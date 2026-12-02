@@ -12,7 +12,7 @@ local floor, sqrt, abs, huge = math.floor, math.sqrt, math.abs, math.huge
 local Coarse = { maps = {}, verts = {} }
 GN.Coarse = Coarse
 local T = 1600 / 3
-local MIN_COMP, MAX_COMPS, STEEP_SPAN = 25, 8, 15
+local MIN_COMP, MAX_COMPS, STEEP_SPAN = 25, 8, 1e9 -- no span limit: Stormwind's stairs are steep clusters too and a wrong 'not joined' here blocks real routes; the shortcut table decides how far round a walk is
 Coarse.MIN_COMP, Coarse.MAX_COMPS, Coarse.STEEP_SPAN = MIN_COMP, MAX_COMPS, STEEP_SPAN
 
 -- Patches of a tile: of[p] = patch number (1..8) of polygon p, 0 for none; list[k] = { centre x, centre y, polygons }. Biggest patch first.

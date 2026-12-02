@@ -122,7 +122,7 @@ local function plan(first)
   local TR = GN.Transport
   -- far by the straight line, or near but a long way round on foot (out of Ironforge): rides may beat the walk
   local around = first and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
-  local far = dist > 2500 or (around and around.length > 2500 and around.length > 1.8 * dist)
+  local far = dist > 1200 or (around and around.length > 1200 and around.length > 1.8 * dist)
   if first and far and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
     d.tripChecked = true
     planning = true
@@ -368,8 +368,9 @@ GN.On("USER_WAYPOINT_UPDATED", function()
   if pin then
     local wpc = C_Map.GetUserWaypoint()
     if wpc and wpc.position and (wpc.position.x <= 0.0005 or wpc.position.y <= 0.0005 or wpc.position.x >= 0.9995 or wpc.position.y >= 0.9995) then
-      GN.Log("pin", { ignored = "edge of the map", map = pin.map, x = floor(pin.x), y = floor(pin.y) })
-      return -- a pin on the very edge of a map is the client's way of saying 'no place here'
+      -- the client clamps a pin set beyond a map's edge onto the edge; it is still where you pointed, so route there and say so
+      GN.Log("pin", { edge = "edge of the map", map = pin.map, x = floor(pin.x), y = floor(pin.y) })
+      P("pin on the edge of its map: routing to world %d, %d", floor(pin.x), floor(pin.y))
     end
     -- what the client says the pin is, next to where Menethil Harbor (-3792, -783) lies on the same map: a pin on Menethil must come out near it
     local wp = C_Map.GetUserWaypoint()

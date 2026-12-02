@@ -552,12 +552,17 @@ function Search.Find(map, from, to, opts)
   if C and not opts.allow and not opts.noCoarse and C.Has(map) and from.x and to.x and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 600 ^ 2 then
     local path, why = C.Path(map, from, to, true)
     if not path and why == "off_graph" and not C.NodeNear(map, to) then return { ok = false, reason = "goal_off_mesh", coarse = true, ms = 0, expansions = 0 } end
-    if not path and why == "disconnected" then return { ok = false, reason = "unreachable", coarse = true, ms = 0, expansions = 0 } end
+    if not path and why == "disconnected" then
+      -- the tile graph is only a hint: before saying unreachable, a bounded real search (a graph that is wrong must not block a route that exists)
+      local r = Search.Find(map, from, to, copyOpts(opts, { noCoarse = true, limit = 40000, maxMs = 4000 }))
+      if r.ok then r.coarseWrong = true return r end
+      return { ok = false, reason = "unreachable", coarse = true, ms = r.ms or 0, expansions = r.expansions or 0 }
+    end
     if path then
       local plan = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, from, to)
       -- far apart, or near but a long way round on foot (the way out of Ironforge): the baked shortcuts answer
       local straight2 = (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2
-      local around = C.NodeDist(map, from, to, true)
+      local around = plan and plan.length -- the shortcut table's way round (real searches), not the tile chain
       local useGates = plan and (straight2 > 3500 ^ 2 or (around and around > 3500 and around > 2.2 * sqrt(straight2)))
       -- beyond about 3500 yd the exact search costs 100k+ expansions (seconds): answer from the baked table (near-shortest, up to ~30% longer)
       if plan and not opts.noGates and useGates then
