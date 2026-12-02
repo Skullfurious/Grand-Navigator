@@ -104,6 +104,7 @@ local function plan(first)
         -- one more try with cliff polygons allowed, so the message says whether the cliff filter is what blocks it
         local o = opts(false)
         o.cliffs = true
+        o.limit = 30000 -- a second full-size search only repeats the first one's wait
         API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o, function(r2)
           if r2.ok then
             d.cliffRoute = r2.length

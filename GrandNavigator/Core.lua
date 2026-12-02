@@ -44,7 +44,7 @@ end
 -- Jobs ------------------------------------------------------------------------------------------------------------
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
-GN.budget = 3
+GN.budget = 5
 local jobs, runner = {}, nil
 local sliceStart = 0
 local current

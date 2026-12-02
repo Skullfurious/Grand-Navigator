@@ -717,6 +717,10 @@ function Debug.BadRoute(note)
     rec.layerHistory = Overlay.WhyText(25)
     L("overlay layer history (what drew or removed each layer, newest last):")
     for line in rec.layerHistory:gmatch("[^\n]+") do L("  " .. line) end
+    L("recent searches (newest last; ms = time until the route came back, exp = search steps, mem = KB of Lua memory the search used; Lua total now %.0f KB):", collectgarbage("count"))
+    for _, p in ipairs(GN.perf or {}) do
+      L("  %s %s  %d yd straight, route %s yd, %d ms, exp %s of limit %s (heuristic x%.2f), tiles %s, mem %d KB%s%s", p.at, p.ok and "ok" or tostring(p.reason), p.dist, tostring(p.len), p.ms, tostring(p.exp), tostring(p.limit), p.hw or 1, tostring(p.tiles), p.memKB or 0, p.cliffs and " (cliffs retry)" or "", p.climbed and " (climbs steep ground)" or "")
+    end
     -- the walk so far if recording
     if Rec.Active() then L("walk recorder is running ('%s')", tostring(Rec.Name())) end
     local text = table.concat(out, "\n")

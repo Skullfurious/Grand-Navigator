@@ -86,7 +86,23 @@ local function plan(from, to, opts)
       end
     end
   end
+  if not o.limit then
+    -- a reachable goal needs about one step per yard of detour; a goal the mesh cannot join would otherwise run to the 250000 cap
+    local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
+    o.limit = math.min(GN.Search.defaults.limit, math.floor(20000 + 200 * d))
+  end
+  if not o.hweight then
+    -- exact shortest routes up to about 1200 yd; beyond that the heuristic weight rises to 1.6, which cut a 5500 yd route from 240000 steps to 35000 for the same length
+    local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
+    o.hweight = 1 + math.max(0, math.min(0.6, (d - 1200) / 2000))
+  end
+  local memBefore = collectgarbage("count")
   local res = GN.Search.Find(map, f, t, o)
+  local perf = GN.perf or {}
+  GN.perf = perf
+  perf[#perf + 1] = { at = date and date("%H:%M:%S") or "?", ok = res.ok, reason = res.reason, ms = res.ms and math.floor(res.ms) or 0, exp = res.expansions, tiles = res.tiles,
+    dist = math.floor(sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)), len = res.length and math.floor(res.length), limit = o.limit, hw = o.hweight, climbed = res.climbed, cliffs = o.cliffs and true or nil, memKB = math.floor(collectgarbage("count") - memBefore) }
+  while #perf > 30 do table.remove(perf, 1) end
   res.map, res.floorKnown, res.floorGuess = map, floorKnown, floorGuess
   res.fromPt, res.toPt = f, t
   if res.ok and opts.audit ~= false then res.audit = GN.Audit.Path(map, res.points, 1) end

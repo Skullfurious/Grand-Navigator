@@ -17,7 +17,7 @@ local GID = 65536
 local STEEP_UP = 2.5
 local CLIMB_GAIN = 2.5
 Search.STEEP_UP, Search.CLIMB_GAIN = STEEP_UP, CLIMB_GAIN
-Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 250000, drops = true }
+Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true }
 
 -- Binary heap on parallel arrays: key, f, g at push.
 local function newHeap() return { n = 0, k = {}, f = {}, g = {} } end
@@ -174,6 +174,8 @@ local function findOnce(map, from, to, opts)
   local goalSet = {}
   for _, g in ipairs(goals) do goalSet[g.gid] = g end
   local gx, gy = to.x, to.y
+  -- weighted A*: a heuristic weight above 1 trades a slightly longer route for far fewer steps on long routes (1 = exact shortest)
+  local hw = opts.hweight or 1
 
   local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
   local climbedTo = {} -- states reached by climbing steep ground
@@ -182,7 +184,7 @@ local function findOnce(map, from, to, opts)
     local key = stateKey(s.gid, s.z, s.steep and not climb)
     if not g[key] then
       g[key], ax[key], ay[key], az[key] = 0, s.x, s.y, s.z
-      push(heap, key, sqrt((s.x - gx) ^ 2 + (s.y - gy) ^ 2), 0)
+      push(heap, key, sqrt((s.x - gx) ^ 2 + (s.y - gy) ^ 2) * hw, 0)
     end
   end
 
@@ -241,7 +243,7 @@ local function findOnce(map, from, to, opts)
               if not old or nd < old then
                 g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, mx, my, z, nil, k
                 climbedTo[wkey] = (wl ~= wf) or nil
-                push(heap, wkey, nd + sqrt((mx - gx) ^ 2 + (my - gy) ^ 2), nd)
+                push(heap, wkey, nd + sqrt((mx - gx) ^ 2 + (my - gy) ^ 2) * hw, nd)
               end
             end
           end
@@ -271,7 +273,7 @@ local function findOnce(map, from, to, opts)
             local old = g[wkey]
             if not old or nd < old then
               g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, d.ex, d.ey, d.ez, d, nil
-              push(heap, wkey, nd + sqrt((d.ex - gx) ^ 2 + (d.ey - gy) ^ 2), nd)
+              push(heap, wkey, nd + sqrt((d.ex - gx) ^ 2 + (d.ey - gy) ^ 2) * hw, nd)
             end
           end
         end
