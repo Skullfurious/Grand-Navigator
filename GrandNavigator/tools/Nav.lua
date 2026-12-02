@@ -118,6 +118,30 @@ local function plan(first)
     GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
     return Nav.Stop(true)
   end
+  -- A far destination: a trip (flights, boats, tram, portals) may beat walking; if it does, follow it instead of drawing a walk.
+  local TR = GN.Transport
+  if first and dist > 2500 and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
+    d.tripChecked = true
+    planning = true
+    Nav.Status("calc")
+    TR.Refresh()
+    local tokT = Nav.planToken
+    Nav.job = TR.Trip({ map = map, x = px, y = py }, { map = d.map, x = d.x, y = d.y }, {}, function(res)
+      if tokT ~= Nav.planToken or not Nav.dest then return end
+      planning = false
+      local walk = dist * 1.35 / TR.Speed()
+      local rides = false
+      if res.ok then for _, l in ipairs(res.legs) do if l.kind ~= "walk" then rides = true end end end
+      if res.ok and rides and res.seconds < walk * 0.8 then
+        Nav.Status(nil)
+        GN.trip = res
+        P("a trip of about %s beats walking (about %s): following it (/gn stop cancels; /gn trip %d %d lists the legs)", TR.Clock(res.seconds), TR.Clock(walk), floor(d.x), floor(d.y))
+        return TR.Follow(res)
+      end
+      plan(true)
+    end)
+    return
+  end
   planning = true
   lastPlan, lastX, lastY = GetTime(), px, py
   local planT0 = GetTime()
