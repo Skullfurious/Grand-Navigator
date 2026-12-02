@@ -123,6 +123,7 @@ end
 -- { ok = false, reason = "no_data" | "start_off_mesh" | "goal_off_mesh" | "unreachable" | "limit" | "tile_missing", ... }
 -- kind is nil for an ordinary corner, "drop" where a fall starts and "land" where it ends.
 
+local GOAL_LOWER_PENALTY = 40
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
   if polys and #polys > 0 then
@@ -135,6 +136,13 @@ local function ends(map, pt, polys, snap, opts, which)
     end
   else
     list = Mesh.OpenOnly(map, Mesh.Candidates(map, pt.x, pt.y, pt.z, snap))
+    if which == "to" and pt.z == nil and #list > 1 then
+      -- a map click has no height: where several floors lie within reach (a bridge over a canal, a balcony), the walkable surface seen from above
+      -- is the highest one. Lower floors stay possible but cost GOAL_LOWER_PENALTY yards extra, so a goal under a bridge does not win over the bridge.
+      local top = -huge
+      for _, c in ipairs(list) do if c.z and c.z > top then top = c.z end end
+      for _, c in ipairs(list) do if c.z and top - c.z > 3 then c.pen = GOAL_LOWER_PENALTY end end
+    end
   end
   return list
 end
@@ -210,7 +218,7 @@ local function findOnce(map, from, to, opts)
       -- a goal on a steep polygon is only reachable from above: walking up inside it is the slope the client refuses
       if goal and not climb and Mesh.Steep(t, p) and Mesh.Height(t, p, goal.x, goal.y) > az[key] + 0.01 then goal = nil end
       if goal then
-        local total = gv + sqrt((kx - goal.x) ^ 2 + (ky - goal.y) ^ 2) * wf
+        local total = gv + sqrt((kx - goal.x) ^ 2 + (ky - goal.y) ^ 2) * wf + (goal.pen or 0)
         if total < bestTotal then bestTotal, bestKey, bestGoal = total, key, goal end
       end
       local steepU = Mesh.Steep(t, p)
