@@ -89,14 +89,10 @@ local function plan(from, to, opts)
   if not o.limit then
     -- a reachable goal needs about one step per yard of detour; a goal the mesh cannot join would otherwise run to the 250000 cap
     local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
-    o.limit = math.min(200000, math.floor(15000 + 60 * d)) -- real routes used up to about 50 steps per yard; each 100000 steps holds about 150 MB of Lua memory while it runs
+    o.limit = math.min(300000, math.floor(15000 + 100 * d)) -- routes seen in game and offline used up to about 90 steps per yard
   end
-  if not o.hweight then
-    -- exact shortest routes up to about 1200 yd; beyond that the heuristic weight rises to 1.3 (a weight of 1.6 made Morgan's Vigil to Thorium Point
-    -- take 957000 steps instead of 85000: weighted searches get lost in dead-end valleys)
-    local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
-    o.hweight = 1 + math.max(0, math.min(0.3, (d - 1200) / 6000))
-  end
+  -- Exact A* (heuristic weight 1). A weight above 1 found some long open routes sooner but sent others into dead-end valleys: Elwynn to the Redridge
+  -- hills took 265000 steps at 1.27 and 86000 at 1.0, Morgan's Vigil to Thorium Point 957000 at 1.6 and 85000 at 1.0.
   local memBefore = collectgarbage("count")
   local res = GN.Search.Find(map, f, t, o)
   local perf = GN.perf or {}
