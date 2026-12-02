@@ -86,13 +86,13 @@ local function Dot(pool, anchor, x, y, size, c, rim)
   local d = pool.dots[pool.nd]
   if not d then
     d = { border = pool.frame:CreateTexture(nil, "OVERLAY", nil, 3), fill = pool.frame:CreateTexture(nil, "OVERLAY", nil, 4) }
-    for _, tex in pairs(d) do
+    for key, tex in pairs({ border = d.border, fill = d.fill }) do
       tex:SetTexture(WHITE)
       if pool.frame.CreateMaskTexture then
         local m = pool.frame:CreateMaskTexture()
         m:SetTexture(MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        m:SetAllPoints(tex)
         tex:AddMaskTexture(m)
+        d[key .. "Mask"] = m
       end
     end
     pool.dots[pool.nd] = d
@@ -102,6 +102,11 @@ local function Dot(pool, anchor, x, y, size, c, rim)
   d.border:ClearAllPoints(); d.fill:ClearAllPoints()
   d.border:SetSize(size, size); d.fill:SetSize(size - 3, size - 3)
   d.border:SetPoint("CENTER", pool.frame, anchor, x, y); d.fill:SetPoint("CENTER", pool.frame, anchor, x, y)
+  -- each mask gets its own size and point every time instead of following its texture: a mask that lagged behind showed the dot as a plain square
+  if d.borderMask then
+    d.borderMask:ClearAllPoints(); d.borderMask:SetSize(size, size); d.borderMask:SetPoint("CENTER", pool.frame, anchor, x, y)
+    d.fillMask:ClearAllPoints(); d.fillMask:SetSize(size - 3, size - 3); d.fillMask:SetPoint("CENTER", pool.frame, anchor, x, y)
+  end
   d.border:Show(); d.fill:Show()
 end
 
