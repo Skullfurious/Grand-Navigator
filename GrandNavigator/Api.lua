@@ -89,12 +89,13 @@ local function plan(from, to, opts)
   if not o.limit then
     -- a reachable goal needs about one step per yard of detour; a goal the mesh cannot join would otherwise run to the 250000 cap
     local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
-    o.limit = math.min(GN.Search.defaults.limit, math.floor(20000 + 200 * d))
+    o.limit = math.min(400000, math.floor(20000 + 200 * d))
   end
   if not o.hweight then
-    -- exact shortest routes up to about 1200 yd; beyond that the heuristic weight rises to 1.6, which cut a 5500 yd route from 240000 steps to 35000 for the same length
+    -- exact shortest routes up to about 1200 yd; beyond that the heuristic weight rises to 1.3 (a weight of 1.6 made Morgan's Vigil to Thorium Point
+    -- take 957000 steps instead of 85000: weighted searches get lost in dead-end valleys)
     local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
-    o.hweight = 1 + math.max(0, math.min(0.6, (d - 1200) / 2000))
+    o.hweight = 1 + math.max(0, math.min(0.3, (d - 1200) / 6000))
   end
   local memBefore = collectgarbage("count")
   local res = GN.Search.Find(map, f, t, o)

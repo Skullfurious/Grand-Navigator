@@ -161,6 +161,7 @@ local function plan(first)
       if first then
         local base = format("route to map %s: none (%s)", GN.Zone(d.map, d.x, d.y) or "?", d.reason)
         if dist < 400 then base = base .. format(" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh marks slopes over 50 degrees as down-only)", dist) end
+        if dist > 1500 and d.reason == "limit" then base = base .. " - gave up: too long to search on foot, or the mesh does not join the two spots" end
         if dist > 1500 and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
           say("%s", base)
           return GN.Transport.Suggest({ map = d.map, x = px, y = py }, { map = d.map, x = d.x, y = d.y })
