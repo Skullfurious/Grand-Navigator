@@ -207,6 +207,8 @@ local function findOnce(map, from, to, opts)
       local water = Mesh.Water(t, p)
       local wf = water and swim or 1
       local goal = goalSet[gid]
+      -- a goal on a steep polygon is only reachable from above: walking up inside it is the slope the client refuses
+      if goal and not climb and Mesh.Steep(t, p) and Mesh.Height(t, p, goal.x, goal.y) > az[key] + 0.01 then goal = nil end
       if goal then
         local total = gv + sqrt((kx - goal.x) ^ 2 + (ky - goal.y) ^ 2) * wf
         if total < bestTotal then bestTotal, bestKey, bestGoal = total, key, goal end

@@ -95,6 +95,14 @@ function Nav.Status(state, text)
   statusUpdate()
 end
 
+local lastMsg, lastMsgT = nil, 0
+local function say(...)
+  local m = string.format(...)
+  if m == lastMsg and GetTime() - lastMsgT < 60 then return end -- the same line twice in a minute is noise
+  lastMsg, lastMsgT = m, GetTime()
+  P("%s", m)
+end
+
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
@@ -152,11 +160,12 @@ local function plan(first)
       GN.lastRoute = nil
       if first then
         local base = format("route to map %s: none (%s)", GN.Zone(d.map, d.x, d.y) or "?", d.reason)
+        if dist < 400 then base = base .. format(" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh marks slopes over 50 degrees as down-only)", dist) end
         if dist > 1500 and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
-          P(base)
+          say("%s", base)
           return GN.Transport.Suggest({ map = d.map, x = px, y = py }, { map = d.map, x = d.x, y = d.y })
         end
-        if opts(false).cliffs then return P(base) end
+        if opts(false).cliffs then return say("%s", base) end
         -- one more try with cliff polygons allowed, so the message says whether the cliff filter is what blocks it
         local o = opts(false)
         o.cliffs = true
@@ -164,9 +173,9 @@ local function plan(first)
         API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o, function(r2)
           if r2.ok then
             d.cliffRoute = r2.length
-            P("%s. With cliff polygons allowed there is a route of %.0f yd (Cliffs button to use it); the direct distance is %.0f yd", base, r2.length, dist)
+            say("%s. With cliff polygons allowed there is a route of %.0f yd (Cliffs button to use it); the direct distance is %.0f yd", base, r2.length, dist)
           else
-            P("%s, also with cliffs allowed. The mesh does not join the two spots", base)
+            say("%s, also with cliffs allowed. The mesh does not join the two spots", base)
           end
           GN.Log("nav", { event = "noroute", reason = d.reason, cliffRoute = r2.ok and r2.length or nil, map = d.map, x = floor(px), y = floor(py), gx = floor(d.x), gy = floor(d.y) })
         end)
@@ -208,7 +217,10 @@ function Nav.Install()
     local route = GN.lastRoute
     local timeUp = GetTime() - lastPlan >= Nav.EVERY
     if not (route and route.ok and route.points) then
-      if timeUp then plan(false) end -- no route yet or none found: try again now and then
+      if d.failed then
+        -- a failed search costs 10 to 20 seconds of work: try again only after the player has moved well away from where it failed
+        if timeUp and sqrt((px - lastX) ^ 2 + (py - lastY) ^ 2) > 300 then plan(false) end
+      elseif timeUp then plan(false) end -- no route yet: try again now and then
       return
     end
     local off, left, bi, q = along(route.points, px, py)

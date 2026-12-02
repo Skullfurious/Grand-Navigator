@@ -296,8 +296,7 @@ function T.Suggest(from, to)
   T.Refresh()
   T.Trip(from, to, {}, function(res)
     if not res.ok then return GN.Print("trip: no trip found either (%s)", tostring(res.reason)) end
-    GN.Print("walking alone does not get there; trip plan: about %s in all%s", T.Clock(res.seconds), res.allKnown and " (no flight masters learned yet, so all are assumed known: open a flight master's map once)" or "")
-    for _, line in ipairs(T.Describe(res)) do GN.Print("  " .. line) end
+    GN.Print("walking alone does not get there; a trip (flights, boats, portals) would take about %s. /gn trip %d %d lists the legs", T.Clock(res.seconds), math.floor(to.x), math.floor(to.y))
     GN.trip = res
   end)
   return true
