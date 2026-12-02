@@ -290,6 +290,19 @@ local function legName(v)
 end
 
 -- One line of text per leg.
+-- Called when walking alone fails for a far goal: prints the trip plan (flights, boats, portals) instead.
+function T.Suggest(from, to)
+  if not T.Has() then return false end
+  T.Refresh()
+  T.Trip(from, to, {}, function(res)
+    if not res.ok then return GN.Print("trip: no trip found either (%s)", tostring(res.reason)) end
+    GN.Print("walking alone does not get there; trip plan: about %s in all%s", T.Clock(res.seconds), res.allKnown and " (no flight masters learned yet, so all are assumed known: open a flight master's map once)" or "")
+    for _, line in ipairs(T.Describe(res)) do GN.Print("  " .. line) end
+    GN.trip = res
+  end)
+  return true
+end
+
 function T.Describe(trip)
   local lines = {}
   for i, l in ipairs(trip.legs) do

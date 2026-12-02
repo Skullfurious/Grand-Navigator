@@ -100,6 +100,10 @@ local function plan(first)
       GN.lastRoute = nil
       if first then
         local base = format("route to map %s: none (%s)", GN.Zone(d.map, d.x, d.y) or "?", d.reason)
+        if dist > 1500 and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
+          P(base)
+          return GN.Transport.Suggest({ map = d.map, x = px, y = py }, { map = d.map, x = d.x, y = d.y })
+        end
         if opts(false).cliffs then return P(base) end
         -- one more try with cliff polygons allowed, so the message says whether the cliff filter is what blocks it
         local o = opts(false)

@@ -439,6 +439,7 @@ function Test.OnClick(surface, button)
     return P("click not used: %s", tostring(x))
   end
   dbg("click", "%s -> map %s %.1f, %.1f", surface, tostring(map), x, y)
+  GN.Log("click", { surface = surface, map = map, x = floor(x), y = floor(y), uiMap = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or nil, zone = GN.Zone(map, x, y) })
   -- every Ctrl+Shift+click starts a new route from where you stand (the 3D view cannot aim, so only the maps set a destination)
   if surface == "world3d" then return P("route: click the minimap or a map to choose a destination (the 3D view cannot aim)") end
   return GN.Nav.GoTo(map, x, y, nil, "click")

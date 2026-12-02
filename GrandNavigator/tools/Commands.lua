@@ -80,6 +80,7 @@ local function optsFrom(flags)
     elseif f == "nodrops" then o.drops = false
     elseif f == "nowater" then o.noWater = true
     elseif f == "nosteep" then o.steepUp = false
+    elseif f == "climb" then o.steepUp = GN.Search.STEEP_UP
     elseif f == "noaudit" then o.audit = false end
   end
   return o
@@ -128,7 +129,7 @@ function C.help()
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram and portals (no numbers: your map pin)")
-  P("  go [x y [z]] [cliffs] [nodrops] [nowater] [nosteep] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
+  P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
   P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite")

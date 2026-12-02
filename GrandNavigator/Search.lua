@@ -479,7 +479,10 @@ end
 -- returned. When it climbs, the down-only search runs (bounded by the first search's size) and wins unless it finds nothing or a route CLIMB_GAIN times longer.
 function Search.Find(map, from, to, opts)
   opts = opts or {}
+  -- Steep polygons (50 to 61.6 degrees) are down-only: the client does not let a character walk up them, and a route that climbs one is not walkable
+  -- (seen in game on the hills north-west of Stormwind). Climbing stays available on request: opts.steepUp = Search.STEEP_UP.
   if opts.steepUp ~= nil then return findOnce(map, from, to, opts) end
+  if true then return findOnce(map, from, to, copyOpts(opts, { steepUp = false })) end
   local c = findOnce(map, from, to, copyOpts(opts, { steepUp = STEEP_UP }))
   if not c.ok or (c.climbs or 0) == 0 then return c end
   local o = findOnce(map, from, to, copyOpts(opts, { steepUp = false, limit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000) }))
