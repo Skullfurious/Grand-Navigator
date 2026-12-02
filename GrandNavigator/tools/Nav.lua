@@ -207,6 +207,24 @@ local function plan(first)
           say("%s", base)
           return GN.Transport.Suggest({ map = d.map, x = px, y = py }, { map = d.map, x = d.x, y = d.y })
         end
+        -- the pin is on ground the walker cannot reach: go to the closest spot that can be reached, and say how far short it ends
+        if dist < 4000 and not d.nearTried then
+          d.nearTried = true
+          local o2 = opts(false)
+          o2.nearest, o2.steepUp, o2.limit, o2.maxMs = true, GN.Search.STEEP_UP, 60000, 6000
+          return API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o2, function(r3)
+            if tok ~= Nav.planToken or not Nav.dest then return end
+            if r3.ok and r3.partial then
+              GN.lastRoute = r3
+              r3.base, r3.goalKey = r3.points, d.map .. ":" .. d.x .. ":" .. d.y
+              Overlay.Set("route", r3.points, { map = r3.map, dots = "ends", thick = 1.2, plain = true })
+              Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", r3.partial))
+              say("%s - routing to the closest walkable spot instead, %.0f yd short of the pin", base, r3.partial)
+            else
+              say("%s", base)
+            end
+          end)
+        end
         if opts(false).cliffs then return say("%s", base) end
         -- one more try with cliff polygons allowed, so the message says whether the cliff filter is what blocks it
         local o = opts(false)

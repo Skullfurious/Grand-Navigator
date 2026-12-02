@@ -204,6 +204,7 @@ local function findOnce(map, from, to, opts)
 
   local bestTotal, bestKey, bestGoal = huge, nil, nil
   local expansions = 0
+  local nearKey, nearD, limitHit = nil, huge, false -- opts.nearest: the explored spot closest to the goal, where a route that cannot reach it ends
   while heap.n > 0 do
     local key, f, gv = pop(heap)
     if f >= bestTotal then break end
@@ -211,15 +212,16 @@ local function findOnce(map, from, to, opts)
       expansions = expansions + 1
       if expansions % 256 == 0 then
         GN.Slice()
-        if expansions > limit then return fail("limit", { expansions = expansions }) end
+        if expansions > limit then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions }) end
         -- wall clock: a search that has run this long is not going to be useful; in game it is 3 to 5 times slower than the step count suggests
-        if GN.clock() - t0 > (opts.maxMs or def.maxMs) then return fail("limit", { expansions = expansions, timeout = true }) end
+        if GN.clock() - t0 > (opts.maxMs or def.maxMs) then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions, timeout = true }) end
       end
       local gid = floor(key / 4096)
       local t, p = Mesh.Of(map, gid)
       if not t then return fail("tile_missing") end
       touch(t)
       local kx, ky = ax[key], ay[key]
+      if opts.nearest then local dn = (kx - gx) ^ 2 + (ky - gy) ^ 2; if dn < nearD then nearD, nearKey = dn, key end end
       local water = Mesh.Water(t, p)
       local wf = water and swim or 1
       local goal = goalSet[gid]
@@ -316,6 +318,16 @@ local function findOnce(map, from, to, opts)
         end
       end
     end
+  end
+  local partial
+  if (limitHit or not bestKey) and opts.nearest and nearKey then
+    -- no route to the goal: the route to the closest spot the search reached
+    local gidN = floor(nearKey / 4096)
+    local tN, pN = Mesh.Of(map, gidN)
+    local zN = az[nearKey] or (tN and Mesh.Height(tN, pN, ax[nearKey], ay[nearKey])) or 0
+    bestKey, bestTotal = nearKey, g[nearKey]
+    bestGoal = { gid = gidN, x = ax[nearKey], y = ay[nearKey], z = zN, d = 0, pen = 0 }
+    partial = sqrt(nearD)
   end
   if not bestKey then return fail("unreachable", { expansions = expansions, fromCands = #starts, toCands = #goals }) end
 
@@ -526,7 +538,7 @@ local function findOnce(map, from, to, opts)
   return {
     ok = true, points = points, length = flat, length3d = len3, cost = bestTotal, corridor = corridor,
     from = corridor[1], to = corridor[#corridor], fromCands = #starts, toCands = #goals, fromLayers = #Mesh.Layers(starts), toLayers = #Mesh.Layers(goals),
-    snapFrom = startC.d, snapTo = bestGoal.d, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
+    snapFrom = startC.d, snapTo = bestGoal.d, partial = partial, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
     memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs, climbRuns = climbRuns,
   }
 end
