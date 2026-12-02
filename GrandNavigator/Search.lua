@@ -263,9 +263,9 @@ local function findOnce(map, from, to, opts)
           if tw then
             touch(tw)
             local runZ, tooLong
-            if Mesh.Steep(tw, pw) then
+            if Mesh.Hard(tw, pw) then
               local hz = Mesh.Height(tw, pw, mx, my)
-              runZ = steepU and (rz[key] or Mesh.Height(t, p, kx, ky)) or hz
+              runZ = Mesh.Hard(t, p) and (rz[key] or Mesh.Height(t, p, kx, ky)) or hz
               tooLong = abs(hz - runZ) > MAX_STEEP_RUN
             end
             if not tooLong and not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
@@ -335,11 +335,11 @@ local function findOnce(map, from, to, opts)
     local i = 1
     while i <= #chain do
       local ti, pi = Mesh.Of(map, floor(chain[i] / 4096))
-      if ti and Mesh.Steep(ti, pi) then
+      if ti and Mesh.Hard(ti, pi) then
         local j = i
         while j + 1 <= #chain do
           local tn, pn = Mesh.Of(map, floor(chain[j + 1] / 4096))
-          if tn and Mesh.Steep(tn, pn) then j = j + 1 else break end
+          if tn and Mesh.Hard(tn, pn) then j = j + 1 else break end
         end
         local gids = {}
         for q = i, j do gids[#gids + 1] = floor(chain[q] / 4096) end
@@ -549,7 +549,7 @@ function Search.Find(map, from, to, opts)
   -- Long routes: the coarse tile graph answers "no walkable chain of tiles" at once and, otherwise, confines the search to the tiles along
   -- the coarse path (widened); if that corridor fails the search runs again without it.
   local C = GN.Coarse
-  if C and not opts.allow and not opts.noCoarse and C.Has(map) and from.x and to.x and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 1200 ^ 2 then
+  if C and not opts.allow and not opts.noCoarse and C.Has(map) and from.x and to.x and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 600 ^ 2 then
     local path, why = C.Path(map, from, to, true)
     if not path and why == "off_graph" and not C.NodeNear(map, to) then return { ok = false, reason = "goal_off_mesh", coarse = true, ms = 0, expansions = 0 } end
     if not path and why == "disconnected" then return { ok = false, reason = "unreachable", coarse = true, ms = 0, expansions = 0 } end
@@ -565,7 +565,7 @@ function Search.Find(map, from, to, opts)
         if r then return r end
       end
       -- the tile chain (patch graph) is exact about what is walkable; the gate plan only guides the very long routes
-      for _, ring in ipairs(useGates and { 0, 1, 2 } or { 0, 1, 3 }) do
+      for _, ring in ipairs(useGates and { 0, 1, 2 } or { 1, 3 }) do
         local allow = useGates and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
         local r = Search.Find(map, from, to, copyOpts(opts, { allow = allow }))
         if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.ring = ring; return r end
