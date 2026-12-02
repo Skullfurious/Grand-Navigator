@@ -254,6 +254,14 @@ function C.trip(args)
   end)
 end
 
+-- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat
+for _, k in ipairs({ "flight", "zeppelin", "boat" }) do
+  C["no" .. k] = function()
+    local off = GN.Transport.Toggle(k)
+    P("%ss are %s for the trip planner", k, off and "OFF" or "allowed again")
+  end
+end
+
 -- Test mode and the waypoint path -----------------------------------------------------------------------------------------------
 function C.test(args)
   if args == "on" then Test.Toggle(true) elseif args == "off" then Test.Toggle(false) else Test.Toggle() end

@@ -17,6 +17,18 @@ local ADDON = "GrandNavigator_Data_Transport"
 
 T.WALK, T.DETOUR = WALK, DETOUR
 
+-- Test switches (saved): which kinds of ride the planner may use. kinds: flight, zeppelin, boat
+function T.Disabled(kind)
+  local db = GN.DB and GN.DB()
+  return db and db.opts and db.opts.noTransport and db.opts.noTransport[kind] or false
+end
+function T.Toggle(kind)
+  local db = GN.DB()
+  db.opts.noTransport = db.opts.noTransport or {}
+  db.opts.noTransport[kind] = not db.opts.noTransport[kind] or nil
+  return db.opts.noTransport[kind] and true or false
+end
+
 function T.Register(data) T.data = data; T.graph = nil end
 
 local function loadData()
@@ -251,7 +263,7 @@ function T.Plan(from, to, opts)
         end
       end
     end
-    if u.kind == "node" and u.known and not opts.noFlight then
+    if u.kind == "node" and u.known and not opts.noFlight and not T.Disabled("flight") then
       for nid, t in pairs(g.fly[u.id] or {}) do
         local v = g.byNode[nid]
         if v and v ~= u and v.known and not done[v.i] then relax(u, v, t + FLY_WAIT + BOARD, { kind = "flight", seconds = t + FLY_WAIT + BOARD }) end
@@ -259,7 +271,7 @@ function T.Plan(from, to, opts)
     end
     if not opts.noRides then
       for _, e in ipairs(g.edges[u.i] or {}) do
-        if not done[e.to.i] then relax(u, e.to, e.cost, e) end
+        if not done[e.to.i] and not ((e.kind == "boat" or e.kind == "zeppelin") and T.Disabled(e.kind)) then relax(u, e.to, e.cost, e) end
       end
     end
   end
