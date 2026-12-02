@@ -15,6 +15,7 @@ local EDGE = 0.94
 local MAX_LINES, MAX_DOTS, MAX_LABELS = 420, 240, 90
 
 local layers = {}   -- name -> { points, color, thick, labels }
+local failed = false -- set when a draw pass errors; the overlay stays off until Overlay.Retry
 Overlay.layers = layers
 Overlay.labels = false
 Overlay.mesh = nil    -- radius in yards while the mesh view is on

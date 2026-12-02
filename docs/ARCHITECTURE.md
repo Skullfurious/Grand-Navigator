@@ -1,0 +1,197 @@
+# Grand Navigator architecture
+
+This document describes every part of the addon: what it does, what it exposes, what it depends on, and what is known to be weak. It matches version 0.2.0 on client 1.60.1 (build 71139, Interface 16001).
+
+## 1. What the addon does
+
+Grand Navigator (GN) plans routes over a navigation mesh that was baked offline from the game's terrain. A route is a list of points that all lie on walkable ground, with the floor (layer) of each point known. GN draws routes on the minimap, the World Map and OpenMap, plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals, and offers a public API for other addons. A set of test and debug tools ships with it and is described in `TEST_KIT.md`.
+
+```
+ click or pin ──> Nav ──> Transport.Trip? ──> Api.Route ──> Search.Find ──┬─> Coarse (tile graph, reachability)
+                   │            │                 │                        ├─> Gates  (baked long-route shortcuts)
+                   │            │                 │                        ├─> Roads  (road cost)
+                   │            │                 │                        └─> findOnce (A* over polygons, funnel)
+                   │            │                 └─> Floor (which layer is the player on)      │
+                   │            │                                                              v
+                   └────────────┴────────────────── Overlay <──────────────── Mesh (tiles, polygons, heights)
+                                                                                  ^
+                                          data addons: tiles, gates, transport ───┘ (load on demand)
+```
+
+## 2. Conventions
+
+- **World frame.** x points north and y points west, in yards, the frame `C_Map.GetWorldPosFromMapPos` returns. A map id is the continent's instance id (0 Eastern Kingdoms, 1 Kalimdor).
+- **Tiles.** One tile is one ADT tile, T = 1600/3 yards on a side. Tile row `r = 31 - floor(x / T)` and column `c = 31 - floor(y / T)`. The tile index is `r * 64 + c`.
+- **Polygon ids.** `gid = tileIndex * 65536 + localPolygon`. A gid names one polygon of one tile anywhere on a map.
+- **Layers.** Several polygons can stack over one (x, y): a bridge over a road, the floors of a building. A layer is a group of candidates within `LAYER_GAP` (3 yd) of height.
+- **Lua level.** All addon code targets the Lua 5.1 runtime of the client: no `goto`, no integer division, no bit operators, no yielding inside `pcall`.
+- **One public global.** `GrandNavigator` is the namespace. `GrandNavigatorAPI` is the public API table. `GrandNavigatorDB` holds saved variables. Everything else is local.
+
+## 3. Load order and files
+
+The TOC loads, in order:
+
+| File | Lines | Role |
+|---|---|---|
+| `Core.lua` | 230 | Namespace, job runner, positions, axis calibration, events, saved data, log |
+| `Mesh.lua` | 596 | Tile decoder, polygon geometry, candidate lookup, closed-pocket test |
+| `Regions.lua` | 6 | Which region data addon holds which block of tiles (generated) |
+| `Anchors.lua` | 79 | NPC and player floor anchors |
+| `Floor.lua` | 251 | Layer detection for the player |
+| `Coarse.lua` | 297 | Per-tile patch graph: instant reachability, corridors |
+| `CoarseData.lua`, `CoarseVerts.lua` | data | Output of `coarse/build_coarse.py` |
+| `RoadData.lua` | data | Painted road coverage per tile (generated) |
+| `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
+| `Gates.lua` | 242 | Baked tile-border crossings and legs for very long routes |
+| `Search.lua` | 654 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
+| `Api.lua` | 212 | Public API, tracked routes |
+| `Transport.lua` | 610 | Trip planner (rides, flights, portals), trip following |
+| `tools/Audit.lua` | 77 | Checks a path against the mesh |
+| `tools/Overlay.lua` | 633 | Draws routes, dots, mesh, player arrow on the maps |
+| `tools/Test.lua` | 513 | Test mode: waypoints, click handling |
+| `tools/Nav.lua` | 420 | Autopath: destination, planning loop, status line, pin handling |
+| `tools/Debug.lua` | 811 | `/debug`, `/diag`, walk recorder, memory report |
+| `tools/Commands.lua` | 461 | `/gn` slash commands |
+| `tools/Suite.lua` | 429 | In-game suite of hard routes |
+| `tools/Bar.lua` | 237 | Action bar |
+
+The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.
+
+## 4. Data addons
+
+| Addon | Content | Size |
+|---|---|---|
+| `GrandNavigator_Data_EK` | NPC spawn heights used as floor anchors (Eastern Kingdoms) | 24 KB |
+| `GrandNavigator_Data_EK_<r>_<c>` | Navmesh tiles of one 12 x 12 block of tiles, Eastern Kingdoms | 4 KB to 8 MB each |
+| `GrandNavigator_Data_KA_<r>_<c>` | The same for Kalimdor | 4 KB to 12 MB each |
+| `GrandNavigator_Data_Gates` | Gate table: crossings between neighbouring tiles and the baked walking legs between gates | 5.8 MB |
+| `GrandNavigator_Data_Transport` | Flight masters and legs, boats, zeppelins, trams, lifts, portals, timetables | 20 KB |
+
+All of this is about 99 MB on disk. Every `Block.lua` records the client build and the baker recipe hash it came from, and `Regions.lua` repeats both. The generators live in the companion tooling repository (`gn-tools`); this repository holds their output only.
+
+**Tile format (version 1).** A tile is Base64 text of a zlib stream. The stream holds varint counts, delta-coded vertices (x and y in 1/2000 of a tile, z in half-yard steps), polygon vertex counts and flags, shared vertex indices, internal links with their portal edges, cross-tile links, and one-way drops with their ledge and landing points. The local `decode` function in `Mesh.lua` reads them in that order.
+
+## 5. Modules
+
+### 5.1 Core
+
+- `GN.Run(fn, done)` runs `fn` in a coroutine and resumes it every frame for `GN.budget` (8 ms). `GN.Slice()` is the yield point and does nothing outside a job. The runner serves jobs round-robin so a long search cannot starve a short one. `GN.Cancel(job)` drops a job; `GN.RunSync` runs a function to completion without yielding.
+- `GN.PlayerWorld()` returns the player's map, x, y through `C_Map`. `GN.World(uiMap, u, v)` converts a map position. `GN.Zone` formats a world point as map coordinates.
+- `GN.Vec`, `GN.VecInv`, `GN.Calibrate`, `GN.CalibrateOn` convert between world offsets and east/north offsets. The first axis frame is the expected one; calibration compares it against the client's own map orientation and keeps the best match.
+- `GN.DB()` returns the saved table with its sub-tables created. `GN.Log(kind, record)` appends an audit record to a ring of 80.
+- `GN.On(event, fn)` registers one event frame for the whole addon.
+
+### 5.2 Mesh
+
+Decodes tiles on demand (inside a job, yielding every few thousand items), keeps up to `Mesh.maxTiles` (14) decoded tiles with a least-recently-used cache, and answers geometric questions: `Mesh.Candidates(map, x, y, z, snap, all)` lists the polygons under a point with their heights, `Mesh.Height` interpolates height by fan triangulation (exact on every edge, so neighbouring polygons agree), `Mesh.Layers` groups candidates by height, `Mesh.Hard` and `Mesh.Steep` classify slopes, `Mesh.Cliff` flags wall-like triangles, `Mesh.IsPocket` finds walkable patches that cannot be walked into (the ground under a city floor).
+
+Pins (`Mesh.Pin`, `Mesh.Unpin`) protect the tiles a running search uses from eviction. A decode in progress is claimed in `pending`; other jobs wait for it, and a claim older than 6 seconds is dropped because a decode that raised an error cannot release its claim.
+
+### 5.3 Regions and Anchors
+
+`Regions.lua` is generated. `Anchors.lua` registers NPC spawn heights per creature id. When the player opens a vendor, trainer, quest giver, flight master or bank, `Anchors.Interact` finds the nearest spawn of that creature within 28 yd and tells Floor the player's height is that spawn's height within 4.5 yd. Players can add anchors with `/gn anchor`.
+
+### 5.4 Floor
+
+The client gives no player height. `Floor.Update` follows a set of hypotheses (one polygon per layer under the player). While the player moves, each hypothesis is followed along the mesh with a bounded breadth-first search; hypotheses with no link to the new position are dropped. A jump of more than 70 yd, a map change or an empty hypothesis set resets them. Anchors narrow the set. When more than one layer remains, `Floor.Prefer` picks the highest layer whose connected patch holds at least 120 polygons, because ground under cities and roofs is a worse guess. State is exposed through `Floor.state` and `API.Player()`.
+
+### 5.5 Coarse
+
+One node per connected walkable patch inside a tile (up to 8 per tile), one edge per pair of patches joined across a tile border. `Coarse.Path` returns a chain of nodes or a reason (`disconnected`, `off_graph`), `Coarse.Corridor` widens a chain into a set of allowed tiles, `Coarse.NodeDist` and `Coarse.Connected` serve the trip planner. A node lookup that is not an exact hit is not cached.
+
+The graph is a hint. `Search.Find` double-checks a "disconnected" verdict with a bounded real search before reporting a goal as unreachable.
+
+### 5.6 Roads
+
+`RoadData.lua` holds, per map and tile, 128 x 128 cells of road paint level (0 to 63) as run-length coded Base64. Row 0 is the north edge and column 0 the west edge. `Roads.lua` decodes a tile into a 16384-byte string the first time it is asked. `Roads.Factor(map, x, y)` returns `1 + DETOUR * (1 - coverage / 63)` with `DETOUR = 0.2`, so bare ground costs 20 percent more than a full road, and 1 for maps without road data. With roads on, `Search` raises the heuristic weight to `Roads.HW` (1.2).
+
+The road list covers named road textures. Generic dirt tracks are not on it, so many roads in Elwynn carry no preference.
+
+### 5.7 Gates
+
+For each map a graph of gates (points where walkable ground crosses a tile border) with the baked walking length between every pair of gates of a tile, and the baked path for each pair. `Gates.Plan` runs A* over that graph and returns a chain of tiles and gates. `Gates.Route` stitches a route: a real search from the start to the first gate, the baked legs, a real search from the last gate to the goal, then two passes of window-wise re-searching that replace stretches that are clearly shorter. A chain whose first or last stretch cannot be walked has that gate banned and is retried up to six times.
+
+### 5.8 Search
+
+`findOnce(map, from, to, opts)` is A* over polygons, with edge costs measured between portal midpoints and a heuristic of straight distance times `hweight`. It then pulls the corridor taut with a funnel pass so every point lies on the mesh. Rules baked into the cost model:
+
+- Water costs `SWIM` (3) per yard. Falls follow the one-way drop table and cost the fall time at gravity.
+- Ground of 40 degrees or more (`Mesh.Hard`) costs `HARD_COST` (1.6) times, or `opts.comfort`.
+- Steep polygons are down-only unless the climb is gentle enough for stairs and ramps, in which case entering them costs `STEEP_UP` (2.5) times. A route may use at most `MAX_STEEP_RUN` (20 yd) of rise inside one run of steep polygons; longer runs are banned and the search repeats.
+- Roads multiply cost per yard by `Roads.Factor`.
+
+`Search.Find` is the wrapper every caller uses:
+
+1. `opts.steepUp` set: run `findOnce` once.
+2. Over 600 yd apart with coarse data: ask `Coarse.Path`. No chain with a bounded real search that also fails means `unreachable`. A bounded search that merely runs out of steps or time falls through to a full search without the tile graph.
+3. A chain exists: for routes over 3500 yd straight, or where the gate plan is more than 2.2 times the straight distance, `Gates.Route` answers. Otherwise the corridor search runs with rings of 1 and 3 tiles. A corridor route with more than 4 climbs is compared against a search with no corridor and 3 times the step limit.
+4. `solve` runs the climbing search and, when it climbs, the down-only search; the down-only route wins unless it is longer than `CLIMB_GAIN` (2.5) times the climbing route.
+
+Options: `allow`, `ban`, `noCoarse`, `noGates`, `maxMs`, `limit`, `steepUp`, `nearest` (route to the closest reachable point and report `partial`), `comfort`, `roads`, `hweight`, `inset`, `swim`, `cliffs`, `drops`, `noWater`, `fromPolys`, `toPolys`.
+
+### 5.9 Api
+
+The public surface, version 1. See the header of `Api.lua` for each function. `API.Route` and `API.RouteSync` plan a route (the first needs a callback, the second blocks). `plan` bounds the step count by distance, starts from the floor `Floor` estimates, runs `Search.Find`, audits the result and logs it. `API.Track`, `API.Aim` and `API.Untrack` keep a route fresh while the player moves; a tracked route is replanned when the player is more than 14 yd off it, at most every 2.5 seconds.
+
+### 5.10 Transport
+
+`T.Plan` runs Dijkstra over stops. Walk edges between stops use the straight distance, replaced by `Coarse.NodeDist` or the gate plan length where available. Ride edges (boats, zeppelins, tram, lifts, portals, passages) come from the data addon with expected waits. Flight edges exist only between flight masters the character has discovered; `T.Refresh` records those from `C_TaxiMap.GetAllTaxiNodes` when the taxi map opens (states Reachable and Current), and prints how many are available. `T.Trip` runs the plan as a job and replaces each walking estimate with a real search, replanning without any leg the mesh cannot walk. `T.Follow` steps through the legs, calling `Nav.GoTo` for walking legs and showing a status line for rides.
+
+Test switches `noflight`, `nozeppelin`, `noboat`, `notram` (saved in `db.opts.noTransport`) remove a ride kind from the plan.
+
+### 5.11 tools/Audit
+
+`Audit.Path` samples a path every yard and requires a polygon under each sample at a height a step could climb. It reports samples, off-mesh count and percentage, longest off run and the largest corner height gap.
+
+### 5.12 tools/Overlay
+
+Own frames only: one child of the Minimap and one child of the World Map canvas, plus mesh-view frames. Layers are named point lists (`route`, `draft`, `walk`, `test`). Each layer is drawn with the map it was planned on, so legs on another continent are drawn on that continent's map. On OpenMap's stitched map, points go through `OpenMapAPI.CanvasFromWorldPos`. `Overlay.PlayerArrow` draws the player's arrow above the route. Every change to a layer is recorded in `Overlay.history` (`/gn why` prints it). If a draw pass raises an error, the overlay stops and prints how to restart it (`/gn overlay`).
+
+### 5.13 tools/Test and tools/Nav
+
+`Test` handles Ctrl+Shift+click on the minimap, the World Map and OpenMap. In test mode the click adds a waypoint; otherwise `Nav.GoTo` starts an autopath. `Nav` keeps one destination, plans it (checking for a faster trip when the destination is far), trims the drawn line to the player as they walk, repairs a 45 yd stretch when the player leaves the line, replans in full when the repair fails, and reports route state in a status line. A map pin becomes the destination immediately. If the pin cannot be reached on foot, `Nav` routes to the nearest reachable point and says how far short it ends. The destination survives `/reload`.
+
+### 5.14 tools/Debug, Commands, Suite, Bar
+
+`Debug` provides `/debug` (recording), `/diag` (self-check report), the walk recorder, and `GN.AddonMemory()`. `Commands` implements `/gn`. `Suite` runs a list of hard routes (walled cities, long walks, flights, boats, tram, water), draws each, times it and asks for a verdict; its log is for pasting. `Bar` is the action bar; each button has a tooltip naming its slash command.
+
+## 6. Saved variables (`GrandNavigatorDB`)
+
+`log` (80 audit records), `walks`, `paths`, `anchors`, `opts` (test options, ride switches, waypoint draft), `dest` (route in progress), `taxi` (discovered flight masters), `debug` and `diag` (last report text), `bad` (last bad-route report).
+
+## 7. Performance and memory
+
+- A decoded tile costs about 3.5 MB of Lua memory in dense areas; the cache holds 14. `/gn cache N` changes the cap.
+- Search work is frame-sliced to 8 ms per frame. A search is bounded by `limit` steps and `maxMs` (25 s).
+- Road tiles cost 16 KB each once decoded.
+- `GN.AddonMemory()` reports the memory of GN's own addons. `collectgarbage("count")` reports all addons together.
+
+## 8. Testing
+
+- **Offline.** A lupa-based Lua harness in the tooling repository loads the real addon files against a stubbed client and runs regression routes, trip plans and the suite cases. It needs `GN_ROOT` (the `GrandNavigator` folder) and `GN_ADDONS` (the `AddOns` folder).
+- **In game.** `/diag` checks the client API, data, position source, projection and click hooks. The Suite window runs the hard routes and records the player's verdict.
+
+## 9. Known gaps
+
+- Nethergarde Keep to Lakeshire Pass is slow to plan.
+- A route near Menethil Harbor is drawn offset against OpenMap's art; the cause is not settled.
+- Horde-side docks and zeppelins have open issues.
+- The road list omits generic dirt roads.
+- Climbing and comfort constants (`STEEP_UP`, `CLIMB_GAIN`, `HARD_COST`, road detour) were tuned on a small set of routes and need more play testing.
+- Floor detection is a heuristic and is wrong when a player enters a stacked area by a route the mesh does not connect.
+- `Mesh.Tile` cannot release a decode claim when a decode errors inside a coroutine; waiters time out after 6 seconds.
+
+## 10. Review log (2026-12-02)
+
+Found and fixed in this review:
+
+| Where | Problem | Fix |
+|---|---|---|
+| `tools/Overlay.lua` | `failed` was assigned as a global, so a draw error leaked a global and `Overlay.Retry` worked by accident | declared as a file-local |
+| `tools/Commands.lua` | two `C.suite` definitions; the later one (five-route printout) replaced the one that opens the Suite window, so `/gn suite` never opened it | the printout is now `/gn quick` |
+| `Floor.lua` | `state.wasOff` was read but never set; returning to the mesh without moving 0.4 yd kept stale hypotheses | set when the player is off the mesh |
+| `tools/Nav.lua` | called `GN.PlayerWorld()` twice through `select`, with a nil error when the position was unavailable; pin diagnostics ran and printed on every pin | single call; diagnostics only while `/debug` is on |
+| `Api.lua`, `Mesh.lua`, `Coarse.lua`, `Core.lua`, `Nav.lua` | stale comments (heuristic weight, tool names, saved variable list, slope message), a duplicate table key, a dead local, a leftover `* (1 - 0)` | corrected |
+| `Floor.lua` | unused local `layersOf` | removed |
+
+Still open: the items in section 9.

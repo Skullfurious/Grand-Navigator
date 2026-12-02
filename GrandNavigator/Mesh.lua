@@ -1,4 +1,4 @@
--- Grand Navigator mesh: decodes tile blocks (tools/gn_export.py) into polygons, links and drops, and answers where a point stands.
+-- Grand Navigator mesh: decodes tile blocks (written by the bake pipeline in the gn-tools repository) into polygons, links and drops, and answers where a point stands.
 -- A tile is an ADT tile of the world map: x in ((31 - r) T, (32 - r) T], T = 1600/3, likewise y with c. Polygons are Detour's own,
 -- convex, in the game frame; a polygon id (gid) is tileIndex * 65536 + local index, tileIndex = r * 64 + c.
 
@@ -76,8 +76,7 @@ end
 function Mesh.Info(map)
   local rg = Mesh.regions[map]
   if rg then
-    local n, m = 0, maps[map]
-    for _ in pairs(m and m.tiles or {}) do n = n + 1 end
+    local m = maps[map]
     return { build = rg.build, recipe = rg.recipe, tiles = m and m.tiles or {}, regions = rg }
   end
   return maps[map]

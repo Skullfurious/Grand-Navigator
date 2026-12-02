@@ -6,7 +6,8 @@
 --   API.Player()                          { map, x, y, known, layers, z, how, hyp = { {gid, z}, ... } } from Floor (nil off the mesh)
 --   API.Where(map, x, y, z)               layers under a point: { { z, gids }, ... } lowest first (z picks the nearest layer only)
 --   API.Route(from, to, opts, callback)   plans over several frames; callback(result). from/to = { map, x, y, z? }; from may be nil
---                                         (the player). opts: toZ, fromZ, inset, swim, cliffs, drops, noWater, audit (default true)
+--                                         (the player). opts: toZ, fromZ, inset, swim, cliffs, drops, noWater, audit (default true), log (default true),
+--                                         limit, maxMs, steepUp, nearest (route to the closest reachable point; result.partial = yards short), roads (false = ignore roads)
 --   API.RouteSync(from, to, opts)         the same, blocking (a hitch while tiles decode); returns result
 --   API.Track(id, to, opts) / API.Untrack(id) / API.Aim(id)   a route kept up to date as the player moves (re-planned when off it)
 -- A result: { ok, reason?, points = { {x, y, z, kind}, ... }, length, length3d, cost, corridor, fromLayers, toLayers, audit, ... }.
@@ -92,14 +93,14 @@ local function plan(from, to, opts)
     local d = sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)
     o.limit = math.min(300000, math.floor(15000 + 100 * d)) -- routes seen in game and offline used up to about 90 steps per yard
   end
-  -- Exact A* (heuristic weight 1). A weight above 1 found some long open routes sooner but sent others into dead-end valleys: Elwynn to the Redridge
-  -- hills took 265000 steps at 1.27 and 86000 at 1.0, Morgan's Vigil to Thorium Point 957000 at 1.6 and 85000 at 1.0.
+  -- Search.Find uses heuristic weight 1 unless road preference is on (Roads.HW). A larger weight found some long open routes sooner but sent others
+  -- into dead-end valleys: Elwynn to the Redridge hills took 265000 steps at 1.27 and 86000 at 1.0, Morgan's Vigil to Thorium Point 957000 at 1.6 and 85000 at 1.0.
   local memBefore = collectgarbage("count")
   local res = GN.Search.Find(map, f, t, o)
   local perf = GN.perf or {}
   GN.perf = perf
   perf[#perf + 1] = { at = date and date("%H:%M:%S") or "?", ok = res.ok, reason = res.reason, ms = res.ms and math.floor(res.ms) or 0, exp = res.expansions, tiles = res.tiles,
-    dist = math.floor(sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)), len = res.length and math.floor(res.length), limit = o.limit, hw = o.hweight, climbed = res.climbed, stitched = res.stitched, exp = res.expansions, cliffs = o.cliffs and true or nil, memKB = math.floor(collectgarbage("count") - memBefore) }
+    dist = math.floor(sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)), len = res.length and math.floor(res.length), limit = o.limit, hw = o.hweight, climbed = res.climbed, stitched = res.stitched, cliffs = o.cliffs and true or nil, memKB = math.floor(collectgarbage("count") - memBefore) }
   while #perf > 30 do table.remove(perf, 1) end
   res.map, res.floorKnown, res.floorGuess = map, floorKnown, floorGuess
   res.fromPt, res.toPt = f, t
@@ -152,7 +153,7 @@ local function progress(points, from, px, py)
   end
   local left = 0
   local a, b = points[bestI], points[bestI + 1]
-  if a and b then left = sqrt((b.x - px) ^ 2 + (b.y - py) ^ 2) * (1 - 0) end
+  if a and b then left = sqrt((b.x - px) ^ 2 + (b.y - py) ^ 2) end
   for i = bestI + 1, #points - 1 do
     local p, q = points[i], points[i + 1]
     if not (p.kind == "drop" and q.kind == "land") then left = left + sqrt((q.x - p.x) ^ 2 + (q.y - p.y) ^ 2) end

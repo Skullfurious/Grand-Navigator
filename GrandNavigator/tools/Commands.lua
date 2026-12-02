@@ -132,7 +132,7 @@ function C.help()
   P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
-  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite")
+  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | quick")
   P("  /diag   run every check and open the report;   /debug   start recording, again to stop and open the log")
 end
 
@@ -424,8 +424,8 @@ function C.export()
   GN.ShowText("Grand Navigator: last route", table.concat(lines, "\n"))
 end
 
--- Built-in test suite: the cases from the offline comparison, so every build can be re-run in the same places.
-function C.suite(args)
+-- The five routes of the offline comparison (GN.SUITE), so every build can be re-run in the same places. (/gn suite opens the full Suite window.)
+function C.quick(args)
   local _, flags = parseTarget(args)
   local o = optsFrom(flags)
   o.log = true

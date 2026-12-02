@@ -1,6 +1,13 @@
+# Whitelist: only the addons and the project documents are tracked.
 /*
 !/GrandNavigator/
 !/GrandNavigator_Data_*/
+!/docs/
 !/.gitignore
+!/README.md
+!/CLAUDE.md
+!/NOTICE.md
+!/CHANGELOG.txt
+!/LICENSE
 __pycache__/
 *.pyc

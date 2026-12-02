@@ -51,8 +51,6 @@ local function reach(map, gid, x, y, radius, limit)
 end
 Floor.Reach = reach
 
-local function layersOf(cands) return Mesh.Layers(cands) end
-
 local function setHyp(map, cands, how)
   state.hyp = {}
   for _, c in ipairs(cands) do state.hyp[#state.hyp + 1] = { gid = c.gid, z = c.z } end
@@ -82,6 +80,7 @@ function Floor.Update(map, x, y)
   state.map, state.x, state.y, state.t = map, x, y, GetTime and GetTime() or 0
   if #cands == 0 then
     state.off = true
+    state.wasOff = true -- the next update on the mesh follows the hypotheses even if the player has hardly moved
     return state
   end
   state.off = false

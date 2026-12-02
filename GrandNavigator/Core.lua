@@ -22,6 +22,10 @@ end
 -- GrandNavigatorDB.walks  recorded walks: name -> { map, t0, samples = { {t, x, y, facing, floorGid, known}, ... } }
 -- GrandNavigatorDB.paths  hand-made paths: name -> { map, points = { {x, y, z}, ... } }
 -- GrandNavigatorDB.anchors  floor anchors the player added: { map, x, y, z, r }
+-- GrandNavigatorDB.opts   switches and drafts (test mode, route options, noTransport[kind], the waypoint draft)
+-- GrandNavigatorDB.dest   the destination of the route in progress, so a /reload carries on with it
+-- GrandNavigatorDB.taxi   flight masters the player has opened the taxi map for (recorded by Transport.Refresh)
+-- GrandNavigatorDB.debug / .diag   text of the last /debug and /diag reports
 local LOG_MAX = 80
 function GN.DB()
   GrandNavigatorDB = GrandNavigatorDB or {}

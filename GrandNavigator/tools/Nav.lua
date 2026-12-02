@@ -176,7 +176,7 @@ local function plan(first)
       -- the first corners every few yards, which looks like jitter. The drawn line is only trimmed to where the player now stands.
       local old = not first and GN.lastRoute
       if old and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
-        local ppx, ppy = select(2, GN.PlayerWorld()), select(3, GN.PlayerWorld())
+        local _, ppx, ppy = GN.PlayerWorld()
         local obase = old.base or old.points
         local off, left, bi, q = along(obase, ppx, ppy)
         if off and off <= 3 and left <= res.length + 4 then
@@ -200,7 +200,7 @@ local function plan(first)
       GN.lastRoute = nil
       if first then
         local base = format("route to map %s: none (%s)", GN.Zone(d.map, d.x, d.y) or "?", d.reason)
-        if dist < 400 then base = base .. format(" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh marks slopes over 50 degrees as down-only)", dist) end
+        if dist < 400 then base = base .. format(" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh treats very steep slopes as down-only)", dist) end
         if dist > 3000 and d.reason == "limit" then base = base .. " - gave up: too long to search on foot, or the mesh does not join the two spots"
         elseif dist >= 400 and d.reason == "limit" then base = base .. " - no walkable way found: the spot is probably cut off (water, steep ground or a closed area)" end
         if dist > 1500 and d.src ~= "trip" and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
@@ -390,20 +390,23 @@ GN.On("USER_WAYPOINT_UPDATED", function()
       GN.Log("pin", { edge = "edge of the map", map = pin.map, x = floor(pin.x), y = floor(pin.y) })
       P("pin on the edge of its map: routing to world %d, %d", floor(pin.x), floor(pin.y))
     end
-    -- what the client says the pin is, next to where Menethil Harbor (-3792, -783) lies on the same map: a pin on Menethil must come out near it
-    local wp = C_Map.GetUserWaypoint()
-    local rec = { map = pin.map, x = floor(pin.x), y = floor(pin.y) }
-    if wp and wp.position then
-      rec.uiMap, rec.mu, rec.mv = wp.uiMapID, floor(wp.position.x * 10000) / 100, floor(wp.position.y * 10000) / 100
-      local okI, info = pcall(C_Map.GetMapInfo, wp.uiMapID)
-      rec.mapName = okI and info and info.name or nil
-      local okA, at = pcall(C_Map.GetMapInfoAtPosition, wp.uiMapID, wp.position.x, wp.position.y)
-      rec.under = okA and at and at.name or nil
-      local okM, _, mp = pcall(C_Map.GetMapPosFromWorldPos, 0, CreateVector2D(-3792.3, -783.3), wp.uiMapID)
-      if okM and mp then rec.menethilU, rec.menethilV = floor(mp.x * 10000) / 100, floor(mp.y * 10000) / 100 end
+    -- With /debug on, record what the client says the pin is and where a known landmark (Menethil Harbor, -3792, -783) lies on the same map:
+    -- a pin placed on the landmark must come out near it. This is how the pin-to-world conversion is checked.
+    if GN.Debug and GN.Debug.on then
+      local wp = C_Map.GetUserWaypoint()
+      local rec = { map = pin.map, x = floor(pin.x), y = floor(pin.y) }
+      if wp and wp.position then
+        rec.uiMap, rec.mu, rec.mv = wp.uiMapID, floor(wp.position.x * 10000) / 100, floor(wp.position.y * 10000) / 100
+        local okI, info = pcall(C_Map.GetMapInfo, wp.uiMapID)
+        rec.mapName = okI and info and info.name or nil
+        local okA, at = pcall(C_Map.GetMapInfoAtPosition, wp.uiMapID, wp.position.x, wp.position.y)
+        rec.under = okA and at and at.name or nil
+        local okM, _, mp = pcall(C_Map.GetMapPosFromWorldPos, 0, CreateVector2D(-3792.3, -783.3), wp.uiMapID)
+        if okM and mp then rec.menethilU, rec.menethilV = floor(mp.x * 10000) / 100, floor(mp.y * 10000) / 100 end
+      end
+      GN.Log("pin", rec)
+      P("pin on %s %s,%s (%s) -> world %d, %d", tostring(rec.mapName), tostring(rec.mu), tostring(rec.mv), tostring(rec.under or "?"), rec.x, rec.y)
     end
-    GN.Log("pin", rec)
-    P("pin on %s %s,%s (%s) -> world %d, %d", tostring(rec.mapName), tostring(rec.mu), tostring(rec.mv), tostring(rec.under or "?"), rec.x, rec.y)
     Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
   elseif Nav.dest and Nav.dest.src == "pin" then
     Nav.Stop()

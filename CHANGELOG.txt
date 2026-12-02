@@ -1,0 +1,28 @@
+Grand Navigator changelog
+
+0.2.0 (in development)
+
+New
+- Routing over both continents (Eastern Kingdoms and Kalimdor) on a baked navmesh, with a tile graph for instant reachability checks and a baked shortcut table for very long routes.
+- Trip planner: flights (discovered flight masters only), boats, zeppelins, the Deeprun Tram, lifts and portals, with expected waits. A far destination is checked against a trip and the faster option is followed leg by leg.
+- Road preference: painted roads cost less than bare ground, so long routes follow roads where roads exist.
+- Comfort cost: ground of 40 degrees or more costs more, so routes avoid steep hillsides when a gentler way exists.
+- Cliff-climb check: a route that climbs more than four faces is compared against a search with no corridor.
+- Nearest reachable point: a pin on unwalkable ground routes to the closest walkable spot and says how far short it ends.
+- Player arrow drawn above the route line on the minimap; no extra dot under the player.
+- Flight masters are recorded when the taxi map opens, with a chat line giving the count.
+- Test switches and buttons: No flights, No zeppelins, No boats, No tram.
+- Routes are drawn on the map they were planned on, so legs on the other continent show.
+- Suite window opens from the bar and from /gn suite; /gn quick prints the five offline-comparison routes.
+
+Fixed
+- A timeout in the bounded "unreachable" check no longer reports a goal as unreachable.
+- A cached wrong tile patch could mark a reachable pin as unreachable.
+- The tram was never chosen by the planner.
+- A draw error leaked a global variable in the overlay.
+- /gn suite ran the five-route printout instead of opening the Suite window.
+- The floor tracker kept stale layer hypotheses after the player returned to the mesh without moving.
+- Pin diagnostics no longer print on every pin; they run only while /debug is on.
+
+0.1.0
+- First version: Eastern Kingdoms navmesh around Stormwind, Elwynn and Duskwood, floor detection, test kit.
