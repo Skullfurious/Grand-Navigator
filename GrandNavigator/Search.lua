@@ -185,6 +185,8 @@ local function findOnce(map, from, to, opts)
   local gx, gy = to.x, to.y
   -- weighted A*: a heuristic weight above 1 trades a slightly longer route for far fewer steps on long routes (1 = exact shortest)
   local hw = opts.hweight or 1
+  local hf = opts.hfun
+  local function H(x, y) if hf then return hf(x, y) end return sqrt((x - gx) ^ 2 + (y - gy) ^ 2) * hw end
   local allow = opts.allow -- optional set of tile indices the search may enter (Coarse.Corridor)
 
   local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
@@ -194,7 +196,7 @@ local function findOnce(map, from, to, opts)
     local key = stateKey(s.gid, s.z, s.steep and not climb)
     if not g[key] then
       g[key], ax[key], ay[key], az[key] = 0, s.x, s.y, s.z
-      push(heap, key, sqrt((s.x - gx) ^ 2 + (s.y - gy) ^ 2) * hw, 0)
+      push(heap, key, H(s.x, s.y), 0)
     end
   end
 
@@ -267,7 +269,7 @@ local function findOnce(map, from, to, opts)
               if not old or nd < old then
                 g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, mx, my, z, nil, k
                 climbedTo[wkey] = (wl ~= wf) or nil
-                push(heap, wkey, nd + sqrt((mx - gx) ^ 2 + (my - gy) ^ 2) * hw, nd)
+                push(heap, wkey, nd + H(mx, my), nd)
               end
             end
           end
@@ -297,7 +299,7 @@ local function findOnce(map, from, to, opts)
             local old = g[wkey]
             if not old or nd < old then
               g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, d.ex, d.ey, d.ez, d, nil
-              push(heap, wkey, nd + sqrt((d.ex - gx) ^ 2 + (d.ey - gy) ^ 2) * hw, nd)
+              push(heap, wkey, nd + H(d.ex, d.ey), nd)
             end
           end
         end
@@ -514,8 +516,15 @@ function Search.Find(map, from, to, opts)
     local path, why = C.Path(map, from, to)
     if not path and why == "disconnected" then return { ok = false, reason = "unreachable", coarse = true, ms = 0, expansions = 0 } end
     if path then
-      for _, ring in ipairs({ 0, 1, 3 }) do
-        local r = Search.Find(map, from, to, copyOpts(opts, { allow = C.Corridor(path, ring) }))
+      local plan = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, from, to)
+      -- beyond about 3500 yd the exact search costs 100k+ expansions (seconds): answer from the baked table (near-shortest, up to ~30% longer)
+      if plan and not opts.noGates and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 3500 ^ 2 then
+        local r = GN.Gates.Route(map, from, to, opts)
+        if r then return r end
+      end
+      for _, ring in ipairs(plan and { 0, 1, 2 } or { 1, 3 }) do
+        local allow = plan and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
+        local r = Search.Find(map, from, to, copyOpts(opts, { allow = allow }))
         if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.corridor = ring; return r end
       end
     end

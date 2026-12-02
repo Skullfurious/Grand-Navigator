@@ -1,0 +1,222 @@
+-- Grand Navigator shortcut table: baked crossings between neighbouring 533 yd tiles ("gates") and the baked walking distance between every pair of
+-- gates of a tile (GateData.lua, from coarse/build_gates.py). Gates.Plan(map, from, to) runs A* over that graph and returns the chain of tiles and gates
+-- of a near-shortest walk, with its length, in well under a millisecond per hundred gates. Search.Find confines its polygon search to that chain.
+local GN = GrandNavigator
+local floor, sqrt, huge = math.floor, math.sqrt, math.huge
+local Gates = { maps = {} }
+GN.Gates = Gates
+local T = 1600 / 3
+local WINDOW = 700    -- yards of route re-searched at a time when smoothing a stitched route
+local START_DETOUR = 1.25 -- straight line to a gate inside a tile, times this
+
+function Gates.Register(data)
+  for map, m in pairs(data) do
+    local adj, radj, byTile = {}, {}, {}
+    for i = 1, #m.gates do adj[i] = {}; radj[i] = {} end
+    for tile, e in pairs(m.tiles) do
+      local ids, d = e[1], e[2]
+      local k = #ids
+      byTile[tile] = ids
+      for i = 1, k do
+        for j = 1, k do
+          local c = d[(i - 1) * k + j]
+          if i ~= j and c >= 0 then
+            local l = adj[ids[i]]
+            l[#l + 1] = { ids[j], c, tile }
+            local rl = radj[ids[j]]
+            rl[#rl + 1] = { ids[i], c }
+          end
+        end
+      end
+    end
+    local paths, pos = {}, {}
+    for tile, e in pairs(m.tiles) do
+      paths[tile] = e[3] or {}
+      local pm = {}
+      for i, id in ipairs(e[1]) do pm[id] = i end
+      pos[tile] = pm
+    end
+    Gates.maps[map] = { gates = m.gates, adj = adj, radj = radj, byTile = byTile, paths = paths, pos = pos }
+  end
+end
+
+local loadTried
+local function ensure()
+  if next(Gates.maps) or loadTried then return end
+  loadTried = true
+  if C_AddOns and C_AddOns.LoadAddOn then pcall(C_AddOns.LoadAddOn, "GrandNavigator_Data_Gates") elseif LoadAddOn then pcall(LoadAddOn, "GrandNavigator_Data_Gates") end
+end
+function Gates.Has(map) ensure(); return Gates.maps[map] ~= nil end
+local function tileIdx(x, y) return (31 - floor(x / T)) * 64 + (31 - floor(y / T)) end
+
+-- -> { tiles = {idx...}, gates = {id...}, length = yards } or nil, reason ("same_tile" when both points share a tile: no chain needed)
+function Gates.Plan(map, from, to)
+  ensure()
+  local m = Gates.maps[map]
+  if not m then return nil, "no_gates" end
+  local ts, te = tileIdx(from.x, from.y), tileIdx(to.x, to.y)
+  if ts == te then return nil, "same_tile" end
+  local gs, ge = m.byTile[ts], m.byTile[te]
+  if not gs or not ge then return nil, "off_graph" end
+  local isGoal = {}
+  for _, id in ipairs(ge) do local g = m.gates[id]; isGoal[id] = sqrt((g[1] - to.x) ^ 2 + (g[2] - to.y) ^ 2) * START_DETOUR end
+  local dist, parent, via, open, closed = {}, {}, {}, {}, {}
+  local f = {}
+  local function h(id) local g = m.gates[id]; return sqrt((g[1] - to.x) ^ 2 + (g[2] - to.y) ^ 2) end
+  for _, id in ipairs(gs) do
+    local g = m.gates[id]
+    dist[id] = sqrt((g[1] - from.x) ^ 2 + (g[2] - from.y) ^ 2) * START_DETOUR
+    via[id] = ts
+    f[id] = dist[id] + h(id)
+    open[#open + 1] = id
+  end
+  local bestTotal, bestGate = huge, nil
+  while #open > 0 do
+    local bi, bf = 1, f[open[1]]
+    for i = 2, #open do local v = f[open[i]]; if v < bf then bi, bf = i, v end end
+    if bf >= bestTotal then break end
+    local a = open[bi]; open[bi] = open[#open]; open[#open] = nil
+    if not closed[a] then
+      closed[a] = true
+      if isGoal[a] and dist[a] + isGoal[a] < bestTotal then bestTotal, bestGate = dist[a] + isGoal[a], a end
+      for _, e in ipairs(m.adj[a]) do
+        local b = e[1]
+        if not closed[b] then
+          local nd = dist[a] + e[2]
+          if not dist[b] or nd < dist[b] then
+            if not dist[b] then open[#open + 1] = b end
+            dist[b], parent[b], via[b] = nd, a, e[3]
+            f[b] = nd + h(b)
+          end
+        end
+      end
+    end
+  end
+  if not bestGate then return nil, "disconnected" end
+  local gl, tl, k = {}, { te }, bestGate
+  while k do table.insert(gl, 1, k); table.insert(tl, 1, via[k]); k = parent[k] end
+  -- tiles along the chain (consecutive duplicates dropped)
+  local tiles, last = {}, nil
+  for _, t in ipairs(tl) do if t ~= last then tiles[#tiles + 1] = t; last = t end end
+  -- a gate joins two tiles: add the far side of each gate too
+  local seen, out = {}, {}
+  local function add(t) if not seen[t] then seen[t] = true; out[#out + 1] = t end end
+  for _, t in ipairs(tiles) do add(t) end
+  for _, id in ipairs(gl) do add(m.gates[id][3]); add(m.gates[id][4]) end
+  -- the baked legs between consecutive gates: leg k runs gate k -> gate k+1 inside tile legTile[k]
+  local legTile = {}
+  for k = 2, #gl do legTile[k - 1] = via[gl[k]] end
+  return { tiles = out, gates = gl, length = bestTotal, legTile = legTile, startTile = ts, goalTile = te }
+end
+
+-- the chain's tiles widened by `ring` tiles, as a set for Search's opts.allow
+function Gates.Corridor(plan, ring)
+  local set = {}
+  ring = ring or 0
+  for _, k in ipairs(plan.tiles) do
+    local r, c = floor(k / 64), k % 64
+    for dr = -ring, ring do for dc = -ring, ring do set[(r + dr) * 64 + (c + dc)] = true end end
+  end
+  return set
+end
+
+local function decode(str, into)
+  for x, y, z, flag in string.gmatch(str, "([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)(%a?)[;]?") do
+    local p = { x = tonumber(x), y = tonumber(y), z = tonumber(z), wet = (flag == "w") or nil }
+    if flag == "d" then p.kind = "drop" elseif flag == "l" then p.kind = "land" end
+    into[#into + 1] = p
+  end
+end
+
+-- Route from the baked table: a real search from the start to the first gate and from the last gate to the goal (each inside one tile pair), with the baked
+-- paths between. Returns a Search.Find style result, or nil, reason when the table cannot answer (the caller then searches normally).
+function Gates.Route(map, from, to, opts)
+  local plan, why = Gates.Plan(map, from, to)
+  if not plan then return nil, why end
+  local m = Gates.maps[map]
+  local S = GN.Search
+  local g1, gn = m.gates[plan.gates[1]], m.gates[plan.gates[#plan.gates]]
+  local function ends(gt, tile)  -- poly id of gate gt on the side of `tile`
+    return tile * 65536 + (gt[3] == tile and gt[5] or gt[6])
+  end
+  local base = { noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs, noWater = opts and opts.noWater }
+  local function o(over)
+    local c = {}
+    for k, v in pairs(base) do c[k] = v end
+    for k, v in pairs(over) do c[k] = v end
+    return c
+  end
+  local first = S.Find(map, from, { x = g1[1], y = g1[2] }, o({ toPolys = { ends(g1, plan.startTile) }, allow = { [plan.startTile] = true, [g1[3]] = true, [g1[4]] = true } }))
+  if not first.ok then return nil, "first_leg" end
+  local pts, length, len3d, climbs, exp = {}, 0, 0, first.climbs or 0, first.expansions or 0
+  for _, p in ipairs(first.points) do pts[#pts + 1] = p end
+  length, len3d = first.length, first.length3d or first.length
+  for k = 1, #plan.gates - 1 do
+    local tile = plan.legTile[k]
+    local pm = m.pos[tile]
+    local i, j = pm[plan.gates[k]], pm[plan.gates[k + 1]]
+    local n = #m.byTile[tile]
+    local str = m.paths[tile][(i - 1) * n + j]
+    if not str then return nil, "leg_missing" end
+    local seg = {}
+    decode(str, seg)
+    for _, p in ipairs(seg) do pts[#pts + 1] = p end
+    for q = 2, #seg do
+      local dx, dy, dz = seg[q].x - seg[q - 1].x, seg[q].y - seg[q - 1].y, seg[q].z - seg[q - 1].z
+      length = length + math.sqrt(dx * dx + dy * dy)
+      len3d = len3d + math.sqrt(dx * dx + dy * dy + dz * dz)
+    end
+    GN.Slice()
+  end
+  local last = S.Find(map, { x = gn[1], y = gn[2] }, to, o({ fromPolys = { ends(gn, plan.goalTile) }, allow = { [plan.goalTile] = true, [gn[3]] = true, [gn[4]] = true } }))
+  if not last.ok then return nil, "last_leg" end
+  for _, p in ipairs(last.points) do pts[#pts + 1] = p end
+  length, len3d = length + last.length, len3d + (last.length3d or last.length)
+  climbs, exp = climbs + (last.climbs or 0), exp + (last.expansions or 0)
+  -- The baked legs run from gate to gate, so the stitched route zigzags across tile borders. Re-search short windows of it (inside the chain's tiles
+  -- plus a ring) and keep a window's new path where it is clearly shorter. Windows holding a drop are left alone.
+  local allow = Gates.Corridor(plan, 1)
+  local function dist(p, q) return sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
+  for pass = 1, 2 do
+    local out, a = {}, 1
+    local n = #pts
+    local shift = pass == 2 and WINDOW / 2 or 0
+    local first = true
+    while a <= n do
+      local b, run, hasDrop = a, 0, false
+      local want = first and shift > 0 and shift or WINDOW
+      first = false
+      while b < n and run < want do
+        b = b + 1
+        run = run + dist(pts[b - 1], pts[b])
+        if pts[b - 1].kind == "drop" or pts[b].kind == "land" or pts[b].kind == "drop" then hasDrop = true end
+      end
+      local replaced = false
+      if b > a + 2 and not hasDrop and pts[a].kind ~= "land" then
+        local old = 0
+        for q = a + 1, b do old = old + dist(pts[q - 1], pts[q]) end
+        local r = S.Find(map, { x = pts[a].x, y = pts[a].y, z = pts[a].z }, { x = pts[b].x, y = pts[b].y, z = pts[b].z },
+          o({ allow = allow, limit = 6000, steepUp = false }))
+        if r.ok and r.length < old * 0.97 then
+          for q, p in ipairs(r.points) do if q > 1 or #out == 0 then out[#out + 1] = p end end
+          exp = exp + (r.expansions or 0)
+          length = length - old + r.length
+          len3d = len3d - old + (r.length3d or r.length)
+          replaced = true
+        end
+      end
+      if not replaced then
+        for q = a, b do if q > a or #out == 0 then out[#out + 1] = pts[q] end end
+      end
+      a = b
+      if a >= n then break end
+    end
+    pts = out
+  end
+  local res = {}
+  for k, v in pairs(first) do res[k] = v end
+  res.points, res.length, res.length3d, res.cost, res.climbs, res.expansions = pts, length, len3d, length, climbs, exp
+  res.to, res.snapTo, res.toLayers = last.to, last.snapTo, last.toLayers
+  res.stitched = true
+  return res
+end

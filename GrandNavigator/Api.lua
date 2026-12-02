@@ -53,6 +53,7 @@ local function logResult(from, to, opts, res)
     rec.length, rec.length3d, rec.cost = r1(res.length), r1(res.length3d), r1(res.cost)
     rec.fromLayers, rec.toLayers, rec.expansions, rec.tiles, rec.memKB = res.fromLayers, res.toLayers, res.expansions, res.tiles, floor(res.memKB or 0)
     rec.snapFrom, rec.snapTo = r1(res.snapFrom or 0), r1(res.snapTo or 0)
+    rec.stitched = res.stitched
     rec.floorKnown = res.floorKnown
     local pts = {}
     for i, p in ipairs(res.points) do pts[i] = { r1(p.x), r1(p.y), r1(p.z), p.kind, wet = p.wet } end
