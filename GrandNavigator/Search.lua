@@ -525,7 +525,7 @@ function Search.Find(map, from, to, opts)
       for _, ring in ipairs(plan and { 0, 1, 2 } or { 1, 3 }) do
         local allow = plan and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
         local r = Search.Find(map, from, to, copyOpts(opts, { allow = allow }))
-        if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.corridor = ring; return r end
+        if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.ring = ring; return r end
       end
     end
   end
