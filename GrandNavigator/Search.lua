@@ -572,6 +572,12 @@ function Search.Find(map, from, to, opts)
       -- the tile graph is only a hint: before saying unreachable, a bounded real search (a graph that is wrong must not block a route that exists)
       local r = Search.Find(map, from, to, copyOpts(opts, { noCoarse = true, limit = 40000, maxMs = 4000 }))
       if r.ok then r.coarseWrong = true return r end
+      if r.reason == "limit" then
+        -- the bounded check ran out of steps or time (cold tiles decode slowly): that proves nothing, so search properly without the tile graph
+        local full = Search.Find(map, from, to, copyOpts(opts, { noCoarse = true }))
+        if full.ok then full.coarseWrong = true end
+        return full
+      end
       return { ok = false, reason = "unreachable", coarse = true, ms = r.ms or 0, expansions = r.expansions or 0 }
     end
     if path then

@@ -11,6 +11,23 @@ GN.Debug = Debug
 local floor, abs, sqrt, max = math.floor, math.abs, math.sqrt, math.max
 
 local P = function(...) GN.Print(...) end
+-- Lua memory of Grand Navigator's own addons (the main one and its data packs), in MB: collectgarbage("count") is every addon together
+function GN.AddonMemory()
+  local upd = UpdateAddOnMemoryUsage or (C_AddOns and C_AddOns.UpdateAddOnMemoryUsage)
+  local get = GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
+  local num = GetNumAddOns or (C_AddOns and C_AddOns.GetNumAddOns)
+  local info = GetAddOnInfo or (C_AddOns and C_AddOns.GetAddOnInfo)
+  if not (upd and get and num and info) then return nil end
+  pcall(upd)
+  local kb = 0
+  for i = 1, num() do
+    local name = info(i)
+    if type(name) == "table" then name = name.name end
+    if type(name) == "string" and name:sub(1, 13) == "GrandNavigato" then kb = kb + (get(i) or 0) end
+  end
+  return kb / 1024
+end
+
 local function r1(v) return floor(v * 10 + 0.5) / 10 end
 
 -- The five routes of the offline comparison: { name, from, to, raw navmesh length, expected length with the cliff filter }.
@@ -532,7 +549,7 @@ function Debug.StatusLines()
   local function L(f, ...) out[#out + 1] = format(f, ...) end
   local map = GN.PlayerWorld()
   local n, polys = GN.Mesh.Loaded(map or 0)
-  L("status: v%s  map %s  mesh %s  tiles in memory %d (%d polys)  Lua %.1f MB", tostring(GN.version), tostring(map), tostring(map and GN.Mesh.Has(map)), n, polys, collectgarbage("count") / 1024)
+  L("status: v%s  map %s  mesh %s  tiles in memory %d (%d polys)  Lua %.1f MB (all addons), Grand Navigator %s", tostring(GN.version), tostring(map), tostring(map and GN.Mesh.Has(map)), n, polys, collectgarbage("count") / 1024, GN.AddonMemory() and format("%.1f MB", GN.AddonMemory()) or "?")
   local gl = GN.Gates and { GN.Gates.Has(0), GN.Gates.Has(1) }
   L("shortcut table: %s   coarse graph: %s   transport data: %s", gl and (tostring(gl[1]) .. "/" .. tostring(gl[2]) .. " (EK/KA)") or "no module", GN.Coarse and (tostring(GN.Coarse.Has(0)) .. "/" .. tostring(GN.Coarse.Has(1))) or "no module", tostring(GN.Transport and GN.Transport.Has and GN.Transport.Has()))
   if GN.Transport and GN.Transport.Known then
