@@ -385,7 +385,7 @@ local function drawTrip(legs)
       if tok ~= tripToken then return end
       if res.ok and follow and follow.i ~= i then
         local name = "trip" .. i
-        O.Set(name, res.points, { map = l.a.map, dots = "ends", thick = 1.2, plain = true })
+        O.Set(name, res.points, { map = l.a.map, color = { 1, 0.82, 0.22 }, dots = "ends", thick = 1.2, plain = true })
         tripLayers[name] = true
       end
       nextWalk()

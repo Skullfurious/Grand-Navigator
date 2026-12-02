@@ -124,6 +124,7 @@ end
 -- kind is nil for an ordinary corner, "drop" where a fall starts and "land" where it ends.
 
 local GOAL_LOWER_PENALTY = 40
+local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in all (stairs and ramps); more is a hillside or a wall
 local MAX_CLIMB_SLOPE = math.tan(math.rad(50)) -- rise over run of the steepest climb that is walked
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
@@ -257,7 +258,7 @@ local function findOnce(map, from, to, opts)
         end
         if not blocked then
           local tw, pw
-          if not allow or allow[floor(w / 65536)] then tw, pw = Mesh.Of(map, w) end
+          if (not allow or allow[floor(w / 65536)]) and not (opts.ban and opts.ban[w]) then tw, pw = Mesh.Of(map, w) end
           if tw then
             touch(tw)
             if not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
@@ -320,6 +321,32 @@ local function findOnce(map, from, to, opts)
   for i = 1, floor(#chain / 2) do chain[i], chain[#chain + 1 - i] = chain[#chain + 1 - i], chain[i] end
   local climbs = 0
   for i = 2, #chain do if climbedTo[chain[i]] then climbs = climbs + 1 end end
+  -- Runs of consecutive steep polygons on the route: which polygons, and how far the run rises or falls in all (Search.Find bans runs that are too long)
+  local climbRuns = {}
+  do
+    local i = 1
+    while i <= #chain do
+      local ti, pi = Mesh.Of(map, floor(chain[i] / 4096))
+      if ti and Mesh.Steep(ti, pi) then
+        local j = i
+        while j + 1 <= #chain do
+          local tn, pn = Mesh.Of(map, floor(chain[j + 1] / 4096))
+          if tn and Mesh.Steep(tn, pn) then j = j + 1 else break end
+        end
+        local gids = {}
+        for q = i, j do gids[#gids + 1] = floor(chain[q] / 4096) end
+        local z0 = Mesh.Height(ti, pi, ax[chain[i]], ay[chain[i]])
+        local tj, pj = Mesh.Of(map, floor(chain[j] / 4096))
+        local z1 = Mesh.Height(tj, pj, ax[chain[j]], ay[chain[j]])
+        -- the exit point is the next state's entry: use it for the run's far end
+        if chain[j + 1] then z1 = Mesh.Height(tj, pj, ax[chain[j + 1]], ay[chain[j + 1]]) end
+        climbRuns[#climbRuns + 1] = { gids = gids, rise = math.abs(z1 - z0) }
+        i = j + 1
+      else
+        i = i + 1
+      end
+    end
+  end
   local startState = chain[1]
   local startC
   for _, s in ipairs(starts) do if stateKey(s.gid, s.z, s.steep and not climb) == startState then startC = s break end end
@@ -492,7 +519,7 @@ local function findOnce(map, from, to, opts)
     ok = true, points = points, length = flat, length3d = len3, cost = bestTotal, corridor = corridor,
     from = corridor[1], to = corridor[#corridor], fromCands = #starts, toCands = #goals, fromLayers = #Mesh.Layers(starts), toLayers = #Mesh.Layers(goals),
     snapFrom = startC.d, snapTo = bestGoal.d, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
-    memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs,
+    memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs, climbRuns = climbRuns,
   }
 end
 
@@ -532,9 +559,34 @@ function Search.Find(map, from, to, opts)
       end
     end
   end
-  local c = findOnce(map, from, to, copyOpts(opts, { steepUp = STEEP_UP }))
-  if not c.ok or (c.climbs or 0) == 0 then return c end
-  local o = findOnce(map, from, to, copyOpts(opts, { steepUp = false, limit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000) }))
+  -- Steep polygons (50 degrees and more) are what the client will not let you stand on: the surface decides, not the direction you cross it. Stairs and
+  -- ramps are short, so a route may use a run of steep polygons that rises or falls at most MAX_STEEP_RUN yards in all. A longer run (a hillside, the back
+  -- wall of Ironforge) has its polygons banned and the search runs again, a few times, until no run is too long.
+  local function solve(over)
+    local ban = opts.ban
+    local r
+    for _ = 1, 5 do
+      r = findOnce(map, from, to, copyOpts(opts, ban and copyOpts(over, { ban = ban }) or over))
+      if not r.ok then return r end
+      local bad = false
+      for _, run in ipairs(r.climbRuns or {}) do
+        if run.rise > MAX_STEEP_RUN then
+          bad = true
+          if ban == opts.ban then ban = {}; for k in pairs(opts.ban or {}) do ban[k] = true end end
+          for _, g in ipairs(run.gids) do ban[g] = true end
+        end
+      end
+      if not bad then return r end
+    end
+    return r
+  end
+  local c = solve({ steepUp = STEEP_UP })
+  if not c.ok then
+    local o = solve({ steepUp = false })
+    return o.ok and o or c
+  end
+  if (c.climbs or 0) == 0 then return c end
+  local o = solve({ steepUp = false, limit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000) })
   if o.ok and o.length <= c.length * CLIMB_GAIN then return o end
   c.climbed = true
   return c
