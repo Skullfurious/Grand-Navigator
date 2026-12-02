@@ -299,19 +299,21 @@ local function DrawWorld(map)
   local scale = (wm.GetCanvasScale and wm:GetCanvasScale()) or 1
   if not (cw and ch and cw > 0 and scale and scale > 0) then return end
   world.frame:SetFrameLevel(max(canvas:GetFrameLevel() + 30, (OpenMapAPI and OpenMapAPI.ArtTopLevel and OpenMapAPI.ArtTopLevel() or 0) + 2))
-  local function Project(x, y)
-    local u, v = Overlay.CanvasPoint(map, x, y)
-    if not (u and v) then return nil end
+  local function Project(lm, x, y)
+    local u, v = Overlay.CanvasPoint(lm, x, y)
+    if not (u and v) or u < -0.2 or u > 1.2 or v < -0.2 or v > 1.2 then return nil end
     return u * cw, -v * ch
   end
   local px = 1 / scale
   for _, item in ipairs(Ordered()) do
     local layer = item[2]
     local pts = layer.points
-    if pts and (layer.map == nil or layer.map == map) then
+    -- a layer is projected with its own map: a trip's far leg lies on another continent than the player, and shows when that continent's map is open
+    if pts then
+      local lm = layer.map or map
       local prevX, prevY
       for i = 1, #pts do
-        local x, y = Project(pts[i].x, pts[i].y)
+        local x, y = Project(lm, pts[i].x, pts[i].y)
         if prevX and x and not (pts[i - 1].kind == "drop" and pts[i].kind == "land") then Seg(world, "TOPLEFT", prevX, prevY, x, y, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
         if x and layer.dots and (layer.dots ~= "ends" or i == 1 or i == #pts) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })

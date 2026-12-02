@@ -352,7 +352,24 @@ function Suite.Build()
     token = token + 1; clearDrawing(); state.i = state.i - 1; nextCase()
   end)
   frame.btnMap = button(frame, "Map", 50, function()
-    if WorldMapFrame then if WorldMapFrame:IsShown() then HideUIPanel(WorldMapFrame) else ShowUIPanel(WorldMapFrame) end end
+    if not WorldMapFrame then return end
+    -- routes lie on the continent of their own start and end: the button opens the map on the case's first continent, a second press shows the
+    -- other one (a trip across the sea), a press after that closes it
+    local UI = { [0] = 1415, [1] = 1414 }
+    local rec = state.rec
+    local want = {}
+    for _, p in ipairs({ rec and rec.a or {}, rec and rec.b or {} }) do
+      local ui = p.map and UI[p.map]
+      if ui and not tContains(want, ui) then want[#want + 1] = ui end
+    end
+    if not WorldMapFrame:IsShown() then
+      ShowUIPanel(WorldMapFrame)
+      if want[1] and WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(want[1]) end
+      Suite.mapStep = 1
+    else
+      Suite.mapStep = (Suite.mapStep or 1) + 1
+      if want[Suite.mapStep] and WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(want[Suite.mapStep]) else HideUIPanel(WorldMapFrame) end
+    end
   end)
   frame.btnLog = button(frame, "Log", 50, function() Suite.Log(false) end)
   Suite.frame = frame
