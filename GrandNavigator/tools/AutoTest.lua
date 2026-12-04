@@ -36,7 +36,7 @@ local CASES = {
   { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 858, 1025 },
   { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1366, 4328 },
   { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4071, 1018 },
-  { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3141, 20343 },
+  { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3101, 45280 },
   { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2475, 131661, slow = true },
   { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 5664, 38211, slow = true },
   { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5246, 85436, slow = true },
@@ -181,9 +181,25 @@ def("engine", "a search that hits its step limit ends at the closest spot it rea
   if not t.check(r.ok, "a partial route comes back", (not r.ok) and tostring(r.reason) or nil) then return end
   t.check(r.partial and r.partial > 3, "it says how far short it ends", r.partial and format("%.0f yd", r.partial) or "no partial")
   t.check(r.length < c[7] - 10, "and is shorter than the whole route", format("%.0f yd of %d", r.length, c[7]))
+  t.check(r.limited, "it is marked as stopped by its limit, not as cut off", tostring(r.limited))
   local plain = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { limit = 100, maxMs = 30000 })
   t.check(not plain.ok and plain.reason == "limit", "without the switch the same search fails with 'limit'", tostring(plain.reason))
 end)
+
+def("engine", "a route that needs more than the default step limit is not called cut off", function(t)
+  local c = CASES[9] -- Chillwind Camp: 865 yd away, needs about 130000 steps; the default limit for that distance is about 100000
+  local lim = floor(15000 + 100 * sqrt((c[3] - c[5]) ^ 2 + (c[4] - c[6]) ^ 2))
+  local r = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { nearest = true, limit = lim, maxMs = 60000 })
+  if not t.check(r.ok, "the default-sized search comes back with a route", (not r.ok) and tostring(r.reason) or nil) then return end
+  if r.partial and r.partial > 3 then
+    t.check(r.limited, "a partial route from it says the limit ended it", tostring(r.limited))
+    t.info("limit %d ended the search %.0f yd short; Nav runs it again with 600000", lim, r.partial)
+  else
+    t.pass("the default limit %d was enough (%d steps)", lim, r.expansions or -1)
+  end
+  local big = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { nearest = true, limit = 600000, maxMs = 60000 })
+  t.check(big.ok and not (big.partial and big.partial > 3), "with 600000 steps it reaches the pin", big.ok and format("%d steps", big.expansions or -1) or tostring(big.reason))
+end, true)
 
 def("engine", "one deadline covers a whole call", function(t)
   local c = CASES[9]

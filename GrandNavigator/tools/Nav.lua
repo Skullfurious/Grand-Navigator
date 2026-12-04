@@ -214,11 +214,19 @@ local function plan(first)
   GN.Floor.want = true
   local o1 = opts(first)
   if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
+  if d.boosted then o1.limit, o1.maxMs = 600000, 40000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
   Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o1, function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
     planning = false
     Nav.calcSince = nil
     if not Nav.dest then return end
+    -- A search that stopped at its step or time limit proves nothing about the goal (a 865 yd walk round a ridge needs 130k steps, the default allows 100k):
+    -- it is run once more with a larger limit before the route is called cut off. A partial route that ended because the ground is cut off has no `limited`.
+    if not d.boosted and ((res.ok and res.limited and (res.partial or 0) > 3) or (not res.ok and res.reason == "limit")) then
+      d.boosted = true
+      GN.Log("nav", { event = "boost", reason = tostring(res.reason), partial = res.partial and floor(res.partial), ms = floor((GetTime() - planT0) * 1000) })
+      return plan(first)
+    end
     local took = GetTime() - planT0
     if res.ok then
       if first or took > 0.5 then Nav.Status("done", format("Route ready: %.0f yd (%.1f s)", res.length, took)) else Nav.Status(nil) end

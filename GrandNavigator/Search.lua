@@ -330,8 +330,9 @@ local function findOnce(map, from, to, opts)
       end
     end
   end
-  local partial
+  local partial, limited
   if (limitHit or not bestKey) and opts.nearest and nearKey then
+    limited = limitHit -- the search stopped at its step or time limit: the goal may well be reachable, only not within what was searched
     -- no route to the goal: the route to the closest spot the search reached
     local gidN = floor(nearKey / 4096)
     local tN, pN = Mesh.Of(map, gidN)
@@ -549,7 +550,7 @@ local function findOnce(map, from, to, opts)
   return {
     ok = true, points = points, length = flat, length3d = len3, cost = bestTotal, corridor = corridor,
     from = corridor[1], to = corridor[#corridor], fromCands = #starts, toCands = #goals, fromLayers = #Mesh.Layers(starts), toLayers = #Mesh.Layers(goals),
-    snapFrom = startC.d, snapTo = bestGoal.d, partial = partial, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
+    snapFrom = startC.d, snapTo = bestGoal.d, partial = partial, limited = limited, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
     memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs, climbRuns = climbRuns,
   }
 end
@@ -572,6 +573,27 @@ function Search.Find(map, from, to, opts)
   -- the path itself rises at no more than MAX_CLIMB_SLOPE (stairs and ramps in cities are flagged steep but are walked at about 45 degrees; the 60 degree
   -- hillside seen in game north-west of Stormwind is not). opts.steepUp = false forbids every climb.
   if opts.steepUp ~= nil then return findOnce(map, from, to, opts) end
+  -- Steep polygons (50 degrees and more) are what the client will not let you stand on: the surface decides, not the direction you cross it. Stairs and
+  -- ramps are short, so a route may use a run of steep polygons that rises or falls at most MAX_STEEP_RUN yards in all. A longer run (a hillside, the back
+  -- wall of Ironforge) has its polygons banned and the search runs again, a few times, until no run is too long.
+  local function solve(over)
+    local ban = opts.ban
+    local r
+    for _ = 1, 6 do
+      r = findOnce(map, from, to, copyOpts(opts, ban and copyOpts(over, { ban = ban }) or over))
+      if not r.ok then return r end
+      local bad = false
+      for _, run in ipairs(r.climbRuns or {}) do
+        if run.rise > MAX_STEEP_RUN then
+          bad = true
+          if ban == opts.ban then ban = {}; for k in pairs(opts.ban or {}) do ban[k] = true end end
+          for _, g in ipairs(run.gids) do ban[g] = true end
+        end
+      end
+      if not bad then return r end
+    end
+    return r
+  end
   -- Long routes: the coarse tile graph answers "no walkable chain of tiles" at once and, otherwise, confines the search to the tiles along
   -- the coarse path (widened); if that corridor fails the search runs again without it.
   local C = GN.Coarse
@@ -606,7 +628,7 @@ function Search.Find(map, from, to, opts)
       for _, ring in ipairs(useGates and { 0, 1, 2 } or { 1, 3 }) do
         local allow = useGates and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
         local r = Search.Find(map, from, to, copyOpts(opts, { allow = allow }))
-        if r.ok and (r.climbs or 0) > 4 and not useGates then
+        if r.ok and r.climbed and not useGates then
           -- a corridor route over many cliff faces (Searing Gorge to Ironforge): the corridor was drawn along that climb, so the walk round it is not in it.
           -- Keep it, and let a search with no corridor say whether a way round exists.
           r.ring = ring; climbing = r
@@ -615,38 +637,24 @@ function Search.Find(map, from, to, opts)
         if r.ok or r.reason ~= "limit" and r.reason ~= "unreachable" then r.ring = ring; return r end
       end
       if climbing then
-        local o = Search.Find(map, from, to, copyOpts(opts, { noCoarse = true, limit = 3 * (opts.limit or Search.defaults.limit) }))
+        -- only the way round is searched: the climbing route is already in hand (running the whole pipeline again repeated it)
+        local o = solve({ steepUp = false, limit = 3 * (opts.limit or Search.defaults.limit) })
         if o.ok and o.length <= climbing.length * CLIMB_GAIN then return o end
         return climbing
       end
     end
   end
-  -- Steep polygons (50 degrees and more) are what the client will not let you stand on: the surface decides, not the direction you cross it. Stairs and
-  -- ramps are short, so a route may use a run of steep polygons that rises or falls at most MAX_STEEP_RUN yards in all. A longer run (a hillside, the back
-  -- wall of Ironforge) has its polygons banned and the search runs again, a few times, until no run is too long.
-  local function solve(over)
-    local ban = opts.ban
-    local r
-    for _ = 1, 6 do
-      r = findOnce(map, from, to, copyOpts(opts, ban and copyOpts(over, { ban = ban }) or over))
-      if not r.ok then return r end
-      local bad = false
-      for _, run in ipairs(r.climbRuns or {}) do
-        if run.rise > MAX_STEEP_RUN then
-          bad = true
-          if ban == opts.ban then ban = {}; for k in pairs(opts.ban or {}) do ban[k] = true end end
-          for _, g in ipairs(run.gids) do ban[g] = true end
-        end
-      end
-      if not bad then return r end
-    end
-    return r
-  end
-  local c = solve({ steepUp = STEEP_UP })
-  if not c.ok then
-    local o = solve({ steepUp = false })
-    return o.ok and o or c
-  end
+  -- The way that does not climb comes first. A climbing route is never shorter than the straight line, so a down-only route no longer than CLIMB_GAIN times
+  -- that line is accepted without asking the climbing search at all (it could only agree). The step budget is sized to the distance: a mountain whose
+  -- way round is far longer ends the attempt early and the climbing search below decides.
+  local sx, sy = (from.x or 0) - (to.x or 0), (from.y or 0) - (to.y or 0)
+  local straight = sqrt(sx * sx + sy * sy)
+  local firstLimit = floor(min(opts.limit or Search.defaults.limit, 6000 + 30 * straight))
+  local first = solve({ steepUp = false, limit = firstLimit })
+  if first.ok and not first.partial and first.length <= CLIMB_GAIN * max(0, straight - 30) then return first end -- (a route that stops short is not an answer)
+  -- The climbing search runs once, without the ban loop: its length is all the comparison below needs. Only a climbing route that is kept is made valid.
+  local c = findOnce(map, from, to, copyOpts(opts, { steepUp = STEEP_UP }))
+  if not c.ok then return c end -- the down-only search covers less ground than the climbing one: it cannot find what that did not
   if (c.climbs or 0) == 0 then return c end
   -- a route that climbs more than a few steep faces is a mountain crossing: the walk round it may be several times longer, so it gets a larger search before the
   -- climb is believed (Searing Gorge to Ironforge climbed 23 cliff faces to save 2000 yards)
@@ -654,6 +662,13 @@ function Search.Find(map, from, to, opts)
   if (c.climbs or 0) > 4 then oLimit = max(oLimit, 3 * (opts.limit or Search.defaults.limit)) end
   local o = solve({ steepUp = false, limit = oLimit })
   if o.ok and o.length <= c.length * CLIMB_GAIN then return o end
+  -- the climbing route stands: take the hillsides out of it (the first search had none banned)
+  local bad = false
+  for _, run in ipairs(c.climbRuns or {}) do if run.rise > MAX_STEEP_RUN then bad = true break end end
+  if bad then
+    local c2 = solve({ steepUp = STEEP_UP })
+    if c2.ok then c = c2 end
+  end
   c.climbed = true
   return c
 end
