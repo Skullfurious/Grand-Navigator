@@ -399,6 +399,20 @@ local function legText(l, i, n, legs)
   return head .. string.format("take the %s at %s to %s (wait about %s, then ride %s)", l.kind, from, to, mmss(l.wait or 0), mmss(l.ride or ((l.seconds or 0) - (l.wait or 0))))
 end
 
+-- The one-line form for the status line under the bar: "2/5 12:30  Boat to Theramore".
+local function placeName(p) return ((p or "?"):gsub(",.*$", "")) end
+local function legShort(l, i, n, legs)
+  local left = 0
+  for q = i, n do left = left + (legs[q].seconds or 0) end
+  local to = placeName(legName(l.b))
+  local what
+  if l.kind == "walk" then what = string.format("Walk to %s (%.0f yd)", to, l.yards or 0)
+  elseif l.kind == "flight" then what = "Fly to " .. to
+  elseif l.kind == "portal" then what = "Portal to " .. to
+  else what = (l.kind:sub(1, 1):upper() .. l.kind:sub(2)) .. " to " .. to end
+  return string.format("%d/%d  %s  %s", i, n, mmss(left), what)
+end
+
 -- Drawing the whole trip: rides as straight green lines with their duration, the walking legs after the first as searched routes (yellow, blue in water).
 local tripLayers = {}
 local KIND_NAME = { flight = "Flight", boat = "Boat", tram = "Tram", zeppelin = "Zeppelin", portal = "Portal" }
@@ -537,9 +551,9 @@ local function advance()
     return
   end
   local text = legText(l, follow.i, #follow.legs, follow.legs)
-  follow.text = text
+  follow.text = legShort(l, follow.i, #follow.legs, follow.legs) -- the status line under the bar; chat gets the long line
   GN.Print(text)
-  if GN.Nav and GN.Nav.Status then GN.Nav.Status("info", text, 1800) end
+  if GN.Nav and GN.Nav.Status then GN.Nav.Status("info", follow.text, 1800) end
   if l.kind == "walk" and GN.Nav and GN.Nav.GoTo then
     GN.Nav.GoTo(l.b.map, l.b.x, l.b.y, l.b.z, "trip")
   elseif GN.Nav and GN.Nav.Stop and GN.Nav.dest then

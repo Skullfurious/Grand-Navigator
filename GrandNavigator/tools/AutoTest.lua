@@ -610,6 +610,34 @@ def("trip", "the same question gets the same answer", function(t)
   t.check(r1.ok and r2.ok and abs(r1.seconds - r2.seconds) < 0.01 and legKinds(r1) == legKinds(r2), "two plans agree", r1.ok and format("%.0f s, %s", r1.seconds, legKinds(r1)) or tostring(r1.reason))
 end)
 
+def("trip", "every dock's walk point stands on dry mesh at the dock's height", function(t)
+  local T, Mesh = GN.Transport, GN.Mesh
+  if not (T.Has() and T.data and T.data.docks) then return t.skip("transport data lacks the docks") end
+  local bad, checked, off = {}, 0, 0
+  for id, d in pairs(T.data.docks) do
+    local map, x, y, z = d[1], d[2], d[3], d[4]
+    if d[7] then x, y, z = d[7], d[8], d[9] end
+    if Mesh.Has(map) and z then
+      local c = Mesh.Candidates(map, x, y, z, 12)
+      if #c > 0 then
+        checked = checked + 1
+        local best, bestDz
+        for _, e in ipairs(c) do
+          local dz = abs(e.z - z)
+          if not bestDz or dz < bestDz then best, bestDz = e, dz end
+        end
+        -- The nearest polygon in height must be dry and within a few yards of the dock's height; otherwise the route starts in the water under the boards.
+        if best.water or bestDz > Mesh.OFF_LAYER + 2 then bad[#bad + 1] = format("%s (%s%.1f yd off)", tostring(d[5] ~= "" and d[5] or id), best.water and "water, " or "", bestDz) end
+      else
+        off = off + 1
+      end
+    end
+  end
+  t.check(checked > 0, "docks were checked", off .. " have no mesh within 12 yd")
+  -- A warning, not a failure: the walk points are recorded guesses, so a wet one is a data fix (Data.lua walkx/walky/walkz), not a code fault.
+  if #bad == 0 then t.pass("every dock walk point is dry and at the dock's height") else t.warn("%d docks have a walk point that is wet or on another floor: %s", #bad, table.concat(bad, "; ")) end
+end)
+
 def("trip", "a trip search can be cancelled", function(t)
   local a, b = stopPoint("Stormwind", "A"), stopPoint("Auberdine", "A")
   if not (a and b) then return t.skip("transport data lacks the stops") end
@@ -684,6 +712,9 @@ end)
 -- Running ------------------------------------------------------------------------------------------------------------------------
 local running = false
 function Auto.Running() return running end
+local progress -- { done, total, group, name, pass, warn, fail } while a run is going
+-- The state of the run for the bar's progress line: nil when no run is going.
+function Auto.Progress() return running and progress or nil end
 
 local function buildReport(results, secs, selection)
   local counts = { PASS = 0, WARN = 0, FAIL = 0, SKIP = 0, INFO = 0 }
@@ -727,11 +758,15 @@ function Auto.Run(selection, done)
   end
   running = true
   Auto.last = nil
+  progress = { done = 0, total = #list, group = "", name = "starting", pass = 0, warn = 0, fail = 0, t0 = GetTime() }
   P("automatic tests (%s): %d tests. Stand still and do not set a pin until the report opens.", selection, #list)
   local results = {}
   local t0 = GetTime()
+  -- the results so far are kept in the saved variables too: a run cut short (logged out, disconnected) leaves what it had in GrandNavigatorDB.autoPartial
+  GN.DB().autoPartial = { at = date("%Y-%m-%d %H:%M:%S"), selection = selection, total = #list, results = results }
   GN.Run(function()
     for _, tst in ipairs(list) do
+      progress.group, progress.name = tst.group, tst.name
       local ctx = newContext(tst, results)
       local before = #results
       local co = coroutine.create(tst.fn)
@@ -748,10 +783,16 @@ function Auto.Run(selection, done)
         if not ok then ctx.fail("cleanup failed: %s", tostring(err)) end
       end
       if #results == before then ctx.warn("the test recorded nothing") end
+      for i = before + 1, #results do
+        local st = results[i].status
+        if st == "PASS" then progress.pass = progress.pass + 1 elseif st == "WARN" then progress.warn = progress.warn + 1 elseif st == "FAIL" then progress.fail = progress.fail + 1 end
+      end
+      progress.done = progress.done + 1
       coroutine.yield()
     end
   end, function(ok, err)
     running = false
+    GN.DB().autoPartial = nil
     if not ok then results[#results + 1] = { status = "FAIL", group = "runner", name = "runner", text = "stopped early: " .. tostring(err) } end
     local text, counts = buildReport(results, GetTime() - t0, selection)
     GN.DB().auto = { at = date("%Y-%m-%d %H:%M:%S"), version = GN.version, text = text }

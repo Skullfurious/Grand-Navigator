@@ -3,7 +3,7 @@
 
 local GN = GrandNavigator
 local API, Overlay = GN.API, GN.Overlay
-local sqrt, abs, floor = math.sqrt, math.abs, math.floor
+local sqrt, abs, floor, min, max = math.sqrt, math.abs, math.floor, math.min, math.max
 local format = string.format
 local P = function(...) GN.Print(...) end
 
@@ -75,18 +75,30 @@ end
 -- On-screen state of the route search: orange "calculating" with a running clock (shown once a search takes over half a second), then green or red for a few seconds.
 local status = { state = nil, t0 = 0, text = "", untilT = 0 }
 local statusFrame
+-- Sized to its text and placed under the bar (under the auto-test progress line while one runs).
+local function place(f)
+  local Bar = GN.Bar
+  if Bar and Bar.Anchor then
+    local pr = Bar.progress
+    Bar.Anchor(f, (pr and pr:IsShown()) and pr or nil)
+  end
+  local tw = f.text:GetStringWidth()
+  f:SetWidth(min(520, max(120, (type(tw) == "number" and tw or 100) + 14)))
+end
 local function statusUpdate()
   local f = statusFrame
   if not f then return end
   local now = GetTime()
   if status.state == "calc" then
     if now - status.t0 < 0.5 then return f:Hide() end
-    f.text:SetText(format("Grand Navigator: calculating route... %.1f s", now - status.t0))
+    f.text:SetText(format("Calculating route... %.1f s", now - status.t0))
     f.text:SetTextColor(1, 0.75, 0.2)
+    place(f)
     f:Show()
   elseif status.state and now < status.untilT then
     f.text:SetText(status.text)
     if status.state == "done" then f.text:SetTextColor(0.4, 1, 0.4) elseif status.state == "info" then f.text:SetTextColor(0.5, 0.8, 1) else f.text:SetTextColor(1, 0.4, 0.4) end
+    place(f)
     f:Show()
   else
     status.state = nil
@@ -94,6 +106,7 @@ local function statusUpdate()
     if trip then
       f.text:SetText(trip)
       f.text:SetTextColor(0.5, 0.8, 1)
+      place(f)
       f:Show()
     else
       f:Hide()
@@ -105,14 +118,14 @@ function Nav.Status(state, text, seconds)
   if state == "calc" then status.t0 = GetTime() else status.untilT = GetTime() + (seconds or 5) end
   if not statusFrame and CreateFrame then
     local f = CreateFrame("Frame", "GrandNavigatorStatus", UIParent)
-    f:SetSize(760, 24)
-    f:SetPoint("TOP", UIParent, "TOP", 0, -110)
+    f:SetSize(260, 18)
+    f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -40)
     f:SetFrameStrata("HIGH")
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     f.bg:SetAllPoints()
     f.bg:SetColorTexture(0, 0, 0, 0.6)
-    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.text:SetPoint("CENTER")
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.text:SetPoint("LEFT", 6, 0)
     f:Hide()
     f:SetScript("OnUpdate", statusUpdate)
     statusFrame = f

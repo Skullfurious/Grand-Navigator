@@ -1,4 +1,4 @@
--- Grand Navigator action bar: every test tool as a button at the top of the screen, each with a tooltip that says what it does
+-- Grand Navigator action bar: every test tool as a button at the top left of the screen, each with a tooltip that says what it does
 -- and which slash command it is. Drag the "GN" tab to move the bar; right-click the tab to hide it (/gn bar brings it back).
 -- Buttons that are switches light up while they are on; Debug pulses red while recording.
 
@@ -34,19 +34,26 @@ local DEFS = {
   { id = "auto", label = "Auto tests", group = "debug", w = 64,
     tip = { "Automatic tests", "Runs the checks that need nobody to judge them: route lengths and step counts against recorded values, the search deadline, frame-sliced jobs and cancel, a simulated walk (follow the line, repair, a boat ride, cancel, watchdog), the trip planner and the bad-route report. Ends in a report to copy. Stand still while it runs. Right-click runs the full set including the slow tests.", "/gn auto [full]", right = "Run the full set (slow routes and the watchdog test)" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "auto full" or "auto") end },
-  { id = "noflight", label = "No flights", group = "debug", w = 64,
+  { id = "switches", label = "Switches", group = "debug", w = 58,
+    tip = { "Trip switches", "Shows or hides the test switches that stop the trip planner from using flight paths, zeppelins, boats or the Deeprun Tram. The button lights up while the switches are shown or while any of them is on.", "(no command)" },
+    click = function() Bar.expanded = not Bar.expanded; Bar.Layout() end,
+    lit = function()
+      local T = GN.Transport
+      return Bar.expanded or (T and (T.Disabled("flight") or T.Disabled("zeppelin") or T.Disabled("boat") or T.Disabled("tram"))) or false
+    end },
+  { id = "noflight", label = "No flights", group = "debug", w = 64, sub = true,
     tip = { "Disable flight paths", "Stops the trip planner from using flight paths. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn noflight" },
     click = function() local off = GN.Transport.Toggle("flight"); P("Disable flight paths: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("flight") end },
-  { id = "nozeppelin", label = "No zeppelins", group = "debug", w = 76,
+  { id = "nozeppelin", label = "No zeppelins", group = "debug", w = 76, sub = true,
     tip = { "Disable zeppelins", "Stops the trip planner from using zeppelins. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn nozeppelin" },
     click = function() local off = GN.Transport.Toggle("zeppelin"); P("Disable zeppelins: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("zeppelin") end },
-  { id = "noboat", label = "No boats", group = "debug", w = 62,
+  { id = "noboat", label = "No boats", group = "debug", w = 62, sub = true,
     tip = { "Disable boats", "Stops the trip planner from using boats and ships. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn noboat" },
     click = function() local off = GN.Transport.Toggle("boat"); P("Disable boats: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("boat") end },
-  { id = "notram", label = "No tram", group = "debug", w = 56,
+  { id = "notram", label = "No tram", group = "debug", w = 56, sub = true,
     tip = { "Disable the tram", "Stops the trip planner from using the Deeprun Tram. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn notram" },
     click = function() local off = GN.Transport.Toggle("tram"); P("Disable the tram: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("tram") end },
@@ -104,15 +111,20 @@ function Bar.Layout()
   local maxW = min(1240, (UIParent:GetWidth() * 0.94) / scale)
   local x, y, rowW, lastGroup = 30, -3, 30, nil
   for _, b in ipairs(buttons) do
-    local w = b:GetWidth()
-    local gap = (lastGroup and b.def.group ~= lastGroup) and GROUP_GAP or GAP
-    if x + gap + w > maxW then x, y = 30, y - (BH + 3); gap = 0 end
-    x = x + (x == 30 and 0 or gap)
-    b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
-    x = x + w
-    rowW = max(rowW, x)
-    lastGroup = b.def.group
+    if b.def.sub and not Bar.expanded then
+      b:Hide()
+    else
+      b:Show()
+      local w = b:GetWidth()
+      local gap = (lastGroup and b.def.group ~= lastGroup) and GROUP_GAP or GAP
+      if x + gap + w > maxW then x, y = 30, y - (BH + 3); gap = 0 end
+      x = x + (x == 30 and 0 or gap)
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
+      x = x + w
+      rowW = max(rowW, x)
+      lastGroup = b.def.group
+    end
   end
   frame:SetSize(rowW + 4, -y + BH + 3)
 end
@@ -120,7 +132,51 @@ end
 local function savePos()
   local db = GN.DB()
   local point, _, rel, x, y = frame:GetPoint(1)
-  db.opts.bar = { point = point, rel = rel, x = x, y = y, hidden = not frame:IsShown() }
+  db.opts.bar = { point = point, rel = rel, x = x, y = y, hidden = not frame:IsShown(), v = 2 }
+end
+
+-- Frames that sit under the bar (the auto-test progress line, the trip and search status) anchor through here: under `below` when given, else under the bar,
+-- else in the corner when the bar is hidden.
+function Bar.Anchor(f, below)
+  local anchor = below or ((frame and frame:IsShown()) and frame) or nil
+  if f.gnAnchor == anchor and f.gnAnchored then return end
+  f.gnAnchor, f.gnAnchored = anchor, true
+  f:ClearAllPoints()
+  if anchor then f:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2) else f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -6) end
+end
+
+-- The auto-test progress line under the bar: "Auto tests 12/31", the test being run, a fill for the share done, red when something failed.
+local function buildProgress()
+  local f = CreateFrame("Frame", "GrandNavigatorProgress", UIParent)
+  f:SetSize(300, 18)
+  f:SetFrameStrata("HIGH")
+  f.bg = f:CreateTexture(nil, "BACKGROUND")
+  f.bg:SetAllPoints(); f.bg:SetTexture(WHITE); f.bg:SetVertexColor(0, 0, 0, 0.6)
+  f.fill = f:CreateTexture(nil, "BORDER")
+  f.fill:SetPoint("TOPLEFT"); f.fill:SetPoint("BOTTOMLEFT"); f.fill:SetWidth(1)
+  f.fill:SetTexture(WHITE); f.fill:SetVertexColor(0.2, 0.45, 0.8, 0.55)
+  f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.text:SetPoint("LEFT", 5, 0); f.text:SetPoint("RIGHT", -5, 0); f.text:SetJustifyH("LEFT")
+  f:Hide()
+  Bar.progress = f
+  return f
+end
+
+local function updateProgress()
+  local pr = GN.Auto and GN.Auto.Progress and GN.Auto.Progress()
+  local f = Bar.progress
+  if not pr then
+    if f and f:IsShown() then f:Hide() end
+    return
+  end
+  f = f or buildProgress()
+  Bar.Anchor(f)
+  local frac = pr.total > 0 and pr.done / pr.total or 0
+  f.fill:SetWidth(max(1, 300 * frac))
+  if pr.fail > 0 then f.fill:SetVertexColor(0.8, 0.25, 0.2, 0.55) elseif pr.warn > 0 then f.fill:SetVertexColor(0.8, 0.6, 0.15, 0.55) else f.fill:SetVertexColor(0.2, 0.45, 0.8, 0.55) end
+  local extra = (pr.fail > 0 and (" |cffff5050" .. pr.fail .. " fail|r") or "") .. (pr.warn > 0 and (" |cffffc040" .. pr.warn .. " warn|r") or "")
+  f.text:SetText(string.format("Auto %d/%d%s  %s", pr.done, pr.total, extra, pr.name or ""))
+  f:Show()
 end
 
 function Bar.Build()
@@ -132,8 +188,10 @@ function Bar.Build()
   frame:SetScale(0.95)
   frame:SetMovable(true)
   local pos = GN.DB().opts.bar
+  -- the bar used to start at the top centre; a position saved before the top-left default (version 2) is dropped once
+  if pos and (pos.v or 1) < 2 then pos = { hidden = pos.hidden, v = 2 } end
   frame:ClearAllPoints()
-  if pos and pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0) else frame:SetPoint("TOP", UIParent, "TOP", 0, -6) end
+  if pos and pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0) else frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -6) end
 
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints(); bg:SetTexture(WHITE); bg:SetVertexColor(0, 0, 0, 0.35)
@@ -152,7 +210,7 @@ function Bar.Build()
   grip:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:SetText("Grand Navigator " .. GN.version, 1, 1, 1)
-    GameTooltip:AddLine("Drag to move the bar. Right-click to hide it (/gn bar shows it again, /gn bar reset puts it back at the top).", 0.85, 0.85, 0.85, true)
+    GameTooltip:AddLine("Drag to move the bar. Right-click to hide it (/gn bar shows it again, /gn bar reset puts it back at the top left).", 0.85, 0.85, 0.85, true)
     GameTooltip:Show()
   end)
   grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -168,6 +226,14 @@ function Bar.Build()
     Bar.Update()
   end)
   if pos and pos.hidden then frame:Hide() end
+  -- the progress line follows the run even while the bar itself is hidden
+  local pd, pacc = CreateFrame("Frame"), 0
+  pd:SetScript("OnUpdate", function(_, dt)
+    pacc = pacc + dt
+    if pacc < 0.2 then return end
+    pacc = 0
+    updateProgress()
+  end)
   Bar.Update()
 end
 
@@ -188,6 +254,7 @@ function Bar.Update()
       b.text:SetTextColor(1, 0.82, 0)
     end
   end
+  updateProgress()
   local n = #Test.wps
   if Bar.gripText then Bar.gripText:SetText(n > 0 and ("GN " .. n) or "GN") end
 end
@@ -203,7 +270,7 @@ end
 function Bar.Reset()
   if not frame then Bar.Build() end
   frame:ClearAllPoints()
-  frame:SetPoint("TOP", UIParent, "TOP", 0, -6)
+  frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -6)
   frame:Show()
   savePos()
 end

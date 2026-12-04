@@ -547,6 +547,7 @@ Mesh.LAYER_GAP = LAYER_GAP
 
 -- all = true also returns the nearest polygon of every other layer within snap yards, even when some polygon contains the point (a player next
 -- to a wall stands in the baked margin of their own layer, where only the layer below or above has a polygon under the exact point).
+Mesh.OFF_LAYER = 3 -- yards a height may differ from the polygons under a point before polygons nearby are looked at too
 function Mesh.Candidates(map, x, y, z, snap, all)
   snap = snap or 0
   local out, seen = {}, {}
@@ -581,7 +582,15 @@ function Mesh.Candidates(map, x, y, z, snap, all)
       end
     end
   end
-  if (#out == 0 or all) and #near > 0 then
+  -- Everything directly under the point is on another floor than the height asked for (the water under a dock, the ground under a bridge): ground
+  -- within snap at that height is the better answer, so it is considered too.
+  local useNear = all or #out == 0
+  if not useNear and z and #near > 0 then
+    local bestDz = huge
+    for _, o in ipairs(out) do local dz = abs(o.z - z); if dz < bestDz then bestDz = dz end end
+    useNear = bestDz > Mesh.OFF_LAYER
+  end
+  if useNear and #near > 0 then
     table.sort(near, function(a, b) return a.d < b.d end)
     for _, cnd in ipairs(near) do
       local fresh = true

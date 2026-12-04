@@ -3,7 +3,7 @@
 The tools that ship with the addon for checking routes in game. Slash commands are listed by `/gn help`.
 
 ## Action bar
-Every button has a tooltip saying what it does and which slash command it is. Drag the `GN` tab to move the bar, right-click it to hide it (`/gn bar` shows it, `/gn bar reset` puts it back at the top). Switches light up while they are on; Debug pulses red while recording.
+Every button has a tooltip saying what it does and which slash command it is. Drag the `GN` tab to move the bar, right-click it to hide it (`/gn bar` shows it, `/gn bar reset` puts it back at the top left). The No flights / zeppelins / boats / tram switches sit behind the Switches button. While Auto tests run, an n / total line under the bar shows progress. Switches light up while they are on; Debug pulses red while recording.
 
 | Group | Buttons |
 |---|---|

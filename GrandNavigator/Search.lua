@@ -575,12 +575,20 @@ local function findOnce(map, from, to, opts)
 
     -- Water: a route point where the line enters the water and one where it leaves it, and every point records in .wet whether the
     -- stretch to the next point is wet (the overlay draws those stretches blue).
-    local function wetAt(x, y)
+    -- Wet or dry at (x, y): of the corridor polygons that contain the point, the one nearest the route's height there (a dock over water is two polygons
+    -- at one spot; the first one found is not necessarily the one the route is on).
+    local function wetAt(x, y, z)
       local list = near(x, y)
+      local found, foundDz
       for j = 1, #list do
         local c = cp[list[j]]
-        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Inside(c[1], c[2], x, y) then return c[6] end
+        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Inside(c[1], c[2], x, y) then
+          if not z then return c[6] end
+          local dz = abs(Mesh.Height(c[1], c[2], x, y) - z)
+          if not foundDz or dz < foundDz then found, foundDz = c, dz end
+        end
       end
+      if found then return found[6] end
       return nil
     end
     local res = {}
@@ -590,13 +598,13 @@ local function findOnce(map, from, to, opts)
       if b and not (a.kind == "drop") then
         local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
         local n = floor(sqrt(dx * dx + dy * dy) / 0.5)
-        local state = wetAt(a.x, a.y) or false
+        local state = wetAt(a.x, a.y, a.z) or false
         a.wet = state
         local lastX, lastY, lastZ = a.x, a.y, a.z
         for k = 1, n do
           local u = k / (n + 1)
           local x, y = a.x + dx * u, a.y + dy * u
-          local w = wetAt(x, y)
+          local w = wetAt(x, y, a.z + dz * u)
           if w ~= nil and w ~= state then
             local mx, my, mz = (lastX + x) * 0.5, (lastY + y) * 0.5, a.z + dz * (u - 0.5 / (n + 1))
             res[#res + 1] = { x = mx, y = my, z = mz, wet = w, water = w and "enter" or "leave" }
