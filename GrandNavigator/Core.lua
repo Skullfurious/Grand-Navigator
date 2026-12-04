@@ -49,12 +49,16 @@ end
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
 GN.budget = 8
+-- A job that has run for a while is one the player is waiting for (a long search with the character standing still), so its share of each frame grows
+-- with its age: 8 ms, then 16 ms after 2 s, then 28 ms after 6 s. The game stutters while it runs; the wait is the shorter for it.
+GN.ramp = { { 2000, 2 }, { 6000, 3.5 } }
 local jobs, runner = {}, nil
 local sliceStart = 0
+local sliceBudget = GN.budget
 local current
 
 function GN.Slice()
-  if current and clock() - sliceStart > GN.budget then coroutine.yield() end
+  if current and clock() - sliceStart > sliceBudget then coroutine.yield() end
 end
 
 function GN.InJob() return current ~= nil end
@@ -71,6 +75,9 @@ local function step(dt)
       table.remove(jobs, rr)
     else
       current = job
+      local age, mult = sliceStart - (job.t0 or sliceStart), 1
+      for _, r in ipairs(GN.ramp) do if age > r[1] then mult = r[2] end end
+      sliceBudget = GN.budget * mult
       local ok, a, b, c, d = coroutine.resume(job.co)
       current = nil
       if not ok then
@@ -85,8 +92,9 @@ local function step(dt)
       end
     end
     tried = tried + 1
-    if clock() - sliceStart > GN.budget * 1.5 then break end
+    if clock() - sliceStart > sliceBudget * 1.5 then break end
   end
+  sliceBudget = GN.budget
 end
 
 -- Abandons a job: it is dropped at the next frame and its done callback never runs.
@@ -95,7 +103,7 @@ function GN.Cancel(job)
 end
 
 function GN.Run(fn, done)
-  local job = { co = coroutine.create(fn), done = done }
+  local job = { co = coroutine.create(fn), done = done, t0 = clock() }
   jobs[#jobs + 1] = job
   if CreateFrame and not runner then
     runner = CreateFrame("Frame")

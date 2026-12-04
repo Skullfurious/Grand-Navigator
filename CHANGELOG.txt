@@ -11,6 +11,7 @@ New
 - Nearest reachable point: a pin on unwalkable ground routes to the closest walkable spot and says how far short it ends.
 - Player arrow drawn above the route line on the minimap; no extra dot under the player.
 - Flight masters are recorded when the taxi map opens, with a chat line giving the count.
+- Bad-route reports and /gn status list the unlocked flight paths by name, and the continents whose flight paths are assumed unlocked.
 - Test switches and buttons: No flights, No zeppelins, No boats, No tram.
 - Routes are drawn on the map they were planned on, so legs on the other continent show.
 - Suite window opens from the bar and from /gn suite; /gn quick prints the five offline-comparison routes.
@@ -22,6 +23,7 @@ Fixed
 - Stopping a route now cancels the trip search and the leg previews and clears the "calculating" line.
 - The route is no longer re-planned while the player is carried: on a flight path, a boat, a zeppelin or the tram. Carried is detected from the taxi flag or from moving faster than the player's own movement speed. A destination set while carried is planned once the player is set down. This also stops walking routes being drawn across the sea from a moving boat.
 - A pin on unreachable ground costs one search instead of two.
+- A search that has been running for a while gets a larger share of each frame (8 ms, 16 ms after 2 s, 28 ms after 6 s), so a long route waits less while the character stands still.
 - Trip leg previews start after the autopath's own search, skip the audit, and the trip planner yields to the frame while it works.
 - A timeout in the bounded "unreachable" check no longer reports a goal as unreachable.
 - A cached wrong tile patch could mark a reachable pin as unreachable.

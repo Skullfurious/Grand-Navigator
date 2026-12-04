@@ -75,7 +75,7 @@ All of this is about 99 MB on disk. Every `Block.lua` records the client build a
 
 ### 5.1 Core
 
-- `GN.Run(fn, done)` runs `fn` in a coroutine and resumes it every frame for `GN.budget` (8 ms). `GN.Slice()` is the yield point and does nothing outside a job. The runner serves jobs round-robin so a long search cannot starve a short one. `GN.Cancel(job)` drops a job; `GN.RunSync` runs a function to completion without yielding.
+- `GN.Run(fn, done)` runs `fn` in a coroutine and resumes it every frame for `GN.budget` (8 ms; a job older than 2 s gets 16 ms and one older than 6 s gets 28 ms, `GN.ramp`, because the player is waiting for it). `GN.Slice()` is the yield point and does nothing outside a job. The runner serves jobs round-robin so a long search cannot starve a short one. `GN.Cancel(job)` drops a job; `GN.RunSync` runs a function to completion without yielding.
 - `GN.PlayerWorld()` returns the player's map, x, y through `C_Map`. `GN.World(uiMap, u, v)` converts a map position. `GN.Zone` formats a world point as map coordinates.
 - `GN.Vec`, `GN.VecInv`, `GN.Calibrate`, `GN.CalibrateOn` convert between world offsets and east/north offsets. The first axis frame is the expected one; calibration compares it against the client's own map orientation and keeps the best match.
 - `GN.DB()` returns the saved table with its sub-tables created. `GN.Log(kind, record)` appends an audit record to a ring of 80.
@@ -162,7 +162,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 ## 7. Performance and memory
 
 - A decoded tile costs about 3.5 MB of Lua memory in dense areas; the cache holds 14. `/gn cache N` changes the cap.
-- Search work is frame-sliced to 8 ms per frame. A search is bounded by `limit` steps and `maxMs` (25 s).
+- Search work is frame-sliced to 8 ms per frame, growing with the age of the search (see `GN.ramp`). A search is bounded by `limit` steps and `maxMs` (25 s).
 - Road tiles cost 16 KB each once decoded.
 - `GN.AddonMemory()` reports the memory of GN's own addons. `collectgarbage("count")` reports all addons together.
 
@@ -172,6 +172,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 - **In game.** `/diag` checks the client API, data, position source, projection and click hooks. The Suite window runs the hard routes and records the player's verdict.
 
 ## 9. Known gaps
+- A route whose walk is far longer than the straight line (a pin behind a lake or ridge, e.g. Chillwind Camp to a spot 865 yd away that needs a 2,475 yd walk) costs about 120k search steps: the straight-line estimate points into the obstacle, so the search fills most of the corridor. Weighted estimates, a tile-chain estimate and the baked shortcuts were tried offline (2026-12-04); none cut the steps by more than 20% without lengthening the route. A finer baked patch graph (about 130 yd cells instead of 533 yd tiles) would give a narrower corridor and is the remaining option.
 
 - Nethergarde Keep to Lakeshire Pass is slow to plan.
 - A route near Menethil Harbor is drawn offset against OpenMap's art; the cause is not settled.

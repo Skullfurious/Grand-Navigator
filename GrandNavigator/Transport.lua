@@ -190,6 +190,24 @@ local function assumedMaps(data, known, all)
   return assume, sig
 end
 
+-- The flight masters the planner counts for this character, for the bad-route report: recorded ones by name, and the continents whose masters are
+-- assumed discovered because no flight map was opened there. Returns { known = { "name (continent)", ... }, assumed = { "continent", ... } } or nil.
+function T.FlightPaths()
+  local data = loadData()
+  if not data then return nil end
+  local known = T.Known()
+  local assume = assumedMaps(data, known, false)
+  local mine = playerFaction()
+  local names, assumed = {}, {}
+  for id, n in pairs(data.nodes) do
+    if known[id] and factionOk(n[6] or "", mine) then names[#names + 1] = string.format("%s [%s]", tostring(n[5]), tostring(id)) end
+  end
+  table.sort(names)
+  for m in pairs(assume) do assumed[#assumed + 1] = MAP_NAME[m] or tostring(m) end
+  table.sort(assumed)
+  return { known = names, assumed = assumed }
+end
+
 local function graphFor(faction, known, assume, asig)
   local data = loadData()
   if not data then return nil end

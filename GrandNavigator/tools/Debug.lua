@@ -556,6 +556,11 @@ function Debug.StatusLines()
     local k, c = GN.Transport.Known(), 0
     for _ in pairs(k) do c = c + 1 end
     L("flight masters known: %d%s", c, c == 0 and " (none stored: every master is assumed known)" or "")
+    local fp = GN.Transport.FlightPaths and GN.Transport.FlightPaths()
+    if fp then
+      L("flight paths unlocked (%d): %s", #fp.known, #fp.known > 0 and table.concat(fp.known, "; ") or "none recorded")
+      if #fp.assumed > 0 then L("flight paths assumed unlocked (no flight map opened there yet): %s", table.concat(fp.assumed, ", ")) end
+    end
   end
   local d = GN.Nav and GN.Nav.dest
   L("destination: %s", d and format("%s %d, %d (%s)%s", tostring(d.map), d.x, d.y, tostring(d.src), d.failed and (" FAILED " .. tostring(d.reason)) or "") or "none")
