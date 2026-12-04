@@ -448,6 +448,36 @@ def("nav", "simulated walk: the line follows you and ends at the pin", function(
   t.check(arrived, "arriving ends the route")
 end)
 
+def("nav", "simulated combat: the line keeps following you and nothing is planned", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local route = goAndWait(t, ARATHI[4], ARATHI[5])
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local base = route.base
+  local savedCombat = InCombatLockdown
+  t.cleanup(function() InCombatLockdown = savedCombat end)
+  InCombatLockdown = function() return true end
+  local n0 = perfCount()
+  walk(t, base, 0, 150, 25)
+  local head = GN.lastRoute and GN.lastRoute.points and GN.lastRoute.points[1]
+  t.check(head and abs(head.x - sim.x) < 3 and abs(head.y - sim.y) < 3, "the drawn line starts at the player", head and format("%.1f, %.1f yd off", head.x - sim.x, head.y - sim.y) or "no line")
+  -- leaving the line in combat neither repairs nor replans
+  local x, y = pointAt(base, 150)
+  local sx, sy = spotBeside(x, y)
+  if sx then
+    simPlace(sx, sy)
+    t.wait(function() return false end, 4)
+  end
+  t.check(perfCount() == n0, "no search runs in combat", (perfCount() - n0) .. " searches")
+  t.check(GN.Nav.dest ~= nil, "the destination is kept")
+  -- out of combat the usual repair resumes
+  InCombatLockdown = savedCombat
+  if sx then
+    local repaired = t.wait(function() return perfCount() > n0 end, 12)
+    t.check(repaired, "after combat the repair starts")
+  end
+end)
+
 def("nav", "simulated walk: leaving the line starts a bounded repair", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end

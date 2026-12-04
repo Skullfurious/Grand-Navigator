@@ -431,7 +431,11 @@ function Nav.Install()
   local acc, lastDrawX, lastDrawY = 0, nil, nil
   local sacc = 0
   Nav.frame:SetScript("OnUpdate", function(_, dt)
-    if GN.Restricted() then return end -- combat or an instance: the client hides the player's position and speed
+    -- Instances: the client hides the player entirely, so nothing runs. Combat: the route stays and its line to the next node keeps following the
+    -- player (when the position can be read), but nothing is planned, repaired or started.
+    local blocked, why = GN.Restricted()
+    if blocked and why ~= "combat" then return end
+    local combat = blocked
     sacc = sacc + dt
     if sacc >= 0.5 then sacc = 0; sampleCarried() end
     local d = Nav.dest
@@ -456,6 +460,7 @@ function Nav.Install()
     acc = 0
     local map, px, py = GN.PlayerWorld()
     if not map then return end
+    if combat and d.waitLand then return end
     if d.waitLand then
       d.waitLand = nil
       Nav.Status(nil)
@@ -465,6 +470,7 @@ function Nav.Install()
     local timeUp = GetTime() - lastPlan >= Nav.EVERY
     if not (route and route.ok and route.points) then
       Nav.score = nil
+      if combat then return end
       if d.failed then
         -- a failed search costs 10 to 20 seconds of work: try again only after the player has moved well away from where it failed
         if timeUp and sqrt((px - lastX) ^ 2 + (py - lastY) ^ 2) > 300 then plan(false) end
@@ -476,16 +482,17 @@ function Nav.Install()
     local lo = math.max(1, (route.bi or 1) - 1)
     local off, left, bi, q = along(base, px, py, lo, math.min(#base - 1, lo + 40))
     if not off or off > Nav.OFF then off, left, bi, q = along(base, px, py) end
-    if not off or map ~= d.map then Nav.score = 0; return plan(false) end
+    if not off or map ~= d.map then Nav.score = 0; if combat then return end return plan(false) end
     route.bi = bi
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
-    if off > Nav.OFF then
+    if off > Nav.OFF and not combat then
       offTicks = offTicks + 1
       if offTicks >= 3 then offTicks = 0; return repair(route, bi, px, py, q) end
       return
     end
-    offTicks = 0
+    if not combat then offTicks = 0 end
     if left <= Nav.ARRIVE then
+      if combat then return end
       if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); return Nav.Stop(true) end
       return plan(false)
     end

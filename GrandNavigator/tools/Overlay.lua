@@ -224,9 +224,16 @@ function Overlay.PlayerArrow()
     mini.arrow = { frame = f, tex = t }
   end
   local rotating = GetCVar("rotateMinimap") == "1"
-  local facing = (not rotating and GetPlayerFacing and GetPlayerFacing()) or 0
+  local facing = not rotating and Overlay.Facing() or 0
   mini.arrow.tex:SetRotation(facing)
   mini.arrow.frame:Show()
+end
+
+-- The way the player faces, in radians; 0 when the client hides it (a secret value in combat) or does not give it.
+function Overlay.Facing()
+  local f = GetPlayerFacing and GetPlayerFacing()
+  if type(f) ~= "number" or (issecretvalue and issecretvalue(f)) then return 0 end
+  return f
 end
 
 local function DrawMini(map, wx, wy)
@@ -236,7 +243,7 @@ local function DrawMini(map, wx, wy)
   local okR, radius = pcall(C_Minimap.GetViewRadius)
   if not (okR and type(radius) == "number" and radius > 0) then return end
   local facing = 0
-  if GetCVar("rotateMinimap") == "1" then facing = GetPlayerFacing() or 0 end
+  if GetCVar("rotateMinimap") == "1" then facing = Overlay.Facing() end
   local cf, sf = cos(facing), sin(facing)
   local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
   local hw, hh = mini.frame:GetWidth() / 2, mini.frame:GetHeight() / 2
@@ -505,7 +512,7 @@ function Overlay.MiniCursor()
   local u, v = px / hw, py / hh
   local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
   if (square and (abs(u) > 1 or abs(v) > 1)) or (not square and u * u + v * v > 1) then return nil, "the cursor is outside the minimap" end
-  local facing = GetCVar("rotateMinimap") == "1" and (GetPlayerFacing() or 0) or 0
+  local facing = GetCVar("rotateMinimap") == "1" and Overlay.Facing() or 0
   local dx, dy = Overlay.MiniToOffset(px, py, facing, radius, hw, hh)
   return map, wx + dx, wy + dy
 end
@@ -603,7 +610,7 @@ function Overlay.Refresh()
       if elapsed < 0.033 then return end
       local step = elapsed
       elapsed = 0
-      if failed or not Active() or GN.Restricted() then Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); return end
+      if failed or not Active() or select(2, GN.Restricted()) == "instance" then Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); return end
       local ok, err = pcall(Draw, step)
       if not ok then note("ERROR", "draw", tostring(err)); failed = true; Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); GN.Print("overlay stopped: %s (/gn overlay to retry)", tostring(err)) end
     end)
