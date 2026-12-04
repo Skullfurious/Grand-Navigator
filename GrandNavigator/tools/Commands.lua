@@ -247,7 +247,7 @@ function C.trip(args)
   TR.Refresh()
   TR.Trip(from, to, o, function(res)
     if not res.ok then return P("trip: no trip found (%s)", tostring(res.reason)) end
-    P("trip: about %s in all (walking %.1f yd/s%s)", TR.Clock(res.seconds), res.speed, res.allKnown and "; no flight masters learned yet, so all are assumed known: open a flight master's map once to record yours" or "")
+    P("trip: about %s in all (walking %.1f yd/s%s)", TR.Clock(res.seconds), res.speed, (res.assumed and #res.assumed > 0) and ("; flight masters on " .. (function() local n = {} for _, m in ipairs(res.assumed) do n[#n + 1] = TR.MapName[m] or tostring(m) end return table.concat(n, " and ") end)() .. " are assumed available until you open a flight map there") or "")
     for _, line in ipairs(TR.Describe(res)) do P("  " .. line) end
     GN.trip = res
     if go then TR.Follow(res) end

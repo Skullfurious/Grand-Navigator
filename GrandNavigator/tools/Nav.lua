@@ -17,6 +17,9 @@ Nav.TRIM = 4          -- yards walked before the drawn line is shortened to the 
 Nav.dest = nil        -- { map, x, y, z, failed }
 
 local planning, lastPlan, lastX, lastY = false, 0, nil, nil
+function Nav.Planning() return planning end
+-- On a flight path the player is carried far from any walking route: nothing is re-planned until they land.
+local function onTaxi() return UnitOnTaxi ~= nil and UnitOnTaxi("player") and true or false end
 
 local function opts(log)
   local o = GN.Test and GN.Test.opts or {}
@@ -106,46 +109,59 @@ end
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
+  if not first and onTaxi() then return end
   local map, px, py = GN.PlayerWorld()
   if not map then return end
-  if map ~= d.map then
+  local TR = GN.Transport
+  -- a destination on another continent can only be reached by a trip (boat, zeppelin, portal); a leg of a trip never leaves its map
+  local other = map ~= d.map
+  if other and not (first and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked) then
     P("autopath: the destination is on another map; stopped")
     return Nav.Stop(true)
   end
-  local dist = sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
+  local dist = other and math.huge or sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
   if dist <= Nav.ARRIVE then
     P("autopath: arrived")
     GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
     return Nav.Stop(true)
   end
   -- A far destination: a trip (flights, boats, tram, portals) may beat walking; if it does, follow it instead of drawing a walk.
-  local TR = GN.Transport
   -- far by the straight line, or near but a long way round on foot (out of Ironforge): rides may beat the walk
-  local around = first and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
-  local far = dist > 1200 or (around and around.length > 1200 and around.length > 1.8 * dist)
+  local around = not other and first and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
+  local far = other or dist > 1200 or (around and around.length > 1200 and around.length > 1.8 * dist)
   if first and far and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
     d.tripChecked = true
     planning = true
     Nav.Status("calc")
     TR.Refresh()
     local tokT = Nav.planToken
+    local tripT0 = GetTime()
     Nav.job = TR.Trip({ map = map, x = px, y = py }, { map = d.map, x = d.x, y = d.y }, {}, function(res)
       if tokT ~= Nav.planToken or not Nav.dest then return end
       planning = false
+      Nav.Status(nil)
       -- walking time: the shortcut table's length of the way round hills and water when it has one, else the straight line plus a quarter
-      local gp = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
-      local walk = (gp and gp.length or dist * 1.35) / TR.Speed()
+      local gp = not other and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
+      local walk = other and math.huge or (gp and gp.length or dist * 1.35) / TR.Speed()
       local rides = false
       GN.tripLog = GN.tripLog or {}
       if res.ok then for _, l in ipairs(res.legs) do if l.kind ~= "walk" then rides = true end end end
       local tl = GN.tripLog
-      tl[#tl + 1] = { at = date and date("%H:%M:%S") or "", dist = floor(dist), walk = floor(walk), trip = res.ok and floor(res.seconds) or nil, why = res.ok and (rides and "rides" or "walk only") or tostring(res.reason), legs = res.ok and #res.legs or 0 }
+      tl[#tl + 1] = { at = date and date("%H:%M:%S") or "", dist = other and -1 or floor(dist), walk = other and -1 or floor(walk), trip = res.ok and floor(res.seconds) or nil, ms = floor((GetTime() - tripT0) * 1000), why = res.ok and (rides and "rides" or "walk only") or tostring(res.reason), legs = res.ok and #res.legs or 0 }
       if #tl > 8 then table.remove(tl, 1) end
       if res.ok and rides and res.seconds < walk * 0.8 then
         Nav.Status(nil)
         GN.trip = res
-        P("a trip of about %s beats walking (about %s): following it (/gn stop cancels; /gn trip %d %d lists the legs)", TR.Clock(res.seconds), TR.Clock(walk), floor(d.x), floor(d.y))
+        if other then
+          P("a trip of about %s to the other continent: following it (/gn stop cancels; /gn trip lists the legs)", TR.Clock(res.seconds))
+        else
+          P("a trip of about %s beats walking (about %s): following it (/gn stop cancels; /gn trip %d %d lists the legs)", TR.Clock(res.seconds), TR.Clock(walk), floor(d.x), floor(d.y))
+        end
         return TR.Follow(res)
+      end
+      if other then
+        P("no trip found to the other continent (%s)", tostring(res.reason))
+        return Nav.Stop(true)
       end
       plan(true)
     end)
@@ -159,7 +175,9 @@ local function plan(first)
   local tok = Nav.planToken
   Nav.Status("calc")
   GN.Floor.want = true
-  Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, opts(first), function(res)
+  local o1 = opts(first)
+  if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
+  Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o1, function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
     planning = false
     Nav.calcSince = nil
@@ -194,6 +212,12 @@ local function plan(first)
       if first then
         P("route: %.0f yd, %d points%s", res.length, #res.points, res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
       end
+      if res.partial and res.partial > 3 then
+        d.nearest = true -- later plans for this pin end at the closest spot too, and arriving there ends the route
+        -- the pin is on ground the walker cannot reach: the route ends at the closest spot that can be reached
+        Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", res.partial))
+        say("route to map %s: the pin cannot be reached on foot - routing to the closest walkable spot instead, %.0f yd short of the pin", GN.Zone(d.map, d.x, d.y) or "?", res.partial)
+      end
     else
       d.failed, d.reason = true, tostring(res.reason)
       Overlay.Clear("route")
@@ -212,10 +236,11 @@ local function plan(first)
           d.nearTried = true
           local o2 = opts(false)
           o2.nearest, o2.steepUp, o2.limit, o2.maxMs = true, GN.Search.STEEP_UP, 60000, 6000
-          return API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o2, function(r3)
+          Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o2, function(r3)
             if tok ~= Nav.planToken or not Nav.dest then return end
             if r3.ok and r3.partial then
               GN.lastRoute = r3
+              d.nearest = true
               r3.base, r3.goalKey = r3.points, d.map .. ":" .. d.x .. ":" .. d.y
               Overlay.Set("route", r3.points, { map = r3.map, dots = "ends", thick = 1.2, plain = true })
               Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", r3.partial))
@@ -230,7 +255,8 @@ local function plan(first)
         local o = opts(false)
         o.cliffs = true
         o.limit = 30000 -- a second full-size search only repeats the first one's wait
-        API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o, function(r2)
+        Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o, function(r2)
+          if tok ~= Nav.planToken or not Nav.dest then return end
           if r2.ok then
             d.cliffRoute = r2.length
             say("%s. With cliff polygons allowed there is a route of %.0f yd (Cliffs button to use it); the direct distance is %.0f yd", base, r2.length, dist)
@@ -253,6 +279,7 @@ function Nav.GoTo(map, x, y, z, src)
   if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
   Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
+  if status.state == "calc" then Nav.Status(nil) end
   plan(true)
   Nav.Install()
 end
@@ -266,6 +293,7 @@ function Nav.Stop(quiet)
   Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
   Nav.calcSince = nil
+  if status.state == "calc" then Nav.Status(nil) end -- the orange "calculating" line must not outlive the search it showed
   Overlay.Clear("route")
 end
 
@@ -317,6 +345,7 @@ function Nav.Install()
   Nav.frame:SetScript("OnUpdate", function(_, dt)
     local d = Nav.dest
     if not d then Nav.score = nil return end
+    if onTaxi() then return end
     acc = acc + dt
     if acc < 0.1 or planning then return end
     acc = 0
@@ -346,7 +375,10 @@ function Nav.Install()
       return
     end
     offTicks = 0
-    if left <= Nav.ARRIVE then return plan(false) end
+    if left <= Nav.ARRIVE then
+      if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); return Nav.Stop(true) end
+      return plan(false)
+    end
     if not lastDrawX or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then
       lastDrawX, lastDrawY = px, py
       local kept = { { x = px, y = py, z = q.z, wet = q.wet } }
@@ -415,6 +447,7 @@ end)
 
 -- Remove every route, destination and drawn line.
 function GN.Reset()
+  if GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   Nav.Stop(true)
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
   Overlay.ClearAll()

@@ -16,6 +16,12 @@ New
 - Suite window opens from the bar and from /gn suite; /gn quick prints the five offline-comparison routes.
 
 Fixed
+- Trips: after flight masters on one continent were recorded, the planner stopped assuming any on the other. A continent is now assumed fully discovered until its flight map has been opened or one of its masters is recorded.
+- Pins on another continent are planned as trips instead of stopping the route.
+- Stopping a route now cancels the trip search and the leg previews and clears the "calculating" line.
+- The route is no longer re-planned while on a flight path.
+- A pin on unreachable ground costs one search instead of two.
+- Trip leg previews start after the autopath's own search, skip the audit, and the trip planner yields to the frame while it works.
 - A timeout in the bounded "unreachable" check no longer reports a goal as unreachable.
 - A cached wrong tile patch could mark a reachable pin as unreachable.
 - The tram was never chosen by the planner.

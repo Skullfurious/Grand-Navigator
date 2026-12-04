@@ -95,12 +95,12 @@ end
 local function factionOk(f, mine) return f == "" or mine == "" or f == mine end
 
 -- Vertices, ride and portal edges, and all-pairs flight times, for one faction and set of discovered flight masters.
-local function build(data, faction, known, allKnown)
+local function build(data, faction, known, assume)
   local V, byNode, byDock = {}, {}, {}
   local function add(v) V[#V + 1] = v; v.i = #V; v.land = landOf(data, v.map, v.x, v.y); return v end
   for id, n in pairs(data.nodes) do
     if factionOk(n[6], faction) then
-      byNode[id] = add({ kind = "node", id = id, map = n[1], x = n[2], y = n[3], z = n[4], name = n[5], known = (allKnown or known[id]) and true or false })
+      byNode[id] = add({ kind = "node", id = id, map = n[1], x = n[2], y = n[3], z = n[4], name = n[5], known = (assume[n[1]] or known[id]) and true or false })
     end
   end
   local legs = {}
@@ -170,15 +170,35 @@ local function build(data, faction, known, allKnown)
   return { V = V, fly = fly, byNode = byNode, edges = edges, faction = faction, walkCache = {} }
 end
 
-local function graphFor(faction, known, allKnown)
+-- The taxi map shows one continent at a time, so the flight masters of a continent the player has not opened a flight map on are unknown to us.
+-- Until a continent is witnessed (one of its masters is recorded, or its taxi map was opened) every master on it is assumed discovered, so a trip
+-- across to it can use the flights there; afterwards only the recorded ones count. Returns { [map] = true } and a signature for the graph cache.
+local MAP_NAME = { [0] = "Eastern Kingdoms", [1] = "Kalimdor" }
+T.MapName = MAP_NAME
+local function assumedMaps(data, known, all)
+  local seen, maps = {}, {}
+  for id, n in pairs(data.nodes) do
+    maps[n[1]] = true
+    if known[id] then seen[n[1]] = true end
+  end
+  local ts = GN.DB and GN.DB().taxiSeen
+  if ts then for m in pairs(ts) do seen[m] = true end end
+  local assume, sig = {}, ""
+  for m in pairs(maps) do
+    if all or not seen[m] then assume[m] = true; sig = sig .. m .. "," end
+  end
+  return assume, sig
+end
+
+local function graphFor(faction, known, assume, asig)
   local data = loadData()
   if not data then return nil end
-  local sig = faction .. (allKnown and "*" or "")
+  local sig = faction .. "|" .. asig
   local n = 0
   for _ in pairs(known) do n = n + 1 end
   local g = T.graph
   if g and g.sig == sig and g.nKnown == n then return g end
-  g = build(data, faction, known, allKnown)
+  g = build(data, faction, known, assume)
   g.sig, g.nKnown = sig, n
   T.graph = g
   return g
@@ -200,19 +220,18 @@ local function id(v) return v.kind == "start" and "S" or v.kind == "goal" and "G
 local function pairKey(a, b) return id(a) .. ">" .. id(b) end
 
 -- from, to = { map, x, y [, z] }. opts: speed (yd/s), faction ("A", "H", ""), forbid[pairKey] = true (no walking between two stops),
--- noFlight, noRides, allKnown (treat every flight master as discovered).
+-- noFlight, noRides, allKnown (treat every flight master as discovered). The result lists the continents whose flight masters were assumed (assumed).
 function T.Plan(from, to, opts)
   opts = opts or {}
   local data = loadData()
   if not data then return { ok = false, reason = "no_data" } end
   local known = T.Known()
-  local allKnown = opts.allKnown
-  if allKnown == nil then
-    allKnown = true
-    for _ in pairs(known) do allKnown = false break end
-  end
+  local assume, asig = assumedMaps(data, known, opts.allKnown)
+  local assumed = {}
+  for m in pairs(assume) do assumed[#assumed + 1] = m end
+  table.sort(assumed)
   local faction = opts.faction or playerFaction()
-  local g = graphFor(faction, known, allKnown)
+  local g = graphFor(faction, known, assume, asig)
   local speed = opts.speed or T.Speed()
   local V = g.V
   local S = { kind = "start", map = from.map, x = from.x, y = from.y, z = from.z, name = "start" }
@@ -233,6 +252,7 @@ function T.Plan(from, to, opts)
     if nd < dist[v.i] then dist[v.i], prev[v.i], via[v.i] = nd, u.i, edge end
   end
   for _ = 1, n + 2 do
+    GN.Slice() -- inside a job the plan gives the frame back now and then; elsewhere this does nothing
     local u, du = nil, huge
     for i = 1, n + 2 do if not done[i] and dist[i] < du then u, du = all[i], dist[i] end end
     if not u then break end
@@ -316,7 +336,7 @@ function T.Plan(from, to, opts)
     end
     total = total + l.seconds
   end
-  return { ok = true, legs = out, seconds = total, speed = speed, faction = faction, allKnown = allKnown }
+  return { ok = true, legs = out, seconds = total, speed = speed, faction = faction, assumed = assumed }
 end
 
 local function legName(v)
@@ -330,7 +350,8 @@ end
 function T.Suggest(from, to)
   if not T.Has() then return false end
   T.Refresh()
-  T.Trip(from, to, {}, function(res)
+  T.suggestJob = T.Trip(from, to, {}, function(res)
+    T.suggestJob = nil
     if not res.ok then return GN.Print("trip: no trip found either (%s)", tostring(res.reason)) end
     GN.Print("walking alone does not get there; following a trip (flights, boats, portals) of about %s (/gn stop cancels). /gn trip %d %d lists the legs", T.Clock(res.seconds), math.floor(to.x), math.floor(to.y))
     GN.trip = res
@@ -367,10 +388,15 @@ local function clearTrip()
   tripLayers = {}
 end
 local tripToken = 0
+local drawJob -- the preview search running now
+local function cancelDraw()
+  tripToken = tripToken + 1
+  if drawJob then GN.Cancel(drawJob); drawJob = nil end
+end
 local function drawTrip(legs, all, cb)
   local O, API = GN.Overlay, GN.API
   clearTrip()
-  tripToken = tripToken + 1
+  cancelDraw()
   local tok = tripToken
   if not (O and O.Set) then return end
   local function ride(name, from, to, label)
@@ -418,7 +444,8 @@ local function drawTrip(legs, all, cb)
     if not i then if cb and tok == tripToken then cb(nil) end return end
     if tok ~= tripToken or not API then return end
     local l = legs[i]
-    API.Route({ map = l.a.map, x = l.a.x, y = l.a.y, z = l.a.kind ~= "start" and l.a.z or nil }, { map = l.b.map, x = l.b.x, y = l.b.y, z = l.b.kind ~= "goal" and l.b.z or nil }, {}, function(res)
+    drawJob = API.Route({ map = l.a.map, x = l.a.x, y = l.a.y, z = l.a.kind ~= "start" and l.a.z or nil }, { map = l.b.map, x = l.b.x, y = l.b.y, z = l.b.kind ~= "goal" and l.b.z or nil }, { log = false, audit = false }, function(res)
+      drawJob = nil
       if tok ~= tripToken then return end
       if cb then cb(i, res) end
       if res.ok and (all or (follow and follow.i ~= i)) then
@@ -429,7 +456,15 @@ local function drawTrip(legs, all, cb)
       nextWalk()
     end)
   end
-  nextWalk()
+  -- the previews are background work: they start when the autopath's own search has finished (or after 20 s)
+  local waited = 0
+  local starter = CreateFrame and CreateFrame("Frame")
+  if not starter then return nextWalk() end
+  starter:SetScript("OnUpdate", function(_, dt)
+    waited = waited + dt
+    if tok ~= tripToken then starter:SetScript("OnUpdate", nil) return end
+    if waited > 20 or not (GN.Nav and GN.Nav.Planning and GN.Nav.Planning()) then starter:SetScript("OnUpdate", nil); nextWalk() end
+  end)
 end
 
 T.DrawTrip, T.ClearTrip = drawTrip, clearTrip
@@ -500,7 +535,9 @@ function T.Follow(res)
 end
 
 function T.StopFollow()
-  if not follow then return end
+  if T.suggestJob then GN.Cancel(T.suggestJob); T.suggestJob = nil end
+  cancelDraw()
+  if not follow then clearTrip() return end
   follow = nil
   clearTrip()
   if glow then glow:Hide() end
@@ -583,7 +620,7 @@ function T.Check(from, to, opts)
 end
 
 function T.Trip(from, to, opts, callback)
-  GN.Run(function() return T.Check(from, to, opts) end, function(ok, res)
+  return GN.Run(function() return T.Check(from, to, opts) end, function(ok, res)
     if not ok then res = { ok = false, reason = "error", error = tostring(res) } end
     if callback then callback(res) end
   end)
@@ -601,9 +638,18 @@ if CreateFrame then
       pcall(T.Refresh)
       if ev == "TAXIMAP_OPENED" then
         pcall(highlightTaxi)
+        local here = GN.PlayerWorld()
+        if here then local db = GN.DB(); db.taxiSeen = db.taxiSeen or {}; db.taxiSeen[here] = true end
         local n = 0
         for _ in pairs(T.Known()) do n = n + 1 end
         if n > 0 and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffGN:|r |cff40e660" .. n .. " Flight masters available for routing.|r") end
+        local data = T.data
+        local ts = GN.DB().taxiSeen or {}
+        if data and DEFAULT_CHAT_FRAME then
+          local missing = {}
+          for _, m in ipairs({ 0, 1 }) do if not ts[m] then missing[#missing + 1] = MAP_NAME[m] or tostring(m) end end
+          if #missing > 0 then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffGN:|r Flight masters on " .. table.concat(missing, " and ") .. " are assumed available until you open a flight map there.") end
+        end
       end
     end)
   end
