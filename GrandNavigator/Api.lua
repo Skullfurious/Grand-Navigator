@@ -1,24 +1,24 @@
--- Grand Navigator public API for other addons (GrandNavigator.API, version 1). Everything is in the game's world frame: map = the
+-- Grand Navigator public API for other addons (the global GrandNavigatorAPI, version 1, revision 2). Everything is in the game's world frame: map = the
 -- continent/instance id (0 Eastern Kingdoms), x north, y west, yards. Nothing here changes the player's state.
 --
---   API.HasData(map)                      whether the mesh for this map is installed
---   API.Covers(map, x, y)                 whether a mesh tile exists at that point
---   API.Player()                          { map, x, y, known, layers, z, how, hyp = { {gid, z}, ... } } from Floor (nil off the mesh)
---   API.Where(map, x, y, z)               layers under a point: { { z, gids }, ... } lowest first (z picks the nearest layer only)
---   API.Route(from, to, opts, callback)   plans over several frames; callback(result). from/to = { map, x, y, z? }; from may be nil
+--   GrandNavigatorAPI.HasData(map)                      whether the mesh for this map is installed
+--   GrandNavigatorAPI.Covers(map, x, y)                 whether a mesh tile exists at that point
+--   GrandNavigatorAPI.Player()                          { map, x, y, known, layers, z, how, hyp = { {gid, z}, ... } } from Floor (nil off the mesh)
+--   GrandNavigatorAPI.Where(map, x, y, z)               layers under a point: { { z, gids }, ... } lowest first (z picks the nearest layer only)
+--   GrandNavigatorAPI.Route(from, to, opts, callback)   plans over several frames; callback(result). from/to = { map, x, y, z? }; from may be nil
 --                                         (the player). opts: toZ, fromZ, inset, swim, cliffs, drops, noWater, audit (default true), log (default true),
 --                                         limit, maxMs, steepUp, nearest (route to the closest reachable point; result.partial = yards short), roads (false = ignore roads)
---   API.RouteSync(from, to, opts)         the same, blocking (a hitch while tiles decode); returns result
---   API.Track(id, to, opts) / API.Untrack(id) / API.Aim(id)   a route kept up to date as the player moves (re-planned when off it)
---   API.Trip(from, to, opts, callback)    a trip across maps: flights, boats, zeppelins, the tram, portals; callback({ ok, seconds, legs = { { kind, from, to, seconds, yards? } } })
---   API.CanWalk(from, to)                 true / false, reason: whether a chain of walkable tiles joins two points on one map (instant, advisory)
---   API.Current()                         the route Grand Navigator is following now: destination, state, the points still ahead, the whole planned line, the trip
---   API.Aim()                             direction, distance and the next point of that route (API.Aim(id) is for a route of your own, see API.Track)
---   API.Go(to) / API.Stop()               start / stop Grand Navigator's own route to { map, x, y, z? }
---   API.On(event, fn) / API.Off(handle)   "route" (a route was planned: snapshot), "destination" (set: table, cleared: nil), "arrived"
---   API.ToWorld(uiMapID, u, v) / API.ToMap(map, x, y, uiMapID)   the client's map coordinates (0..1) to world yards and back
---   API.Cancel(job)                       abandons a search started by API.Route or API.Trip (pass what it returned)
---   API.Restricted()                      true, "combat" | "instance" while the client hides the player from addons (nothing is planned then)
+--   GrandNavigatorAPI.RouteSync(from, to, opts)         the same, blocking (a hitch while tiles decode); returns result
+--   GrandNavigatorAPI.Track(id, to, opts) / GrandNavigatorAPI.Untrack(id) / GrandNavigatorAPI.Aim(id)   a route kept up to date as the player moves (re-planned when off it)
+--   GrandNavigatorAPI.Trip(from, to, opts, callback)    a trip across maps: flights, boats, zeppelins, the tram, portals; callback({ ok, seconds, legs = { { kind, from, to, seconds, yards? } } })
+--   GrandNavigatorAPI.CanWalk(from, to)                 true / false, reason: whether a chain of walkable tiles joins two points on one map (instant, advisory)
+--   GrandNavigatorAPI.Current()                         the route Grand Navigator is following now: destination, state, the points still ahead, the whole planned line, the trip
+--   GrandNavigatorAPI.Aim()                             direction, distance and the next point of that route (GrandNavigatorAPI.Aim(id) is for a route of your own, see GrandNavigatorAPI.Track)
+--   GrandNavigatorAPI.Go(to) / GrandNavigatorAPI.Stop()               start / stop Grand Navigator's own route to { map, x, y, z? }
+--   GrandNavigatorAPI.On(event, fn) / GrandNavigatorAPI.Off(handle)   "route" (a route was planned: snapshot), "destination" (set: table, cleared: nil), "arrived"
+--   GrandNavigatorAPI.ToWorld(uiMapID, u, v) / GrandNavigatorAPI.ToMap(map, x, y, uiMapID)   the client's map coordinates (0..1) to world yards and back
+--   GrandNavigatorAPI.Cancel(job)                       abandons a search started by GrandNavigatorAPI.Route or GrandNavigatorAPI.Trip (pass what it returned)
+--   GrandNavigatorAPI.Restricted()                      true, "combat" | "instance" while the client hides the player from addons (nothing is planned then)
 -- A result: { ok, reason?, points = { {x, y, z, kind}, ... }, length, length3d, cost, corridor, fromLayers, toLayers, audit, ... }.
 -- kind: nil corner, "drop" a fall starts, "land" it ends. Every point lies on the mesh (result.audit proves it sample by sample).
 

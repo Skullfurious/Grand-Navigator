@@ -78,7 +78,9 @@ local function step(dt)
       local age, mult = sliceStart - (job.t0 or sliceStart), 1
       for _, r in ipairs(GN.ramp) do if age > r[1] then mult = r[2] end end
       sliceBudget = GN.budget * mult
+      local ranFrom = clock()
       local ok, a, b, c, d = coroutine.resume(job.co)
+      job.cpu, job.frames = (job.cpu or 0) + (clock() - ranFrom), (job.frames or 0) + 1 -- what the job used of the frames it was given (the tests report it)
       current = nil
       if not ok then
         job.dead = true

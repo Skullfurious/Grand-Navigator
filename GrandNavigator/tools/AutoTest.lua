@@ -37,7 +37,7 @@ local CASES = {
   { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1366, 4328 },
   { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4071, 1018 },
   { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3101, 45280 },
-  { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2475, 131661, slow = true },
+  { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2475, 121675, slow = true },
   { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 5664, 38211, slow = true },
   { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5246, 85436, slow = true },
 }
@@ -168,9 +168,12 @@ for _, case in ipairs(CASES) do
   def("engine", "route: " .. case[1], function(t)
     local name, map, x1, y1, x2, y2, len, steps = case[1], case[2], case[3], case[4], case[5], case[6], case[7], case[8]
     local d0, dms0 = GN.Mesh.stats.decodes, GN.Mesh.stats.ms
+    local me = GN.CurrentJob()
+    local cpu0, fr0 = me and me.cpu or 0, me and me.frames or 0
     local t0 = clock()
     local r = GN.Search.Find(map, { x = x1, y = y1 }, { x = x2, y = y2 }, { maxMs = 120000, limit = 400000, deadline = clock() + 150000 })
     local ms = clock() - t0
+    local cpu, frames = me and (me.cpu or 0) - cpu0 or 0, me and (me.frames or 0) - fr0 or 0
     if not t.check(r.ok, "a route is found", (not r.ok) and tostring(r.reason) or nil) then return end
     local straight = sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2)
     t.check(r.length >= straight - 1, "never shorter than the straight line", format("%.0f yd against %.0f", r.length, straight))
@@ -180,6 +183,7 @@ for _, case in ipairs(CASES) do
     if ratio <= 1.25 then t.pass("search steps: %d (recorded %d)", r.expansions, steps)
     elseif ratio <= 3 then t.warn("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps)
     else t.fail("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps) end
+    if frames > 0 then t.info("the job ran %.0f ms of that wall time over %d frames (%.1f ms a frame, %.0f%% of the time)", cpu, frames, cpu / frames, 100 * cpu / max(1, ms)) end
     t.info("%.0f ms wall clock in this client (%.0f ms in the final search; %d tiles decoded in %.0f ms)", ms, r.ms or 0, GN.Mesh.stats.decodes - d0, GN.Mesh.stats.ms - dms0)
     if GN.Audit and GN.Audit.Path then
       local a = GN.Audit.Path(map, r.points, 1)
@@ -213,7 +217,7 @@ def("engine", "a search that hits its step limit ends at the closest spot it rea
 end)
 
 def("engine", "a route that needs more than the default step limit is not called cut off", function(t)
-  local c = CASES[9] -- Chillwind Camp: 865 yd away, needs about 130000 steps; the default limit for that distance is about 100000
+  local c = CASES[9] -- Chillwind Camp: 865 yd away, about 120000 steps over the search's stages; the limit for one stage at that distance is about 100000
   local lim = floor(15000 + 100 * sqrt((c[3] - c[5]) ^ 2 + (c[4] - c[6]) ^ 2))
   local r = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { nearest = true, limit = lim, maxMs = 60000 })
   if not t.check(r.ok, "the default-sized search comes back with a route", (not r.ok) and tostring(r.reason) or nil) then return end
@@ -221,10 +225,10 @@ def("engine", "a route that needs more than the default step limit is not called
     t.check(r.limited, "a partial route from it says the limit ended it", tostring(r.limited))
     t.info("limit %d ended the search %.0f yd short; Nav runs it again with 600000", lim, r.partial)
   else
-    t.pass("the default limit %d was enough (%d steps)", lim, r.expansions or -1)
+    t.pass("the limit of %d steps a stage was enough (%d steps in all stages)", lim, r.expansions or -1)
   end
   local big = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { nearest = true, limit = 600000, maxMs = 60000 })
-  t.check(big.ok and not (big.partial and big.partial > 3), "with 600000 steps it reaches the pin", big.ok and format("%d steps", big.expansions or -1) or tostring(big.reason))
+  t.check(big.ok and not (big.partial and big.partial > 3), "with 600000 steps it reaches the pin", (not big.ok) and tostring(big.reason) or nil)
 end, true)
 
 def("engine", "one deadline covers a whole call", function(t)
@@ -580,7 +584,7 @@ def("api", "an XY to XY route on one map", function(t)
   local res
   A.Route(from, to, { log = false }, function(r) res = r end)
   if not t.check(t.wait(function() return res end, 60), "the callback runs", "within 60 s") then return end
-  t.check(res.ok, "the route is found", tostring(res.reason))
+  t.check(res.ok, "the route is found", (not res.ok) and tostring(res.reason) or nil)
   t.near(res.length, 897, 0.05, "length (yd)")
   t.check(res.points and #res.points >= 2 and res.points[1].x and res.points[1].z, "points carry x, y and z")
   local sync = A.RouteSync(from, { x = to.x, y = to.y }, { log = false }) -- a destination without a map means the same map
@@ -766,7 +770,7 @@ def("trip", "API.Trip returns plain legs", function(t)
   local res
   GN.API.Trip(a, b, { faction = "A", allKnown = true }, function(r) res = r end)
   if not t.check(t.wait(function() return res end, 30), "the callback runs", "within 30 s") then return end
-  if not t.check(res.ok and res.legs and #res.legs > 0, "a trip is found", tostring(res.reason)) then return end
+  if not t.check(res.ok and res.legs and #res.legs > 0, "a trip is found", (not res.ok) and tostring(res.reason) or nil) then return end
   local l = res.legs[1]
   t.check(l.kind and l.from and l.to and l.from.map and l.to.x and l.seconds, "a leg has kind, from, to and seconds")
   t.check(l.edge == nil and l.a == nil and l.hops == nil, "no planner internals leak out")
@@ -829,6 +833,30 @@ def("env", "memory, tiles and frame rate", function(t)
   if GN.AddonMemory then gnmb, list = GN.AddonMemory() end
   if mb < 1500 then t.pass("Lua memory (all addons): %.0f MB", mb) else t.warn("Lua memory (all addons): %.0f MB", mb) end
   if gnmb then t.info("Grand Navigator: %.0f MB", gnmb) end
+  -- how much of Grand Navigator's memory is its own saved variables (route records, reports, test results) held in memory
+  do
+    local nodes = 0
+    local function weigh(v, seen)
+      local tv = type(v)
+      if tv == "string" then return #v + 24 end
+      if tv ~= "table" then return 16 end
+      if seen[v] then return 0 end
+      seen[v] = true
+      nodes = nodes + 1
+      if nodes % 3000 == 0 then GN.Slice() end
+      local n = 56
+      for _, x in pairs(v) do n = n + 40 + weigh(x, seen) end
+      return n
+    end
+    local sizes, total = {}, 0
+    local db = GN.DB()
+    local seen = {}
+    for k, v in pairs(db) do local w = weigh(v, seen); total = total + w; sizes[#sizes + 1] = { tostring(k), w } end
+    table.sort(sizes, function(a, b) return a[2] > b[2] end)
+    local parts = {}
+    for i = 1, min(#sizes, 5) do parts[#parts + 1] = format("%s %.1f", sizes[i][1], sizes[i][2] / 1048576) end
+    t.info("saved variables in memory, about %.1f MB (MB by key: %s)", total / 1048576, table.concat(parts, ", "))
+  end
   -- what is left once the garbage is collected, and where it sits
   collectgarbage("collect")
   local live = collectgarbage("count") / 1024
@@ -838,7 +866,10 @@ def("env", "memory, tiles and frame rate", function(t)
   if gn2 then
     t.info("Grand Navigator after the collect: %.0f MB", gn2)
     local parts = {}
-    for i = 1, min(#list2, 8) do parts[#parts + 1] = format("%s %.0f", list2[i][1]:gsub("^GrandNavigator_?", ""):gsub("^Data_", "D_"), list2[i][2]) end
+    for i = 1, min(#list2, 8) do
+      local name = list2[i][1]:gsub("^GrandNavigator_?", ""):gsub("^Data_", "D_") -- the core addon has no suffix
+      parts[#parts + 1] = format("%s %.0f", name ~= "" and name or "core", list2[i][2])
+    end
     if #parts > 0 then t.info("largest Grand Navigator addons (MB): %s", table.concat(parts, ", ")) end
   end
   local n, polys = GN.Mesh.Loaded(GN.PlayerWorld() or 0)
