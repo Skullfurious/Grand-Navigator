@@ -161,7 +161,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 
 ## 7. Performance and memory
 
-- A decoded tile costs about 7 MB of Lua memory in dense areas (9.4 MB before 2026-12-05); the cache holds 14 over all maps. `/gn cache N` changes the cap.
+- A decoded tile costs about 7 MB of Lua memory in dense areas (9.4 MB before 2026-12-04); the cache holds 14 over all maps. `/gn cache N` changes the cap.
 - Search work is frame-sliced to 8 ms per frame, growing with the age of the search (see `GN.ramp`). A search is bounded by `limit` steps and `maxMs` (25 s).
 - Road tiles cost 16 KB each once decoded.
 - `GN.AddonMemory()` reports the memory of GN's own addons. `collectgarbage("count")` reports all addons together.
