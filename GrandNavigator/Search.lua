@@ -221,7 +221,9 @@ local function findOnce(map, from, to, opts)
         GN.Slice()
         if expansions > limit then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions }) end
         -- wall clock: a search that has run this long is not going to be useful; in game it is 3 to 5 times slower than the step count suggests
-        if GN.clock() - t0 > (opts.maxMs or def.maxMs) then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions, timeout = true }) end
+        local now = GN.clock()
+        Search.progress = { expansions = expansions, ms = now - t0, at = now }
+        if now - t0 > (opts.maxMs or def.maxMs) or (opts.deadline and now > opts.deadline) then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions, timeout = true }) end
       end
       local gid = floor(key / 4096)
       local t, p = Mesh.Of(map, gid)
@@ -563,6 +565,9 @@ end
 -- returned. When it climbs, the down-only search runs (bounded by the first search's size) and wins unless it finds nothing or a route CLIMB_GAIN times longer.
 function Search.Find(map, from, to, opts)
   opts = opts or {}
+  -- One deadline for the whole call: a corridor search that fails, the search without the corridor and the down-only search each had their own maxMs, so a
+  -- call could run several times longer than maxMs. The deadline is passed on to every search the call makes.
+  if not opts.deadline then opts = copyOpts(opts, { deadline = GN.clock() + (opts.maxMs or Search.defaults.maxMs) * 1.2 }) end
   -- Steep polygons (50 to 61.6 degrees) are down-only, except where the way up is gentle enough to walk: a climb across a steep polygon counts only when
   -- the path itself rises at no more than MAX_CLIMB_SLOPE (stairs and ramps in cities are flagged steep but are walked at about 45 degrees; the 60 degree
   -- hillside seen in game north-west of Stormwind is not). opts.steepUp = false forbids every climb.

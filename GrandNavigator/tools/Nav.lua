@@ -129,6 +129,10 @@ local function say(...)
   P("%s", m)
 end
 
+-- A search that has not come back in WATCH seconds (a repair 8, a trip 60, a route 90) is dropped; planSince/planKind are set where planning starts.
+local planSince, planKind = 0, nil
+local WATCH = { repair = 8, trip = 60, route = 90 }
+
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
@@ -161,6 +165,7 @@ local function plan(first)
   if first and far and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
     d.tripChecked = true
     planning = true
+    planSince, planKind = GetTime(), "trip"
     Nav.Status("calc")
     TR.Refresh()
     local tokT = Nav.planToken
@@ -197,6 +202,7 @@ local function plan(first)
     return
   end
   planning = true
+  planSince, planKind = GetTime(), "route"
   lastPlan, lastX, lastY = GetTime(), px, py
   local planT0 = GetTime()
   Nav.calcSince, Nav.calcDest = planT0, { map = d.map, x = d.x, y = d.y }
@@ -337,14 +343,22 @@ local offTicks = 0
 local function repair(route, bi, px, py)
   local d = Nav.dest
   local base = route.base
-  local acc, tj = 0, bi + 1
-  while tj < #base and acc < Nav.REPAIR do
-    acc = acc + sqrt((base[tj + 1].x - base[tj].x) ^ 2 + (base[tj + 1].y - base[tj].y) ^ 2)
+  -- the target lies REPAIR yards along the line from where you left it, inside a long segment when need be (a corner 300 yd ahead made this a 430 yd search)
+  local acc, tj, target = 0, bi + 1, nil
+  while tj < #base do
+    local a, b = base[tj], base[tj + 1]
+    local seg = sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
+    if acc + seg >= Nav.REPAIR then
+      local u = seg > 0 and (Nav.REPAIR - acc) / seg or 0
+      target = { x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u, z = (a.z or 0) + ((b.z or 0) - (a.z or 0)) * u }
+      break
+    end
+    acc = acc + seg
     tj = tj + 1
   end
-  local target = base[tj]
-  if not target or tj >= #base then return plan(false) end
+  if not target then return plan(false) end -- less than REPAIR yards of line left
   planning = true
+  planSince, planKind = GetTime(), "repair"
   Nav.calcSince, Nav.calcDest = GetTime(), { map = d.map, x = target.x, y = target.y }
   local o = opts(false)
   o.limit = 4000
@@ -378,6 +392,20 @@ function Nav.Install()
     local d = Nav.dest
     if not d then Nav.score = nil return end
     if isCarried() then return end
+    if planning and planKind and GetTime() - planSince > WATCH[planKind] then
+      local kind = planKind
+      P("autopath: the %s search ran %.0f s without an answer and was stopped", kind, GetTime() - planSince)
+      GN.Log("nav", { event = "watchdog", kind = kind, secs = floor(GetTime() - planSince) })
+      if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
+      Nav.planToken = (Nav.planToken or 0) + 1
+      planning, planKind, Nav.calcSince = false, nil, nil
+      if status.state == "calc" then Nav.Status(nil) end
+      if kind == "repair" then offTicks = 0; acc = 0; return plan(false) end
+      d.failed, d.reason = true, "timeout"
+      lastPlan, lastX, lastY = GetTime(), select(2, GN.PlayerWorld()) or 0, select(3, GN.PlayerWorld()) or 0
+      Nav.Status("fail", "The route search took too long and was stopped; it will try again after you move on")
+      return
+    end
     acc = acc + dt
     if acc < 0.1 or planning then return end
     acc = 0

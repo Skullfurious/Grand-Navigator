@@ -114,6 +114,13 @@ end
 
 function GN.Busy() return #jobs > 0 end
 
+-- For reports: how many jobs run and how long the oldest has run (seconds).
+function GN.JobInfo()
+  local oldest = 0
+  for _, j in ipairs(jobs) do if j.t0 and clock() - j.t0 > oldest then oldest = clock() - j.t0 end end
+  return #jobs, oldest / 1000
+end
+
 -- Runs fn to completion at once (tests, tools): no yielding.
 function GN.RunSync(fn, ...)
   local saved = current

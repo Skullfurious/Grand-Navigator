@@ -23,6 +23,10 @@ Fixed
 - Stopping a route now cancels the trip search and the leg previews and clears the "calculating" line.
 - The route is no longer re-planned while the player is carried: on a flight path, a boat, a zeppelin or the tram. Carried is detected from the taxi flag or from moving faster than the player's own movement speed. A destination set while carried is planned once the player is set down. This also stops walking routes being drawn across the sea from a moving boat.
 - A pin on unreachable ground costs one search instead of two.
+- Route repair searches for a point 45 yd along the line, inside a long segment when need be. It used the next corner, which could be 300 yd ahead and turned a 45 yd repair into a 430 yd search.
+- One call to Search.Find has one deadline: the corridor search, the search without the corridor and the down-only search no longer each get their own full time limit.
+- A route search that has not answered in 90 s, a trip search in 60 s or a repair in 8 s is stopped and reported instead of leaving the autopath waiting.
+- Bad-route reports show how many searches are running, how long the oldest has run and its progress in steps.
 - A search that has been running for a while gets a larger share of each frame (8 ms, 16 ms after 2 s, 28 ms after 6 s), so a long route waits less while the character stands still.
 - Trip leg previews start after the autopath's own search, skip the audit, and the trip planner yields to the frame while it works.
 - A timeout in the bounded "unreachable" check no longer reports a goal as unreachable.

@@ -567,6 +567,11 @@ function Debug.StatusLines()
   local f = GN.Transport and GN.Transport.Following and GN.Transport.Following()
   local nv = GN.Nav
   if nv and nv.calcSince then L("CALCULATING NOW: %.1f s so far for %s %d, %d (a search stops after 25 s)", GetTime() - nv.calcSince, tostring(nv.calcDest.map), nv.calcDest.x, nv.calcDest.y) else L("calculating: nothing running") end
+  if GN.JobInfo then
+    local n, age = GN.JobInfo()
+    local pr = GN.Search and GN.Search.progress
+    L("jobs running: %d, oldest %.1f s%s", n, age, pr and n > 0 and format("; last search progress: %d steps after %.1f s (%.1f s ago)", pr.expansions, pr.ms / 1000, (GN.clock() - pr.at) / 1000) or "")
+  end
   L("route score: %s", GN.Nav and GN.Nav.score and (GN.Nav.score .. " / 100") or "no route")
   L("trip being followed: %s", f and format("leg %s of %s", tostring(f.i), tostring(f.legs and #f.legs)) or "none")
   for _, t in ipairs(GN.tripLog or {}) do L("  trip check %s: %s, walk about %s, trip %s (%s, %d legs), planned in %s ms", t.at, t.dist >= 0 and (t.dist .. " yd") or "other continent", t.walk >= 0 and (t.walk .. "s") or "-", tostring(t.trip and (t.trip .. "s") or "-"), t.why, t.legs, tostring(t.ms or "?")) end
