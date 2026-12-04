@@ -18,6 +18,9 @@ New
 - Suite window opens from the bar and from /gn suite; /gn quick prints the five offline-comparison routes.
 
 Fixed
+- Latency and memory: the search's route smoothing and water sampling run once, on the route that is returned (they ran for every search whose route was compared and dropped), and test each sample against the few polygons near it instead of the whole corridor. Orgrimmar to Crossroads takes 1.4 s of CPU offline (2.8 s before), Chillwind Camp 3.6 s (5.9 s).
+- Memory: a decoded tile takes 6.8 MB instead of 9.4 MB (link edges are stored as vertex ids, spatial buckets are built when first needed, decoding makes less garbage), the 14-tile cache is shared by both continents, and the search keeps its per-state facts in arrays instead of hash tables. The same three routes leave 147 MB live instead of 250 MB.
+- Hillside runs: the height check for steep runs skips polygons that cannot exceed the run limit; heights on a link's edge are interpolated from the edge's own vertices.
 - Route search time: Search.Find tries the route that does not climb first and skips the climbing search when that route is clearly fine; a climbing route no longer re-runs the whole pipeline (Orgrimmar to Crossroads went from 8 searches to 3, 6.5 s to 3 s of CPU offline). The "climbed more than four faces" test now uses the search's own climbed flag instead of the polygon count, which is in the hundreds on any hill.
 - A search that ran out of steps or time is no longer reported as "the pin cannot be reached on foot": results carry `limited`, and the autopath runs such a search once more with 600000 steps before giving up.
 - Trip times are shown: the whole plan with each leg's time is printed when a trip starts, and the status line keeps the current leg with the time left in the trip.

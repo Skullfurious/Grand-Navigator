@@ -83,7 +83,7 @@ All of this is about 99 MB on disk. Every `Block.lua` records the client build a
 
 ### 5.2 Mesh
 
-Decodes tiles on demand (inside a job, yielding every few thousand items), keeps up to `Mesh.maxTiles` (14) decoded tiles with a least-recently-used cache, and answers geometric questions: `Mesh.Candidates(map, x, y, z, snap, all)` lists the polygons under a point with their heights, `Mesh.Height` interpolates height by fan triangulation (exact on every edge, so neighbouring polygons agree), `Mesh.Layers` groups candidates by height, `Mesh.Hard` and `Mesh.Steep` classify slopes, `Mesh.Cliff` flags wall-like triangles, `Mesh.IsPocket` finds walkable patches that cannot be walked into (the ground under a city floor).
+Decodes tiles on demand (inside a job, yielding every few thousand items), keeps up to `Mesh.maxTiles` (14) decoded tiles, counted over all maps, with a least-recently-used cache (a tile stores its links as neighbour ids and, for the shared edge, two vertex ids `ea`/`eb`; `Mesh.Portal(t, k)` gives the edge's coordinates and end heights, and the few links whose edge is not a polygon edge keep explicit points in `xp`; the spatial buckets `Mesh.Buckets(t)` are built on first use), and answers geometric questions: `Mesh.Candidates(map, x, y, z, snap, all)` lists the polygons under a point with their heights, `Mesh.Height` interpolates height by fan triangulation (exact on every edge, so neighbouring polygons agree), `Mesh.Layers` groups candidates by height, `Mesh.Hard` and `Mesh.Steep` classify slopes, `Mesh.Cliff` flags wall-like triangles, `Mesh.IsPocket` finds walkable patches that cannot be walked into (the ground under a city floor).
 
 Pins (`Mesh.Pin`, `Mesh.Unpin`) protect the tiles a running search uses from eviction. A decode in progress is claimed in `pending`; other jobs wait for it, and a claim older than 6 seconds is dropped because a decode that raised an error cannot release its claim.
 
@@ -161,7 +161,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 
 ## 7. Performance and memory
 
-- A decoded tile costs about 3.5 MB of Lua memory in dense areas; the cache holds 14. `/gn cache N` changes the cap.
+- A decoded tile costs about 7 MB of Lua memory in dense areas (9.4 MB before 2026-12-05); the cache holds 14 over all maps. `/gn cache N` changes the cap.
 - Search work is frame-sliced to 8 ms per frame, growing with the age of the search (see `GN.ramp`). A search is bounded by `limit` steps and `maxMs` (25 s).
 - Road tiles cost 16 KB each once decoded.
 - `GN.AddonMemory()` reports the memory of GN's own addons. `collectgarbage("count")` reports all addons together.

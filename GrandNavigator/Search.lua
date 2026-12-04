@@ -197,13 +197,19 @@ local function findOnce(map, from, to, opts)
   -- bare ground costs up to 25% more than road, which makes the straight-line estimate too low: a little weight on it keeps the search from fanning out
   if not hw then hw = roadOn and Roads.HW or 1 end
 
+  -- States are numbered as they are met: idOf maps the (polygon, height) key to a small integer and every per-state fact lives in an array under it
+  -- (a table keyed by the big key numbers is a hash with a node of 40 bytes per entry and a hash lookup per access; an array slot is 16 bytes).
+  local idOf, sgid, ns = {}, {}, 0
   local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
   local climbedTo = {} -- states reached by climbing steep ground
   local rz = {} -- height where the run of steep polygons a state is in began (a run may only rise or fall MAX_STEEP_RUN in all)
   local heap = newHeap()
   for _, s in ipairs(starts) do
-    local key = stateKey(s.gid, s.z, s.steep and not climb)
-    if not g[key] then
+    local skey = stateKey(s.gid, s.z, s.steep and not climb)
+    if not idOf[skey] then
+      ns = ns + 1
+      local key = ns
+      idOf[skey], sgid[key] = key, s.gid
       g[key], ax[key], ay[key], az[key] = 0, s.x, s.y, s.z
       push(heap, key, H(s.x, s.y), 0)
     end
@@ -225,7 +231,7 @@ local function findOnce(map, from, to, opts)
         Search.progress = { expansions = expansions, ms = now - t0, at = now }
         if now - t0 > (opts.maxMs or def.maxMs) or (opts.deadline and now > opts.deadline) then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions, timeout = true }) end
       end
-      local gid = floor(key / 4096)
+      local gid = sgid[key]
       local t, p = Mesh.Of(map, gid)
       if not t then return fail("tile_missing") end
       touch(t)
@@ -249,50 +255,81 @@ local function findOnce(map, from, to, opts)
         if total < bestTotal then bestTotal, bestKey, bestGoal = total, key, goal end
       end
       local steepU = Mesh.Steep(t, p)
-      local ls, nb, x1, y1, x2, y2 = t.ls, t.nb, t.x1, t.y1, t.x2, t.y2
+      local hardHere = Mesh.Hard(t, p)
+      -- on a steep polygon, going down only: an edge point can only be refused when the polygon reaches above the state's height
+      local reachesUp = steepU and not climb and Mesh.Plane(t, p)[7] > az[key] + 0.01
+      local curRun -- the height where the run of hard polygons this state is in began (found once, when a neighbour needs it)
+      local ls, nb, ea, eb, xpt, vx, vy, vz = t.ls, t.nb, t.ea, t.eb, t.xp, t.vx, t.vy, t.vz
+      local tIdx = t.idx
       for k = ls[p], ls[p + 1] - 1 do
         local w = nb[k]
+        -- The shared edge: two of the polygon's vertices (with their heights), or explicit points for the few links that are not an edge of it.
+        local x1, y1, x2, y2, z1, z2
+        local ia = ea[k]
+        if ia > 0 then
+          local ib = eb[k]
+          x1, y1, x2, y2, z1, z2 = vx[ia], vy[ia], vx[ib], vy[ib], vz[ia], vz[ib]
+        else
+          local e = xpt[k]
+          x1, y1, x2, y2 = e[1], e[2], e[3], e[4]
+        end
         -- Cost point on the shared edge: where the straight line to the goal crosses it (middle when parallel), kept off the ends.
         -- Midpoints made large polygons look like zigzags, so the cheapest corridor was not the shortest one.
-        local ex, ey = x2[k] - x1[k], y2[k] - y1[k]
+        local ex, ey = x2 - x1, y2 - y1
         local dx, dy = gx - kx, gy - ky
         local den = dx * ey - dy * ex
         local u = 0.5
         if abs(den) > 1e-9 then
-          u = ((x1[k] - kx) * dy - (y1[k] - ky) * dx) / den
+          u = ((x1 - kx) * dy - (y1 - ky) * dx) / den
           if u < 0.1 then u = 0.1 elseif u > 0.9 then u = 0.9 end
         end
-        local mx, my = x1[k] + ex * u, y1[k] + ey * u
+        local mx, my = x1 + ex * u, y1 + ey * u
+        -- height at that point: along the edge the polygons agree, so it is the interpolation of the end heights (nil when the ends are not vertices)
+        local zEdge = z1 and ex * ex + ey * ey > 1 and (z1 + (z2 - z1) * u) or nil -- (a sliver edge under a yard long: the polygon's own height decides)
         local blocked = false
-        if steepU and not climb and Mesh.Height(t, p, mx, my) > az[key] + 0.01 then blocked = true end
+        if reachesUp and (zEdge or Mesh.Height(t, p, mx, my)) > az[key] + 0.01 then blocked = true end
         if steepU and climb then
-          local rise = Mesh.Height(t, p, mx, my) - Mesh.Height(t, p, kx, ky)
+          local rise = (zEdge or Mesh.Height(t, p, mx, my)) - Mesh.Height(t, p, kx, ky)
           if rise > 0.05 and rise > sqrt((mx - kx) ^ 2 + (my - ky) ^ 2) * MAX_CLIMB_SLOPE then blocked = true end
         end
         if not blocked then
           local tw, pw
-          if (not allow or allow[floor(w / 65536)]) and not (opts.ban and opts.ban[w]) then tw, pw = Mesh.Of(map, w) end
+          local widx = floor(w / 65536)
+          if (not allow or allow[widx]) and not (opts.ban and opts.ban[w]) then tw, pw = Mesh.Of(map, w) end
           if tw then
             touch(tw)
+            -- the same edge point seen from the neighbour: the same height inside this tile (across a tile border the two tiles' own vertices decide)
+            local zW = widx == tIdx and zEdge or nil
+            -- A run of hard polygons may rise or fall MAX_STEEP_RUN in all. The height of the neighbour is only worked out when its vertices do not already
+            -- lie within that distance of the run's start (the height at the shared edge cannot be outside them); a run's start height is found when
+            -- the next state needs it, not when the run is entered.
             local runZ, tooLong
-            if Mesh.Hard(tw, pw) then
-              local hz = Mesh.Height(tw, pw, mx, my)
-              runZ = Mesh.Hard(t, p) and (rz[key] or Mesh.Height(t, p, kx, ky)) or hz
-              tooLong = abs(hz - runZ) > MAX_STEEP_RUN
+            if hardHere and Mesh.Hard(tw, pw) then
+              if not curRun then curRun = rz[key] or Mesh.Height(t, p, kx, ky) end
+              runZ = curRun
+              local plw = Mesh.Plane(tw, pw)
+              if plw[6] < runZ - MAX_STEEP_RUN or plw[7] > runZ + MAX_STEEP_RUN then
+                tooLong = abs((zW or Mesh.Height(tw, pw, mx, my)) - runZ) > MAX_STEEP_RUN
+              end
             end
             if not tooLong and not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
               local steepW = Mesh.Steep(tw, pw) and not climb
-              local z = steepW and Mesh.Height(tw, pw, mx, my) or nil
+              local z = steepW and (zW or Mesh.Height(tw, pw, mx, my)) or nil
               local wl = wf
-              if climb and steepU and Mesh.Height(t, p, mx, my) > Mesh.Height(t, p, kx, ky) + 0.05 then wl = wf * climb end
+              if climb and steepU and (zEdge or Mesh.Height(t, p, mx, my)) > Mesh.Height(t, p, kx, ky) + 0.05 then wl = wf * climb end
               if roadOn and not water then wl = wl * Roads.Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5) end
               local nd = gv + sqrt((kx - mx) ^ 2 + (ky - my) ^ 2) * wl
-              local wkey = stateKey(w, z, steepW)
-              local old = g[wkey]
+              local wk = stateKey(w, z, steepW)
+              local wkey = idOf[wk]
+              local old = wkey and g[wkey]
               if not old or nd < old then
-                g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, mx, my, z, nil, k
-                rz[wkey] = runZ
-                climbedTo[wkey] = (wl ~= wf) or nil
+                if not wkey then ns = ns + 1; wkey = ns; idOf[wk], sgid[wkey] = wkey, w end
+                -- (a nil is only stored over a value: storing one under a new key makes the table a node it has no use for)
+                g[wkey], parent[wkey], ax[wkey], ay[wkey], link[wkey] = nd, key, mx, my, k
+                if z then az[wkey] = z elseif az[wkey] then az[wkey] = nil end
+                if via[wkey] then via[wkey] = nil end
+                if runZ then rz[wkey] = runZ elseif rz[wkey] then rz[wkey] = nil end
+                if wl ~= wf then climbedTo[wkey] = true elseif climbedTo[wkey] then climbedTo[wkey] = nil end
                 push(heap, wkey, nd + H(mx, my), nd)
               end
             end
@@ -319,10 +356,13 @@ local function findOnce(map, from, to, opts)
             local fall = max(0, d.sz - d.ez)
             local horiz = sqrt((d.ex - d.sx) ^ 2 + (d.ey - d.sy) ^ 2)
             local nd = gv + sqrt((kx - d.sx) ^ 2 + (ky - d.sy) ^ 2) * wf + horiz + RUN * sqrt(2 * fall / GRAVITY)
-            local wkey = stateKey(d.to, d.ez, Mesh.Steep(tw, pw) and not climb)
-            local old = g[wkey]
+            local wk = stateKey(d.to, d.ez, Mesh.Steep(tw, pw) and not climb)
+            local wkey = idOf[wk]
+            local old = wkey and g[wkey]
             if not old or nd < old then
-              g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey], link[wkey] = nd, key, d.ex, d.ey, d.ez, d, nil
+              if not wkey then ns = ns + 1; wkey = ns; idOf[wk], sgid[wkey] = wkey, d.to end
+              g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey] = nd, key, d.ex, d.ey, d.ez, d
+              if link[wkey] then link[wkey] = nil end
               push(heap, wkey, nd + H(d.ex, d.ey), nd)
             end
           end
@@ -334,7 +374,7 @@ local function findOnce(map, from, to, opts)
   if (limitHit or not bestKey) and opts.nearest and nearKey then
     limited = limitHit -- the search stopped at its step or time limit: the goal may well be reachable, only not within what was searched
     -- no route to the goal: the route to the closest spot the search reached
-    local gidN = floor(nearKey / 4096)
+    local gidN = sgid[nearKey]
     local tN, pN = Mesh.Of(map, gidN)
     local zN = az[nearKey] or (tN and Mesh.Height(tN, pN, ax[nearKey], ay[nearKey])) or 0
     bestKey, bestTotal = nearKey, g[nearKey]
@@ -358,17 +398,17 @@ local function findOnce(map, from, to, opts)
   do
     local i = 1
     while i <= #chain do
-      local ti, pi = Mesh.Of(map, floor(chain[i] / 4096))
+      local ti, pi = Mesh.Of(map, sgid[chain[i]])
       if ti and Mesh.Hard(ti, pi) then
         local j = i
         while j + 1 <= #chain do
-          local tn, pn = Mesh.Of(map, floor(chain[j + 1] / 4096))
+          local tn, pn = Mesh.Of(map, sgid[chain[j + 1]])
           if tn and Mesh.Hard(tn, pn) then j = j + 1 else break end
         end
         local gids = {}
-        for q = i, j do gids[#gids + 1] = floor(chain[q] / 4096) end
+        for q = i, j do gids[#gids + 1] = sgid[chain[q]] end
         local z0 = Mesh.Height(ti, pi, ax[chain[i]], ay[chain[i]])
-        local tj, pj = Mesh.Of(map, floor(chain[j] / 4096))
+        local tj, pj = Mesh.Of(map, sgid[chain[j]])
         local z1 = Mesh.Height(tj, pj, ax[chain[j]], ay[chain[j]])
         -- the exit point is the next state's entry: use it for the run's far end
         if chain[j + 1] then z1 = Mesh.Height(tj, pj, ax[chain[j + 1]], ay[chain[j + 1]]) end
@@ -381,7 +421,7 @@ local function findOnce(map, from, to, opts)
   end
   local startState = chain[1]
   local startC
-  for _, s in ipairs(starts) do if stateKey(s.gid, s.z, s.steep and not climb) == startState then startC = s break end end
+  for _, s in ipairs(starts) do if idOf[stateKey(s.gid, s.z, s.steep and not climb)] == startState then startC = s break end end
   local sp = { startC.x, startC.y, startC.z }
   local gp = { bestGoal.x, bestGoal.y, bestGoal.z }
 
@@ -396,7 +436,7 @@ local function findOnce(map, from, to, opts)
       end
     end
   end
-  for i = 1, #chain do corridor[i] = floor(chain[i] / 4096) end
+  for i = 1, #chain do corridor[i] = sgid[chain[i]] end
   for i = 1, #chain - 1 do
     local u, w = chain[i], chain[i + 1]
     local drop = via[w]
@@ -406,9 +446,9 @@ local function findOnce(map, from, to, opts)
       points[#points + 1] = { x = drop.ex, y = drop.ey, z = drop.ez, kind = "land" }
       portals, segStart = {}, { drop.ex, drop.ey, drop.ez }
     else
-      local tu, pu = Mesh.Of(map, floor(u / 4096))
+      local tu, pu = Mesh.Of(map, sgid[u])
       local k = link[w]
-      local px1, py1, px2, py2 = tu.x1[k], tu.y1[k], tu.x2[k], tu.y2[k]
+      local px1, py1, px2, py2 = Mesh.Portal(tu, k)
       local mx, my = (px1 + px2) * 0.5, (py1 + py2) * 0.5
       local cx, cy = Mesh.Centre(tu, pu)
       local len = sqrt((px2 - px1) ^ 2 + (py2 - py1) ^ 2)
@@ -429,9 +469,22 @@ local function findOnce(map, from, to, opts)
     -- the route ends on the landing itself
   end
 
+  local function measure(pts)
+    local flat, len3 = 0, 0
+    for i = 2, #pts do
+      local a, b = pts[i - 1], pts[i]
+      local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+      if not (a.kind == "drop" and b.kind == "land") then flat = flat + sqrt(dx * dx + dy * dy) end
+      len3 = len3 + sqrt(dx * dx + dy * dy + dz * dz)
+    end
+    return flat, len3
+  end
+  local result
+  -- Finishing (smoothing and water sampling, the costly part) is a function of its own: Search.Find asks for it on the route it returns only, so the
+  -- searches whose routes are compared and thrown away (climbing against walking, the ban loop) skip it. opts.defer leaves it to the caller.
   -- Smoothing: the funnel keeps a small inset from every corner, which leaves hooks and overshoots next to corners. Where a straight line
   -- between two route points stays inside the corridor's polygons, the points between them are dropped. Drops and landings are kept.
-  do
+  local function finish()
     local cp = {}
     for i = 1, #corridor do
       if i == 1 or corridor[i] ~= corridor[i - 1] then
@@ -449,16 +502,33 @@ local function findOnce(map, from, to, opts)
         end
       end
     end
+    -- A grid over the corridor polygons (their bounding circles), so a sample tests the few polygons near it instead of every one in the corridor.
+    local CELL = 8
+    local grid = {}
+    for i = 1, #cp do
+      local c = cp[i]
+      local rad = sqrt(c[5])
+      for gx = floor((c[3] - rad) / CELL), floor((c[3] + rad) / CELL) do
+        for gy = floor((c[4] - rad) / CELL), floor((c[4] + rad) / CELL) do
+          local key = gx * 65536 + gy
+          local list = grid[key]
+          if list then list[#list + 1] = i else grid[key] = { i } end
+        end
+      end
+    end
+    local NONE = {}
+    local function near(x, y) return grid[floor(x / CELL) * 65536 + floor(y / CELL)] or NONE end
     local tests = 0
     local function inside(x, y)
       tests = tests + 1
       if tests % 400 == 0 then GN.Slice() end
-      for i = 1, #cp do
-        local c = cp[i]
+      local list = near(x, y)
+      for j = 1, #list do
+        local c = cp[list[j]]
         if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Inside(c[1], c[2], x, y) then return true end
       end
-      for i = 1, #cp do
-        local c = cp[i]
+      for j = 1, #list do
+        local c = cp[list[j]]
         if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Distance(c[1], c[2], x, y) < 0.05 then return true end
       end
       return false
@@ -506,8 +576,9 @@ local function findOnce(map, from, to, opts)
     -- Water: a route point where the line enters the water and one where it leaves it, and every point records in .wet whether the
     -- stretch to the next point is wet (the overlay draws those stretches blue).
     local function wetAt(x, y)
-      for i = 1, #cp do
-        local c = cp[i]
+      local list = near(x, y)
+      for j = 1, #list do
+        local c = cp[list[j]]
         if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Inside(c[1], c[2], x, y) then return c[6] end
       end
       return nil
@@ -536,23 +607,25 @@ local function findOnce(map, from, to, opts)
       end
     end
     points = res
+    if result then
+      result.points = points
+      result.length, result.length3d = measure(points)
+      result.ms = GN.clock() - t0
+      result.finish = nil
+    end
   end
 
-  local flat, len3 = 0, 0
-  for i = 2, #points do
-    local a, b = points[i - 1], points[i]
-    local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
-    if not (a.kind == "drop" and b.kind == "land") then flat = flat + sqrt(dx * dx + dy * dy) end
-    len3 = len3 + sqrt(dx * dx + dy * dy + dz * dz)
-  end
+  local flat, len3 = measure(points)
   local tiles = #pinned
   unpin()
-  return {
+  result = {
     ok = true, points = points, length = flat, length3d = len3, cost = bestTotal, corridor = corridor,
     from = corridor[1], to = corridor[#corridor], fromCands = #starts, toCands = #goals, fromLayers = #Mesh.Layers(starts), toLayers = #Mesh.Layers(goals),
     snapFrom = startC.d, snapTo = bestGoal.d, partial = partial, limited = limited, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
     memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs, climbRuns = climbRuns,
   }
+  if opts.defer then result.finish = finish else finish() end
+  return result
 end
 
 local function copyOpts(o, over)
@@ -564,7 +637,7 @@ end
 
 -- The search routes use: one search that may climb steep ground; when its route does not climb, it is also the down-only route and is
 -- returned. When it climbs, the down-only search runs (bounded by the first search's size) and wins unless it finds nothing or a route CLIMB_GAIN times longer.
-function Search.Find(map, from, to, opts)
+local function findImpl(map, from, to, opts)
   opts = opts or {}
   -- One deadline for the whole call: a corridor search that fails, the search without the corridor and the down-only search each had their own maxMs, so a
   -- call could run several times longer than maxMs. The deadline is passed on to every search the call makes.
@@ -572,11 +645,12 @@ function Search.Find(map, from, to, opts)
   -- Steep polygons (50 to 61.6 degrees) are down-only, except where the way up is gentle enough to walk: a climb across a steep polygon counts only when
   -- the path itself rises at no more than MAX_CLIMB_SLOPE (stairs and ramps in cities are flagged steep but are walked at about 45 degrees; the 60 degree
   -- hillside seen in game north-west of Stormwind is not). opts.steepUp = false forbids every climb.
-  if opts.steepUp ~= nil then return findOnce(map, from, to, opts) end
+  if opts.steepUp ~= nil then return findOnce(map, from, to, copyOpts(opts, { defer = true })) end
   -- Steep polygons (50 degrees and more) are what the client will not let you stand on: the surface decides, not the direction you cross it. Stairs and
   -- ramps are short, so a route may use a run of steep polygons that rises or falls at most MAX_STEEP_RUN yards in all. A longer run (a hillside, the back
   -- wall of Ironforge) has its polygons banned and the search runs again, a few times, until no run is too long.
   local function solve(over)
+    over = copyOpts(over, { defer = true })
     local ban = opts.ban
     local r
     for _ = 1, 6 do
@@ -602,11 +676,11 @@ function Search.Find(map, from, to, opts)
     if not path and why == "off_graph" and not C.NodeNear(map, to) then return { ok = false, reason = "goal_off_mesh", coarse = true, ms = 0, expansions = 0 } end
     if not path and why == "disconnected" then
       -- the tile graph is only a hint: before saying unreachable, a bounded real search (a graph that is wrong must not block a route that exists)
-      local r = Search.Find(map, from, to, copyOpts(opts, { noCoarse = true, limit = 40000, maxMs = 4000 }))
+      local r = findImpl(map, from, to, copyOpts(opts, { noCoarse = true, limit = 40000, maxMs = 4000 }))
       if r.ok then r.coarseWrong = true return r end
       if r.reason == "limit" then
         -- the bounded check ran out of steps or time (cold tiles decode slowly): that proves nothing, so search properly without the tile graph
-        local full = Search.Find(map, from, to, copyOpts(opts, { noCoarse = true }))
+        local full = findImpl(map, from, to, copyOpts(opts, { noCoarse = true }))
         if full.ok then full.coarseWrong = true end
         return full
       end
@@ -627,7 +701,7 @@ function Search.Find(map, from, to, opts)
       local climbing
       for _, ring in ipairs(useGates and { 0, 1, 2 } or { 1, 3 }) do
         local allow = useGates and GN.Gates.Corridor(plan, ring) or C.Corridor(path, ring)
-        local r = Search.Find(map, from, to, copyOpts(opts, { allow = allow }))
+        local r = findImpl(map, from, to, copyOpts(opts, { allow = allow }))
         if r.ok and r.climbed and not useGates then
           -- a corridor route over many cliff faces (Searing Gorge to Ironforge): the corridor was drawn along that climb, so the walk round it is not in it.
           -- Keep it, and let a search with no corridor say whether a way round exists.
@@ -653,7 +727,7 @@ function Search.Find(map, from, to, opts)
   local first = solve({ steepUp = false, limit = firstLimit })
   if first.ok and not first.partial and first.length <= CLIMB_GAIN * max(0, straight - 30) then return first end -- (a route that stops short is not an answer)
   -- The climbing search runs once, without the ban loop: its length is all the comparison below needs. Only a climbing route that is kept is made valid.
-  local c = findOnce(map, from, to, copyOpts(opts, { steepUp = STEEP_UP }))
+  local c = findOnce(map, from, to, copyOpts(opts, { steepUp = STEEP_UP, defer = true }))
   if not c.ok then return c end -- the down-only search covers less ground than the climbing one: it cannot find what that did not
   if (c.climbs or 0) == 0 then return c end
   -- a route that climbs more than a few steep faces is a mountain crossing: the walk round it may be several times longer, so it gets a larger search before the
@@ -671,4 +745,11 @@ function Search.Find(map, from, to, opts)
   end
   c.climbed = true
   return c
+end
+
+-- The public search: the route it returns is finished (smoothed and water-sampled); the searches it compared on the way were not.
+function Search.Find(map, from, to, opts)
+  local r = findImpl(map, from, to, opts)
+  if r.finish then r.finish() end
+  return r
 end

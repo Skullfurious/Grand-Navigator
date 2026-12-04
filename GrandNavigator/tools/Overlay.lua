@@ -361,7 +361,7 @@ local function BuildMesh(map, wx, wy, R)
         local seen = {}
         for bx = b0x, b1x do
           for by = b0y, b1y do
-            local bucket = t.bk[bx * 64 + by]
+            local bucket = Mesh.Buckets(t)[bx * 64 + by]
             if bucket then
               for _, p in ipairs(bucket) do
                 if not seen[p] then

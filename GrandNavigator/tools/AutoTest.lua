@@ -135,6 +135,32 @@ def("data", "tile decode", function(t)
   local t1 = clock()
   M.Tile(0, r, c)
   t.check(clock() - t1 < 5, "a cached tile is returned at once", format("%.2f ms", clock() - t1))
+  -- every link's shared edge lies on the polygon it leaves and, inside the tile, on the one it enters (the edges are stored as vertex ids)
+  local bad, checked, nearTile = 0, 0, 0
+  for p = 1, tile.np, 7 do
+    for k = tile.ls[p], tile.ls[p + 1] - 1 do
+      local x1, y1, x2, y2, z1, z2 = M.Portal(tile, k)
+      local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+      local d = M.Distance(tile, p, mx, my)
+      checked = checked + 1
+      if d > 0.3 then bad = bad + 1 end
+      local gid = tile.nb[k]
+      if floor(gid / 65536) == tile.idx then
+        local d2 = M.Distance(tile, gid - tile.idx * 65536, mx, my)
+        nearTile = nearTile + 1
+        if d2 > 0.3 then bad = bad + 1 end
+        if z1 and (x2 - x1) ^ 2 + (y2 - y1) ^ 2 > 1 and abs(M.Height(tile, p, mx, my) - (z1 + z2) / 2) > 0.5 then bad = bad + 1 end -- (sliver polygons differ by a fraction of a yard)
+      end
+    end
+  end
+  t.check(bad == 0, "link edges lie on both polygons and the edge height is about the mean of its ends", format("%d bad of %d links (%d inside the tile)", bad, checked, nearTile))
+end)
+
+def("data", "the tile cache is shared by all maps", function(t)
+  local M = GN.Mesh
+  local before = 0
+  for map = 0, 1 do local n = M.Loaded(map); before = before + (n or 0) end
+  t.check(before <= M.maxTiles + 8, "tiles in memory over both maps stay near the cap", format("%d tiles, cap %d", before, M.maxTiles))
 end)
 
 -- engine -------------------------------------------------------------------------------------------------------------------------
@@ -631,11 +657,26 @@ end)
 -- env ----------------------------------------------------------------------------------------------------------------------------
 def("env", "memory, tiles and frame rate", function(t)
   local mb = collectgarbage("count") / 1024
-  local gnmb = GN.AddonMemory and GN.AddonMemory()
+  local gnmb, list = nil, nil
+  if GN.AddonMemory then gnmb, list = GN.AddonMemory() end
   if mb < 1500 then t.pass("Lua memory (all addons): %.0f MB", mb) else t.warn("Lua memory (all addons): %.0f MB", mb) end
   if gnmb then t.info("Grand Navigator: %.0f MB", gnmb) end
+  -- what is left once the garbage is collected, and where it sits
+  collectgarbage("collect")
+  local live = collectgarbage("count") / 1024
+  t.info("after a full collect: %.0f MB all addons (%.0f MB of it was garbage)", live, mb - live)
+  local gn2, list2 = nil, nil
+  if GN.AddonMemory then gn2, list2 = GN.AddonMemory() end
+  if gn2 then
+    t.info("Grand Navigator after the collect: %.0f MB", gn2)
+    local parts = {}
+    for i = 1, min(#list2, 8) do parts[#parts + 1] = format("%s %.0f", list2[i][1]:gsub("^GrandNavigator_?", ""):gsub("^Data_", "D_"), list2[i][2]) end
+    if #parts > 0 then t.info("largest Grand Navigator addons (MB): %s", table.concat(parts, ", ")) end
+  end
   local n, polys = GN.Mesh.Loaded(GN.PlayerWorld() or 0)
   t.info("tiles in memory for this map: %d (%d polygons)", n, polys)
+  local st = GN.Mesh.stats
+  t.info("tiles decoded so far this session: %d in %.1f s", st.decodes, st.ms / 1000)
   t.check(n <= 24, "the tile cache is bounded", n .. " tiles")
   if GetFramerate then t.info("frame rate: %.0f fps", GetFramerate()) end
 end)

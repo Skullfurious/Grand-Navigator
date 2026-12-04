@@ -19,13 +19,18 @@ function GN.AddonMemory()
   local info = GetAddOnInfo or (C_AddOns and C_AddOns.GetAddOnInfo)
   if not (upd and get and num and info) then return nil end
   pcall(upd)
-  local kb = 0
+  local kb, list = 0, {}
   for i = 1, num() do
     local name = info(i)
     if type(name) == "table" then name = name.name end
-    if type(name) == "string" and name:sub(1, 13) == "GrandNavigato" then kb = kb + (get(i) or 0) end
+    if type(name) == "string" and name:sub(1, 13) == "GrandNavigato" then
+      local k = get(i) or 0
+      kb = kb + k
+      list[#list + 1] = { name, k / 1024 }
+    end
   end
-  return kb / 1024
+  table.sort(list, function(a, b) return a[2] > b[2] end)
+  return kb / 1024, list -- the second value: { name, MB } per Grand Navigator addon, largest first
 end
 
 local function r1(v) return floor(v * 10 + 0.5) / 10 end
@@ -423,7 +428,7 @@ check("tile decode", function()
   if not (ok and t) then return fail("tile decode", "tile " .. r .. "_" .. c .. " would not decode: " .. tostring(t)) end
   -- retained size is counted from the tile's arrays (16 bytes a slot); the heap figure also holds decode garbage the collector frees
   local slots = 0
-  for _, k in ipairs({ "vx", "vy", "vz", "pa", "ps", "pi", "ls", "nb", "x1", "y1", "x2", "y2" }) do if t[k] then slots = slots + #t[k] end end
+  for _, k in ipairs({ "vx", "vy", "vz", "pa", "ps", "pi", "ls", "nb", "ea", "eb" }) do if t[k] then slots = slots + #t[k] end end
   for _, list in pairs(t.bk or {}) do slots = slots + #list + 4 end
   local lvl = ms > 250 and warn or pass
   lvl("tile decode", format("tile %d_%d: %.0f ms in one go (the engine spreads it over frames), %d polygons, about %.1f MB kept (heap grew %.0f KB including garbage)", r, c, ms, t.np, slots * 16 / 1048576, collectgarbage("count") - m0))

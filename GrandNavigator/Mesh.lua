@@ -14,7 +14,7 @@ local BUCKET = 16
 local GID = 65536
 
 Mesh.T = T
-Mesh.maxTiles = 14 -- decoded tiles kept (about 3.5 MB each in the Elwynn area); older unpinned ones go first
+Mesh.maxTiles = 14 -- decoded tiles kept over all maps (about 9 MB each); older unpinned ones go first
 Mesh.addons = { [0] = "GrandNavigator_Data_EK" } -- data addon that holds a map's tiles (LoadOnDemand)
 
 local maps = {}   -- map -> { tiles = { ["r_c"] = base64 zlib }, build, recipe }
@@ -94,6 +94,51 @@ end
 
 -- Decoding ----------------------------------------------------------------------------------------------------------
 
+-- Spatial buckets (BUCKET yd) over each polygon's box: built when a tile is first asked where a point stands (Mesh.Candidates, the overlay), not
+-- when it is decoded: a search that only walks through a tile never needs them.
+function Mesh.Buckets(t)
+  local bk = t.bk
+  if bk then return bk end
+  bk = {}
+  local ps, pi, vx, vy, xmin, ymin = t.ps, t.pi, t.vx, t.vy, t.xmin, t.ymin
+  for p = 1, t.np do
+    local lox, hix, loy, hiy = huge, -huge, huge, -huge
+    for j = ps[p], ps[p + 1] - 1 do
+      local v = pi[j]
+      local x, y = vx[v], vy[v]
+      if x < lox then lox = x end
+      if x > hix then hix = x end
+      if y < loy then loy = y end
+      if y > hiy then hiy = y end
+    end
+    local b0x, b1x = floor((lox - xmin) / BUCKET), floor((hix - xmin) / BUCKET)
+    local b0y, b1y = floor((loy - ymin) / BUCKET), floor((hiy - ymin) / BUCKET)
+    for bx = b0x, b1x do
+      for by = b0y, b1y do
+        local key = bx * 64 + by
+        local list = bk[key]
+        if not list then bk[key] = { p } else list[#list + 1] = p end
+      end
+    end
+    if p % 2048 == 0 then GN.Slice() end
+  end
+  t.bk = bk
+  return bk
+end
+
+-- The shared edge of link k (an index into the tile's nb): x1, y1, x2, y2, and the heights at its ends (nil for an explicit portal, whose ends are not vertices).
+function Mesh.Portal(t, k)
+  local ia = t.ea[k]
+  if ia > 0 then
+    local ib = t.eb[k]
+    local vx, vy, vz = t.vx, t.vy, t.vz
+    return vx[ia], vy[ia], vx[ib], vy[ib], vz[ia], vz[ib]
+  end
+  local e = t.xp[k]
+  return e[1], e[2], e[3], e[4]
+end
+
+-- The reader is open-coded in the long loops (a one-byte number, the usual case, costs one byte() and a compare instead of a call).
 local function decode(map, r, c, raw)
   local s, pos = raw, 1
   local function rd()
@@ -117,27 +162,36 @@ local function decode(map, r, c, raw)
   local vx, vy, vz = {}, {}, {}
   local ix, iy, iz = 0, 0, 0
   for i = 1, V do
-    ix, iy, iz = ix + rz(), iy + rz(), iz + rz()
+    local b, v = byte(s, pos)
+    if b < 128 then pos = pos + 1; v = b else v = rd() end
+    if v % 2 == 1 then ix = ix - (v + 1) / 2 else ix = ix + v / 2 end
+    b = byte(s, pos)
+    if b < 128 then pos = pos + 1; v = b else v = rd() end
+    if v % 2 == 1 then iy = iy - (v + 1) / 2 else iy = iy + v / 2 end
+    b = byte(s, pos)
+    if b < 128 then pos = pos + 1; v = b else v = rd() end
+    if v % 2 == 1 then iz = iz - (v + 1) / 2 else iz = iz + v / 2 end
     vx[i], vy[i], vz[i] = xmin + ix * CS, ymin + iy * CS, zoff + iz * CH
     if i % 4096 == 0 then GN.Slice() end
   end
   local pa, ps, pi = {}, {}, {}
   for p = 1, P do pa[p] = byte(s, pos + p - 1) end
   pos = pos + P
-  local count, n, at = 0, 0, 1
+  local count, at = 0, 1
   for p = 1, P do
     local k = pa[p] % 4 + 3
     ps[p] = at
     for _ = 1, k do
-      local code = rd()
-      local id
-      if code == 0 then count = count + 1; id = count else id = count - code + 1 end
-      pi[at] = id; at = at + 1
+      local b, code = byte(s, pos)
+      if b < 128 then pos = pos + 1; code = b else code = rd() end
+      if code == 0 then count = count + 1; pi[at] = count else pi[at] = count - code + 1 end
+      at = at + 1
     end
     if p % 2048 == 0 then GN.Slice() end
   end
   ps[P + 1] = at
-  -- Portal of poly a: edge code 0-5 is a's own edge, 7 is two explicit points relative to a's first vertex.
+  -- Portal of poly a: edge code 0-5 is one of a's own edges (stored as the two vertex ids), 7 is two explicit points relative to a's first vertex (stored
+  -- as coordinates in the side table xp, id 0).
   local function portal(a)
     local ec = rd()
     local base, k = ps[a], pa[a] % 4 + 3
@@ -145,35 +199,40 @@ local function decode(map, r, c, raw)
       local v0 = pi[base]
       local ox, oy = vx[v0], vy[v0]
       local x1, y1, x2, y2 = rz(), rz(), rz(), rz()
-      return ox + x1 / Q, oy + y1 / Q, ox + x2 / Q, oy + y2 / Q
+      return 0, 0, { ox + x1 / Q, oy + y1 / Q, ox + x2 / Q, oy + y2 / Q }
     end
-    local i1, i2 = pi[base + ec], pi[base + (ec + 1) % k]
-    return vx[i1], vy[i1], vx[i2], vy[i2]
+    return pi[base + ec], pi[base + (ec + 1) % k]
   end
-  -- Directed link records, then compressed into per-poly runs.
-  local la, lb, l1, l2, l3, l4 = {}, {}, {}, {}, {}, {}
-  local nl = 0
+  -- Link records: an inner link joins two polygons of this tile and is stored once (a < b, both directions come out of it); a crossing link leaves for
+  -- a neighbouring tile. Both are then sorted into per-polygon runs, in the order the records came (the search's tie-breaking depends on it).
+  local la, lb, le1, le2, lex = {}, {}, {}, {}, nil
   local deg = {}
   for p = 1, P + 1 do deg[p] = 0 end
   local myIdx = r * 64 + c
   local prev = 0
-  for _ = 1, L do
-    local a = prev + rd(); local b = a + rd(); prev = a
-    local x1, y1, x2, y2 = portal(a + 1)
+  for i = 1, L do
+    local b0, a = byte(s, pos)
+    if b0 < 128 then pos = pos + 1; a = prev + b0 else a = prev + rd() end
+    local b
+    b0 = byte(s, pos)
+    if b0 < 128 then pos = pos + 1; b = a + b0 else b = a + rd() end
+    prev = a
+    local e1, e2, ex = portal(a + 1)
     a, b = a + 1, b + 1
-    nl = nl + 1; la[nl], lb[nl], l1[nl], l2[nl], l3[nl], l4[nl] = a, myIdx * GID + b, x1, y1, x2, y2
-    nl = nl + 1; la[nl], lb[nl], l1[nl], l2[nl], l3[nl], l4[nl] = b, myIdx * GID + a, x1, y1, x2, y2
+    la[i], lb[i], le1[i], le2[i] = a, b, e1, e2
+    if ex then lex = lex or {}; lex[i] = ex end
     deg[a] = deg[a] + 1; deg[b] = deg[b] + 1
-    if _ % 2048 == 0 then GN.Slice() end
+    if i % 2048 == 0 then GN.Slice() end
   end
   prev = 0
-  for _ = 1, X do
+  for i = L + 1, L + X do
     local a = prev + rd(); prev = a
     local tc = rd(); local b = rd()
-    local x1, y1, x2, y2 = portal(a + 1)
+    local e1, e2, ex = portal(a + 1)
     local r2, c2 = r + floor(tc / 3) - 1, c + tc % 3 - 1
     a = a + 1
-    nl = nl + 1; la[nl], lb[nl], l1[nl], l2[nl], l3[nl], l4[nl] = a, (r2 * 64 + c2) * GID + b + 1, x1, y1, x2, y2
+    la[i], lb[i], le1[i], le2[i] = a, (r2 * 64 + c2) * GID + b + 1, e1, e2
+    if ex then lex = lex or {}; lex[i] = ex end
     deg[a] = deg[a] + 1
   end
   local drops = {}
@@ -199,52 +258,48 @@ local function decode(map, r, c, raw)
   ls[P + 1] = acc
   local fill = {}
   for p = 1, P do fill[p] = ls[p] end
-  local nb, x1s, y1s, x2s, y2s = {}, {}, {}, {}, {}
-  for i = 1, nl do
+  local nb, ea, eb, xp = {}, {}, {}, {}
+  local base = myIdx * GID
+  for i = 1, L do
+    local a, b = la[i], lb[i]
+    local e1, e2 = le1[i], le2[i]
+    local k = fill[a]; fill[a] = k + 1
+    nb[k], ea[k], eb[k] = base + b, e1, e2
+    local ex = lex and lex[i]
+    if ex then xp[k] = ex end
+    k = fill[b]; fill[b] = k + 1
+    nb[k], ea[k], eb[k] = base + a, e1, e2
+    if ex then xp[k] = ex end
+  end
+  for i = L + 1, L + X do
     local a = la[i]
     local k = fill[a]; fill[a] = k + 1
-    nb[k], x1s[k], y1s[k], x2s[k], y2s[k] = lb[i], l1[i], l2[i], l3[i], l4[i]
-  end
-  -- Spatial buckets (16 yd) over each polygon's box.
-  local bk = {}
-  for p = 1, P do
-    local lox, hix, loy, hiy = huge, -huge, huge, -huge
-    for j = ps[p], ps[p + 1] - 1 do
-      local v = pi[j]
-      local x, y = vx[v], vy[v]
-      if x < lox then lox = x end
-      if x > hix then hix = x end
-      if y < loy then loy = y end
-      if y > hiy then hiy = y end
-    end
-    local b0x, b1x = floor((lox - xmin) / BUCKET), floor((hix - xmin) / BUCKET)
-    local b0y, b1y = floor((loy - ymin) / BUCKET), floor((hiy - ymin) / BUCKET)
-    for bx = b0x, b1x do
-      for by = b0y, b1y do
-        local key = bx * 64 + by
-        local list = bk[key]
-        if not list then bk[key] = { p } else list[#list + 1] = p end
-      end
-    end
-    if p % 2048 == 0 then GN.Slice() end
+    nb[k], ea[k], eb[k] = lb[i], le1[i], le2[i]
+    local ex = lex and lex[i]
+    if ex then xp[k] = ex end
   end
   return {
     map = map, r = r, c = c, idx = myIdx, xmin = xmin, ymin = ymin, np = P, nv = V,
     vx = vx, vy = vy, vz = vz, pa = pa, ps = ps, pi = pi,
-    ls = ls, nb = nb, x1 = x1s, y1 = y1s, x2 = x2s, y2 = y2s, drops = drops, bk = bk, pl = {},
+    ls = ls, nb = nb, ea = ea, eb = eb, xp = xp, drops = drops, pl = {},
   }
 end
 
-local function evict(map)
-  local set = loaded[map]
-  while (order[map] or 0) > Mesh.maxTiles do
-    local oldest, oldKey
-    for idx, t in pairs(set) do
-      if not pins[map .. ":" .. t.r .. "_" .. t.c] and (not oldest or t.used < oldest) then oldest, oldKey = t.used, idx end
+-- The cap counts decoded tiles over all maps (a continent left behind does not keep its tiles); the least recently used unpinned one goes first.
+local function evict()
+  while true do
+    local total = 0
+    for _, n in pairs(order) do total = total + n end
+    if total <= Mesh.maxTiles then return end
+    local oldest, oldMap, oldKey
+    for map, set in pairs(loaded) do
+      for idx, t in pairs(set) do
+        if not pins[map .. ":" .. t.r .. "_" .. t.c] and (not oldest or t.used < oldest) then oldest, oldMap, oldKey = t.used, map, idx end
+      end
     end
     if not oldKey then return end
-    set[oldKey] = nil
-    order[map] = order[map] - 1
+    loaded[oldMap][oldKey] = nil
+    order[oldMap] = order[oldMap] - 1
   end
 end
 
@@ -294,7 +349,7 @@ function Mesh.Tile(map, r, c)
   res.used = tick
   set[idx] = res
   order[map] = (order[map] or 0) + 1
-  evict(map)
+  evict()
   return res
 end
 
@@ -506,7 +561,7 @@ function Mesh.Candidates(map, x, y, z, snap, all)
         local b0y, b1y = floor((y - snap - t.ymin) / BUCKET), floor((y + snap - t.ymin) / BUCKET)
         for bx = b0x, b1x do
           for by = b0y, b1y do
-            local list = t.bk[bx * 64 + by]
+            local list = Mesh.Buckets(t)[bx * 64 + by]
             if list then
               for _, p in ipairs(list) do
                 local gid = t.idx * GID + p
