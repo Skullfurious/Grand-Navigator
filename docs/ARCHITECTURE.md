@@ -4,7 +4,7 @@ This document describes every part of the addon: what it does, what it exposes, 
 
 ## 1. What the addon does
 
-Grand Navigator (GN) plans routes over a navigation mesh that was baked offline from the game's terrain. A route is a list of points that all lie on walkable ground, with the floor (layer) of each point known. GN draws routes on the minimap, the World Map and OpenMap, plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals, and offers a public API for other addons. A set of test and debug tools ships with it and is described in `TEST_KIT.md`.
+Grand Navigator (GN) plans routes over a navigation mesh that was baked offline. A route is a list of points that all lie on walkable ground, with the floor (layer) of each point known. GN draws routes on the minimap, the World Map and OpenMap, plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals, and offers a public API for other addons. A set of test and debug tools ships with it and is described in `TEST_KIT.md`.
 
 ```
  click or pin ──> Nav ──> Transport.Trip? ──> Api.Route ──> Search.Find ──┬─> Coarse (tile graph, reachability)

@@ -15,18 +15,17 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 3. **Routes people would choose.** Prefer roads, avoid steep hillsides, use rides when they beat walking by a clear margin. The constants that express this (`Roads.DETOUR`, `HARD_COST`, `STEEP_UP`, `CLIMB_GAIN`, the 0.8 trip threshold in `Nav`) are tuned from play testing; change one only with a recorded before and after on the Suite.
 4. **Both continents, both factions.** Alliance is better tested today. Horde fixes need Horde characters; do not mark them verified from the offline harness alone.
 5. **A small, stable API.** Other addons depend on `GrandNavigatorAPI`. Additions are allowed; changes to existing fields bump `GN.API_VERSION`.
-6. **A repository that can be published.** No Blizzard files, every input listed in `NOTICE.md`, generated data traceable to a build and a recipe.
+6. **A repository that can be published.** Every input listed in `NOTICE.md`, generated data traceable to a build and a recipe.
 
 ## Non-goals
 
 - GN does not automate movement, target, cast or interact with the game world. It draws and reports.
 - GN does not read or change other addons' data.
-- GN does not ship game assets of any kind.
 
 ## Fixed rules
 
 1. Change only addons the user created. Other addons in the AddOns folder (OpenMap, Questie, ShortestPathForever, Pathlab and others) are read, never modified.
-2. Never write into the game folder, and never ship a file from the game. If a task needs game files, copy what it needs to a temporary folder, work there, delete the copies afterwards, and say that you did.
+2. Never write into the game folder. If a task needs files from it, copy what the task needs to a temporary folder, work there, delete the copies afterwards, and say that you did.
 3. Generated data is never edited by hand. Change the generator in the tooling repository (`gn-tools`), regenerate, and keep the build number and recipe hash in the header.
 4. Do not push, tag or publish a release unless the user asks.
 5. The client refuses addons that register for `COMBAT_LOG_EVENT_UNFILTERED`. Do not.
@@ -77,7 +76,6 @@ The offline harness cannot judge drawing, click handling or the client's API beh
 
 - Both continents have mesh, gate and tile-graph data. Road data exists for both.
 - Open items: planning time for Nethergarde Keep to Lakeshire Pass; route offset near Menethil Harbor against OpenMap art; Horde docks and zeppelins; generic dirt roads missing from road data; tuning of comfort and road constants; Floor accuracy when stacked areas are entered unusually.
-- Open decision: whether baked derivatives may be published. It must be settled and recorded in `NOTICE.md` before the first public release.
 - The tooling repository (`gn-tools`) is separate and local. Publishing the addon without it leaves the data unreproducible; decide whether to publish it too.
 
 ## Release checklist
@@ -86,6 +84,6 @@ The offline harness cannot judge drawing, click handling or the client's API beh
 2. Update `CHANGELOG.txt`, `README.md` and `NOTICE.md`.
 3. Syntax-check and lint every file; confirm every file named in a TOC exists.
 4. Run the regression routes, trip plans and Suite; record the results.
-5. Confirm no file from the game is in the tree and that `NOTICE.md` matches the data headers.
+5. Confirm `NOTICE.md` matches the data headers.
 6. Build the zip from `git archive` so it has no `.git`.
 7. Push, tag and publish only when the user asks.

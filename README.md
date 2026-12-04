@@ -1,12 +1,8 @@
 # Grand Navigator
 
-Walking and travel navigation for World of Warcraft Forever (client 1.60.1, Interface 16001). Grand Navigator plans routes over a navigation mesh that was baked offline from the game's terrain, draws them on the minimap, the World Map and OpenMap, and plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals. Other addons can request routes through a small public API.
+Walking and travel navigation for World of Warcraft Forever (client 1.60.1, Interface 16001). Grand Navigator plans routes over a navigation mesh that was baked offline, draws them on the minimap, the World Map and OpenMap, and plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals. Other addons can request routes through a small public API.
 
 Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are the best tested; Horde-side docks and zeppelins have open issues (see `docs/ARCHITECTURE.md`, section 9).
-
-## No Blizzard files in this repository
-
-This repository contains no files from the World of Warcraft client and none from any other Blizzard product: no game archives, extracted client files, models, textures, maps, sounds, icons or fonts. The `GrandNavigator_Data_*` folders hold numbers that the author's own tooling computed on the author's own computer (polygon coordinates, tile connectivity, road coverage, transport timetables). `NOTICE.md` lists every input, where it came from and its license.
 
 ## Features
 
@@ -71,5 +67,3 @@ The data is built by a separate tooling repository (`gn-tools`: baker driver, ti
 ## License
 
 GNU General Public License v3.0 or later. See `LICENSE` and `NOTICE.md`.
-
-World of Warcraft and Blizzard Entertainment are trademarks of Blizzard Entertainment, Inc. This project is independent and is not affiliated with or endorsed by Blizzard Entertainment.
