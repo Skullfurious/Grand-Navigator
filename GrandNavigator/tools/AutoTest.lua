@@ -171,7 +171,10 @@ for _, case in ipairs(CASES) do
     local me = GN.CurrentJob()
     local cpu0, fr0 = me and me.cpu or 0, me and me.frames or 0
     local t0 = clock()
+    GN.Search.trace = {}
     local r = GN.Search.Find(map, { x = x1, y = y1 }, { x = x2, y = y2 }, { maxMs = 120000, limit = 400000, deadline = GN.work() + 150000 })
+    local stages = GN.Search.trace
+    GN.Search.trace = nil
     local ms = clock() - t0
     local cpu, frames = me and (me.cpu or 0) - cpu0 or 0, me and (me.frames or 0) - fr0 or 0
     if not t.check(r.ok, "a route is found", (not r.ok) and tostring(r.reason) or nil) then return end
@@ -184,6 +187,25 @@ for _, case in ipairs(CASES) do
     elseif ratio <= 3 then t.warn("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps)
     else t.fail("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps) end
     if frames > 0 then t.info("the job ran %.0f ms of that wall time over %d frames (%.1f ms a frame, %.0f%% of the time)", cpu, frames, cpu / frames, 100 * cpu / max(1, ms)) end
+    -- every search the call made: what each cost, and how many steps went to answers that were thrown away
+    if stages and #stages > 0 then
+      local parts, total, kept = {}, 0, 0
+      -- the search the returned route came from is the one whose length is nearest (the route is smoothed afterwards, so it is a little shorter)
+      local keptStage, keptGap
+      for i, s in ipairs(stages) do
+        if s.ok and s.length and r.length and (not keptGap or abs(s.length - r.length) < keptGap) then keptStage, keptGap = i, abs(s.length - r.length) end
+      end
+      for i, s in ipairs(stages) do
+        total = total + s.steps
+        if i == keptStage then kept = s.steps end
+        parts[#parts + 1] = format("%d) %s%s %d steps, %.0f ms (%.0f us a step)%s", i, s.steep and "climbing" or "walk-only", s.corridor and ", in a corridor," or "", s.steps, s.ms, 1000 * s.ms / max(1, s.steps),
+          s.ok and (s.partial and s.partial > 3 and format(", ends %.0f yd short", s.partial) or format(", %.0f yd", s.length or 0)) or format(", %s", tostring(s.reason)))
+      end
+      t.info("searches: %s", table.concat(parts, "; "))
+      t.info("%d steps in all, %d (%.0f%%) in searches other than the one the route came from (stage %s)", total, total - kept, 100 * (total - kept) / max(1, total), tostring(keptStage))
+    end
+    -- the goal: most routes in under 10 to 20 seconds, with no stutter while they are found
+    if ms > 20000 then t.warn("this route took %.1f s to find (the goal is under 20 s for most routes)", ms / 1000) end
     t.info("%.0f ms wall clock in this client (%.0f ms in the final search; %d tiles decoded in %.0f ms)", ms, r.ms or 0, GN.Mesh.stats.decodes - d0, GN.Mesh.stats.ms - dms0)
     if GN.Audit and GN.Audit.Path then
       local a = GN.Audit.Path(map, r.points, 1)
@@ -314,9 +336,10 @@ def("jobs", "the share of a frame a job takes follows what the frame costs witho
   local B = GN.FrameBudget
   t.check(GN.ramp == nil, "a job does not take more of each frame as it ages")
   t.check(abs(B(5) - GN.budget) < 1e-9, "a light frame gives the full budget", format("%.1f ms", B(5)))
-  t.check(B(GN.targetFrame - 2) > GN.minBudget and B(GN.targetFrame - 2) < GN.budget + 1e-9, "a frame near the target gives what is left", format("%.1f ms", B(GN.targetFrame - 2)))
-  t.check(abs(B(60) - GN.minBudget) < 1e-9, "a frame already long gives the minimum", format("%.1f ms", B(60)))
-  t.check(GN.budget >= 2 and GN.budget <= 6 and GN.minBudget >= 1 and GN.minBudget < GN.budget, "the budget is a few milliseconds", format("%.1f to %.1f ms", GN.minBudget, GN.budget))
+  t.check(abs(B(16.7) - (GN.targetFrame - 16.7)) < 0.05, "a 60 fps frame is topped up to the target", format("%.1f ms", B(16.7)))
+  t.check(abs(B(33) - GN.budget) < 1e-9, "a 30 fps frame gives a fifth of itself, up to the budget", format("%.1f ms", B(33)))
+  t.check(B(200) <= GN.budget and B(0) >= GN.minBudget, "it stays between the minimum and the budget", format("%.1f and %.1f ms", B(0), B(200)))
+  t.check(GN.budget >= 3 and GN.budget <= 6 and GN.minBudget >= 1 and GN.minBudget < GN.budget, "the budget is a few milliseconds", format("%.1f to %.1f ms", GN.minBudget, GN.budget))
 end)
 
 -- nav ----------------------------------------------------------------------------------------------------------------------------

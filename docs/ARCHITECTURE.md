@@ -75,7 +75,7 @@ All of this is about 99 MB on disk. Every `Block.lua` records the client build a
 
 ### 5.1 Core
 
-- `GN.Run(fn, done)` runs `fn` in a coroutine and resumes it every frame for `GN.FrameBudget(base)` milliseconds: the jobs top the frame up to `GN.targetFrame` (20 ms, 50 fps), at most `GN.budget` (4 ms) and at least `GN.minBudget` (1.5 ms), where `base` is what the frame costs without them (measured from each frame's length minus the jobs' own time). A job never gets more as it ages: a long search is better than a stutter. Limits on a job count its own work (`GN.work()`), not the time spent waiting for frames. `GN.Mark(name)` names the phase running, `GN.prof` keeps slice lengths by phase, frame lengths with and without a job, per-frame handler costs (`GN.Timed`, `GN.Tally`) and data addon load times; `/gn auto` prints it. `GN.Slice()` is the yield point and does nothing outside a job. The runner serves jobs round-robin so a long search cannot starve a short one. `GN.Cancel(job)` drops a job; `GN.RunSync` runs a function to completion without yielding.
+- `GN.Run(fn, done)` runs `fn` in a coroutine and resumes it every frame for `GN.FrameBudget(base)` milliseconds: the jobs top the frame up to `GN.targetFrame` (20 ms, 50 fps), or take `GN.shareOfFrame` (a fifth) of a frame that is already longer, between `GN.minBudget` (2 ms) and `GN.budget` (5 ms), where `base` is what the frame costs without them (measured from each frame's length minus the jobs' own time). A job never gets more as it ages: a long search is better than a stutter. Limits on a job count its own work (`GN.work()`), not the time spent waiting for frames. `GN.Mark(name)` names the phase running, `GN.prof` keeps slice lengths by phase, frame lengths with and without a job, per-frame handler costs (`GN.Timed`, `GN.Tally`) and data addon load times; `/gn auto` prints it. `GN.Slice()` is the yield point and does nothing outside a job. The runner serves jobs round-robin so a long search cannot starve a short one. `GN.Cancel(job)` drops a job; `GN.RunSync` runs a function to completion without yielding.
 - `GN.PlayerWorld()` returns the player's map, x, y through `C_Map`. `GN.World(uiMap, u, v)` converts a map position. `GN.Zone` formats a world point as map coordinates.
 - `GN.Vec`, `GN.VecInv`, `GN.Calibrate`, `GN.CalibrateOn` convert between world offsets and east/north offsets. The first axis frame is the expected one; calibration compares it against the client's own map orientation and keeps the best match.
 - `GN.DB()` returns the saved table with its sub-tables created. `GN.Log(kind, record)` appends an audit record to a ring of 80.
@@ -162,7 +162,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 ## 7. Performance and memory
 
 - A decoded tile costs about 7 MB of Lua memory in dense areas (9.4 MB before 2026-12-04); the cache holds 14 over all maps. `/gn cache N` changes the cap.
-- Search work is frame-sliced (see `GN.FrameBudget`): 1.5 to 4 ms per frame, whatever the age of the search. A search is bounded by `limit` steps and `maxMs` (25 s of its own work, not of waiting).
+- Search work is frame-sliced (see `GN.FrameBudget`): about 3 to 5 ms per frame, whatever the age of the search. A search is bounded by `limit` steps and `maxMs` (25 s of its own work, not of waiting).
 - Road tiles cost 16 KB each once decoded.
 - `GN.AddonMemory()` reports the memory of GN's own addons. `collectgarbage("count")` reports all addons together.
 

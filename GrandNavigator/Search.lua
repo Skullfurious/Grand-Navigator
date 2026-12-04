@@ -649,6 +649,22 @@ end
 
 -- The search routes use: one search that may climb steep ground; when its route does not climb, it is also the down-only route and is
 -- returned. When it climbs, the down-only search runs (bounded by the first search's size) and wins unless it finds nothing or a route CLIMB_GAIN times longer.
+-- A record of every single search a call makes (the stages of findImpl): set Search.trace = {} before the call and read it after. The automatic tests
+-- print it, so the stage that cost the most steps, and the stage whose answer was thrown away, show where a route's time went.
+Search.trace = nil
+do
+  local raw = findOnce
+  findOnce = function(map, from, to, opts)
+    local tr = Search.trace
+    if not tr then return raw(map, from, to, opts) end
+    local t0 = GN.work()
+    local r = raw(map, from, to, opts)
+    tr[#tr + 1] = { steps = r.expansions or 0, ms = GN.work() - t0, ok = r.ok, reason = r.reason, limited = r.limited, partial = r.partial, length = r.length,
+      climbs = r.climbs, steep = opts and opts.steepUp and true or false, corridor = opts and opts.allow ~= nil, limit = opts and opts.limit }
+    return r
+  end
+end
+
 local function findImpl(map, from, to, opts)
   opts = opts or {}
   -- One deadline for the whole call: a corridor search that fails, the search without the corridor and the down-only search each had their own maxMs, so a

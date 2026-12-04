@@ -49,13 +49,19 @@ end
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
 -- How much of a frame the jobs take. A search that takes longer is better than a game that stutters, so the share follows what the frame costs without us:
--- the jobs top the frame up to GN.targetFrame ms (20 = 50 fps) and no further, at most GN.budget ms and at least GN.minBudget ms (a frame that is already
--- long still gives the job a little, or it would never finish). The base is measured every frame from the length of the frame minus what the jobs used.
-GN.budget = 4
-GN.minBudget = 1.5
+-- the jobs top the frame up to GN.targetFrame ms (20 = 50 fps) and no further, or take GN.shareOfFrame of a frame that is already longer, between
+-- GN.minBudget and GN.budget ms (a frame that is already long still gives the job a little, or it would never finish). The base is measured every frame from the length of the frame minus what the jobs used.
+GN.budget = 5
+GN.minBudget = 2
 GN.targetFrame = 20
+GN.shareOfFrame = 0.2
 function GN.FrameBudget(base)
-  local b = GN.targetFrame - (base or 0)
+  base = base or 0
+  -- top the frame up to the target; on a slow frame, where that leaves nothing, take a fifth of the frame instead (a fifth more of a 33 ms frame is not
+  -- something the eye catches, and without it a long search would never finish on a client that already runs at 30 fps)
+  local b = GN.targetFrame - base
+  local share = GN.shareOfFrame * base
+  if share > b then b = share end
   if b > GN.budget then b = GN.budget elseif b < GN.minBudget then b = GN.minBudget end
   return b
 end
