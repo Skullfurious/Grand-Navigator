@@ -605,7 +605,7 @@ function Overlay.Refresh()
     meshMini.frame:SetAllPoints(Minimap)
     meshMini.frame:SetFrameLevel(Minimap:GetFrameLevel() + 6)
     meshMini.frame:EnableMouse(false)
-    mini.frame:SetScript("OnUpdate", function(_, dt)
+    mini.frame:SetScript("OnUpdate", GN.Timed("overlay", function(_, dt)
       elapsed = elapsed + dt
       if elapsed < 0.033 then return end
       local step = elapsed
@@ -613,7 +613,7 @@ function Overlay.Refresh()
       if failed or not Active() or select(2, GN.Restricted()) == "instance" then Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); return end
       local ok, err = pcall(Draw, step)
       if not ok then note("ERROR", "draw", tostring(err)); failed = true; Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); GN.Print("overlay stopped: %s (/gn overlay to retry)", tostring(err)) end
-    end)
+    end))
   end
   if not world.frame and WorldMapFrame and WorldMapFrame.GetCanvas then
     local canvas = WorldMapFrame:GetCanvas()

@@ -155,6 +155,7 @@ end
 -- A search that has not come back in WATCH seconds (a repair 8, a trip 60, a route 90) is dropped; planSince/planKind are set where planning starts.
 local planSince, planKind = 0, nil
 local WATCH = { repair = 8, trip = 60, route = 90 }
+local planCpu, planAlive = 0, 0 -- the work the planning job had done when last seen, and when
 
 local function plan(first)
   local d = Nav.dest
@@ -189,7 +190,7 @@ local function plan(first)
   if first and far and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
     d.tripChecked = true
     planning = true
-    planSince, planKind = GetTime(), "trip"
+    planSince, planKind, planCpu, planAlive = GetTime(), "trip", 0, 0
     Nav.Status("calc")
     TR.Refresh()
     local tokT = Nav.planToken
@@ -226,7 +227,7 @@ local function plan(first)
     return
   end
   planning = true
-  planSince, planKind = GetTime(), "route"
+  planSince, planKind, planCpu, planAlive = GetTime(), "route", 0, 0
   lastPlan, lastX, lastY = GetTime(), px, py
   local planT0 = GetTime()
   Nav.calcSince, Nav.calcDest = planT0, { map = d.map, x = d.x, y = d.y }
@@ -400,7 +401,7 @@ local function repair(route, bi, px, py, q)
   local target, tj = repairTarget(base, bi, q)
   if not target then return plan(false) end -- less than REPAIR yards of line left
   planning = true
-  planSince, planKind = GetTime(), "repair"
+  planSince, planKind, planCpu, planAlive = GetTime(), "repair", 0, 0
   Nav.calcSince, Nav.calcDest = GetTime(), { map = d.map, x = target.x, y = target.y }
   local o = opts(false)
   o.limit = 4000
@@ -436,7 +437,7 @@ function Nav.Install()
   Nav.frame = CreateFrame("Frame")
   local acc, lastDrawX, lastDrawY = 0, nil, nil
   local sacc = 0
-  Nav.frame:SetScript("OnUpdate", function(_, dt)
+  Nav.frame:SetScript("OnUpdate", GN.Timed("autopath", function(_, dt)
     -- Instances: the client hides the player entirely, so nothing runs. Combat: the route stays and its line to the next node keeps following the
     -- player (when the position can be read), but nothing is planned, repaired or started.
     local blocked, why = GN.Restricted()
@@ -447,7 +448,11 @@ function Nav.Install()
     local d = Nav.dest
     if not d then Nav.score = nil return end
     if isCarried() then return end
-    if planning and planKind and GetTime() - planSince > WATCH[planKind] then
+    -- A search that is being run is alive however slowly the frames give it its turn (a few milliseconds a frame on a busy client): the watch only
+    -- counts the time since it last ran. It still stops at 15 minutes in all; searches are bounded by their own step and work limits.
+    local jb = Nav.job
+    if planning and jb and jb.cpu and jb.cpu > planCpu then planCpu, planAlive = jb.cpu, GetTime() end
+    if planning and planKind and (GetTime() - math.max(planSince, planAlive) > WATCH[planKind] or GetTime() - planSince > 900) then
       local kind = planKind
       P("autopath: the %s search ran %.0f s without an answer and was stopped", kind, GetTime() - planSince)
       GN.Log("nav", { event = "watchdog", kind = kind, secs = floor(GetTime() - planSince) })
@@ -509,7 +514,7 @@ function Nav.Install()
       route.points, route.length = kept, left + off
       Overlay.Set("route", kept, { map = route.map, dots = "ends", thick = 1.2, plain = true })
     end
-  end)
+  end))
 end
 
 -- After a /reload or login the saved destination is routed again (a pin only if it is still set). Waits a moment for the player

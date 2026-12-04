@@ -36,6 +36,7 @@ end
 -- Returns { samples, off, offPct, longestOff, maxGap, first = { {x, y, z}, ... up to 8 }, segments = { {i, off, n}, ... },
 -- cornerGap = the largest difference between a corner's stated height and the surface the line reaches there }.
 function Audit.Path(map, points, step)
+  GN.Mark("audit")
   step = step or 1
   local n, off, run, longest, maxStep, cornerGap = 0, 0, 0, 0, 0, 0
   local first, segs = {}, {}

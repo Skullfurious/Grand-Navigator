@@ -35,11 +35,11 @@ Checks that need nobody to judge them, next to the manual Test suite. `/gn auto`
 |---|---|
 | data | mesh, coarse graph, shortcut table, road and transport data are loaded; a tile decodes |
 | engine | eleven recorded routes (length within 3%, search steps against the record, every yard of the route on the mesh), a route back, a step-limited search ending at the closest spot, one deadline per search call |
-| jobs | frame slicing hands results back, a cancelled job never reports, an error is reported, the frame budget grows with a job's age |
+| jobs | frame slicing hands results back, a cancelled job never reports, an error is reported, the frame budget follows the frame's own cost and never grows with a job's age |
 | nav | where you stand along a line, the repair target, being carried (boat, flight, mount, fall), then a simulated walk: follow the line to the pin, leave it and repair, a boat ride, stopping mid-search, a repair that never answers (watchdog) |
 | trip | a boat trip for Alliance, no Horde rides for Alliance, the switches, the per-continent flight assumption, repeatable plans, cancel |
 | report | the status lines and the bad-route report (the test's own report is removed from the saved ones) |
-| env | Lua memory, tile cache size, frame rate |
+| env | Lua memory, tile cache size, frame rate; a frame-time profile (frames with and without a job, slice lengths by phase, per-frame handlers, data addon load times) |
 
 Results are PASS, WARN (a value drifted but is still near the record), FAIL, SKIP (a trip is being followed) or INFO (timings for the log). The `nav` group moves a simulated player: stand still and set no pin while it runs; your destination is paused and restored afterwards. The same file runs offline: `python3 auto_run.py [quick|full|group]` in the harness folder runs it against the real data with a simulated clock and exits 1 on any failure. Lengths and step counts were recorded on 2026-12-04; after a deliberate engine change, rerun the harness and update `CASES` in `tools/AutoTest.lua`.
 

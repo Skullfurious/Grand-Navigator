@@ -56,6 +56,7 @@ local function r1(v) return floor(v * 10 + 0.5) / 10 end
 
 -- Compact record of a result for the saved audit log.
 local function logResult(from, to, opts, res)
+  GN.Mark("log")
   local rec = {
     from = { x = r1(from.x), y = r1(from.y), z = from.z and r1(from.z) }, to = { x = r1(to.x), y = r1(to.y), z = to.z and r1(to.z) },
     map = from.map, ok = res.ok, reason = res.reason, ms = res.ms and floor(res.ms * 10) / 10, opts = opts,
@@ -67,7 +68,10 @@ local function logResult(from, to, opts, res)
     rec.stitched = res.stitched
     rec.floorKnown = res.floorKnown
     local pts = {}
-    for i, p in ipairs(res.points) do pts[i] = { r1(p.x), r1(p.y), r1(p.z), p.kind, wet = p.wet } end
+    for i, p in ipairs(res.points) do
+      pts[i] = { r1(p.x), r1(p.y), r1(p.z), p.kind, wet = p.wet }
+      if i % 256 == 0 then GN.Slice() end -- a long route's record is thousands of small tables: give the frame back while building it
+    end
     rec.points = pts
     rec.corridor = #res.corridor
     if res.audit then
@@ -355,5 +359,5 @@ local function tick(dt)
 end
 if CreateFrame then
   local f = CreateFrame("Frame")
-  f:SetScript("OnUpdate", function(_, dt) tick(dt) end)
+  f:SetScript("OnUpdate", GN.Timed("api tracker", function(_, dt) tick(dt) end))
 end

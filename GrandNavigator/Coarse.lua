@@ -20,19 +20,20 @@ local cache = setmetatable({}, { __mode = "k" })
 function Coarse.Comps(t)
   local hit = cache[t]
   if hit then return hit end
+  local markPrev = GN.Mark("coarse patches")
   local M = GN.Mesh
   local P = t.np
   local ok, par, zs, cx, cy = {}, {}, {}, {}, {}
-  for p = 1, P do
+  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
     ok[p] = not M.Cliff(t, p)
     cx[p], cy[p] = M.Centre(t, p)
   end
   local function find(a) while par[a] ~= a do par[a] = par[par[a]]; a = par[a] end return a end
   -- clusters of steep polygons that rise or fall more than STEEP_SPAN: hillsides and walls
   local sp = {}
-  for p = 1, P do if ok[p] and M.Steep(t, p) then sp[p] = p; zs[p] = M.Height(t, p, cx[p], cy[p]) end end
+  for p = 1, P do if p % 1024 == 0 then GN.Slice() end if ok[p] and M.Steep(t, p) then sp[p] = p; zs[p] = M.Height(t, p, cx[p], cy[p]) end end
   local function sfind(a) while sp[a] ~= a do sp[a] = sp[sp[a]]; a = sp[a] end return a end
-  for p = 1, P do
+  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
     if sp[p] then
       for k = t.ls[p], t.ls[p + 1] - 1 do
         local q = t.nb[k]
@@ -50,8 +51,8 @@ function Coarse.Comps(t)
     if not hi[r] or zs[p] > hi[r] then hi[r] = zs[p] end
   end
   for p in pairs(sp) do local r = sfind(p); if hi[r] - lo[r] > STEEP_SPAN then ok[p] = false end end
-  for p = 1, P do par[p] = p end
-  for p = 1, P do
+  for p = 1, P do if p % 1024 == 0 then GN.Slice() end par[p] = p end
+  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
     if ok[p] then
       for k = t.ls[p], t.ls[p + 1] - 1 do
         local q = t.nb[k]
@@ -63,7 +64,7 @@ function Coarse.Comps(t)
     end
   end
   local size, first = {}, {}
-  for p = 1, P do
+  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
     if ok[p] then
       local r = find(p)
       size[r] = (size[r] or 0) + 1
@@ -76,7 +77,7 @@ function Coarse.Comps(t)
   local label, list = {}, {}
   for i = 1, math.min(#roots, MAX_COMPS) do label[roots[i]] = i; list[i] = { 0, 0, 0 } end
   local of = {}
-  for p = 1, P do
+  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
     local k = ok[p] and label[find(p)] or 0
     of[p] = k
     if k > 0 then local e = list[k]; e[1], e[2], e[3] = e[1] + cx[p], e[2] + cy[p], e[3] + 1 end
@@ -84,6 +85,7 @@ function Coarse.Comps(t)
   for _, e in ipairs(list) do e[1], e[2] = e[1] / e[3], e[2] / e[3] end
   hit = { of = of, list = list }
   cache[t] = hit
+  GN.Mark(markPrev)
   return hit
 end
 
@@ -232,7 +234,11 @@ function Coarse.Path(map, from, to, load)
   local ex, ey = m.nodes[e][1], m.nodes[e][2]
   local g, parent, open, closed = { [s] = 0 }, {}, { s }, {}
   local f = { [s] = sqrt((m.nodes[s][1] - ex) ^ 2 + (m.nodes[s][2] - ey) ^ 2) }
+  GN.Mark("coarse A*")
+  local pops = 0
   while #open > 0 do
+    pops = pops + 1
+    if pops % 16 == 0 then GN.Slice() end
     local bi, bf = 1, f[open[1]]
     for i = 2, #open do if f[open[i]] < bf then bi, bf = i, f[open[i]] end end
     local a = open[bi]

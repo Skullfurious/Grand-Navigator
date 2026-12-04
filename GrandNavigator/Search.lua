@@ -17,7 +17,7 @@ local GID = 65536
 local STEEP_UP = 2.5
 local CLIMB_GAIN = 2.5
 Search.STEEP_UP, Search.CLIMB_GAIN = STEEP_UP, CLIMB_GAIN
-Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true, maxMs = 25000 } -- maxMs: wall clock one search may take, frame slicing included
+Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true, maxMs = 25000 } -- maxMs: milliseconds of work one search may do (GN.work: the time it was given, not the time spent waiting for frames)d
 
 -- Binary heap on parallel arrays: key, f, g at push.
 local function newHeap() return { n = 0, k = {}, f = {}, g = {} } end
@@ -163,7 +163,7 @@ local function findOnce(map, from, to, opts)
   if not climb or climb <= 0 then climb = nil elseif climb < 1 then climb = 1 end
   local useDrops = opts.drops
   if useDrops == nil then useDrops = def.drops end
-  local t0 = GN.clock()
+  local t0 = GN.work()
   local mem0 = collectgarbage and collectgarbage("count") or 0
   if not Mesh.Has(map) then return { ok = false, reason = "no_data" } end
 
@@ -176,7 +176,7 @@ local function findOnce(map, from, to, opts)
   local function fail(reason, extra)
     unpin()
     local r = extra or {}
-    r.ok, r.reason, r.ms = false, reason, GN.clock() - t0
+    r.ok, r.reason, r.ms = false, reason, GN.work() - t0
     return r
   end
 
@@ -218,17 +218,18 @@ local function findOnce(map, from, to, opts)
   local bestTotal, bestKey, bestGoal = huge, nil, nil
   local expansions = 0
   local nearKey, nearD, limitHit = nil, huge, false -- opts.nearest: the explored spot closest to the goal, where a route that cannot reach it ends
+  GN.Mark("search")
   while heap.n > 0 do
     local key, f, gv = pop(heap)
     if f >= bestTotal then break end
     if gv <= g[key] then
       expansions = expansions + 1
+      if expansions % 32 == 0 then GN.Slice() end -- a step is about 20 us in game: 32 of them are well under a millisecond
       if expansions % 256 == 0 then
-        GN.Slice()
         if expansions > limit then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions }) end
         -- wall clock: a search that has run this long is not going to be useful; in game it is 3 to 5 times slower than the step count suggests
-        local now = GN.clock()
-        Search.progress = { expansions = expansions, ms = now - t0, at = now }
+        local now = GN.work()
+        Search.progress = { expansions = expansions, ms = now - t0, at = GN.clock() }
         if now - t0 > (opts.maxMs or def.maxMs) or (opts.deadline and now > opts.deadline) then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions, timeout = true }) end
       end
       local gid = sgid[key]
@@ -485,8 +486,10 @@ local function findOnce(map, from, to, opts)
   -- Smoothing: the funnel keeps a small inset from every corner, which leaves hooks and overshoots next to corners. Where a straight line
   -- between two route points stays inside the corridor's polygons, the points between them are dropped. Drops and landings are kept.
   local function finish()
+    GN.Mark("route finish")
     local cp = {}
     for i = 1, #corridor do
+      if i % 256 == 0 then GN.Slice() end
       if i == 1 or corridor[i] ~= corridor[i - 1] then
         local tt, pp = Mesh.Of(map, corridor[i])
         if tt then
@@ -506,6 +509,7 @@ local function findOnce(map, from, to, opts)
     local CELL = 8
     local grid = {}
     for i = 1, #cp do
+      if i % 256 == 0 then GN.Slice() end
       local c = cp[i]
       local rad = sqrt(c[5])
       for gx = floor((c[3] - rad) / CELL), floor((c[3] + rad) / CELL) do
@@ -618,7 +622,7 @@ local function findOnce(map, from, to, opts)
     if result then
       result.points = points
       result.length, result.length3d = measure(points)
-      result.ms = GN.clock() - t0
+      result.ms = GN.work() - t0
       result.finish = nil
     end
   end
@@ -629,7 +633,7 @@ local function findOnce(map, from, to, opts)
   result = {
     ok = true, points = points, length = flat, length3d = len3, cost = bestTotal, corridor = corridor,
     from = corridor[1], to = corridor[#corridor], fromCands = #starts, toCands = #goals, fromLayers = #Mesh.Layers(starts), toLayers = #Mesh.Layers(goals),
-    snapFrom = startC.d, snapTo = bestGoal.d, partial = partial, limited = limited, expansions = expansions, ms = GN.clock() - t0, tiles = tiles,
+    snapFrom = startC.d, snapTo = bestGoal.d, partial = partial, limited = limited, expansions = expansions, ms = GN.work() - t0, tiles = tiles,
     memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs, climbRuns = climbRuns,
   }
   if opts.defer then result.finish = finish else finish() end
@@ -649,7 +653,7 @@ local function findImpl(map, from, to, opts)
   opts = opts or {}
   -- One deadline for the whole call: a corridor search that fails, the search without the corridor and the down-only search each had their own maxMs, so a
   -- call could run several times longer than maxMs. The deadline is passed on to every search the call makes.
-  if not opts.deadline then opts = copyOpts(opts, { deadline = GN.clock() + (opts.maxMs or Search.defaults.maxMs) * 1.2 }) end
+  if not opts.deadline then opts = copyOpts(opts, { deadline = GN.work() + (opts.maxMs or Search.defaults.maxMs) * 1.2 }) end
   -- Steep polygons (50 to 61.6 degrees) are down-only, except where the way up is gentle enough to walk: a climb across a steep polygon counts only when
   -- the path itself rises at no more than MAX_CLIMB_SLOPE (stairs and ramps in cities are flagged steep but are walked at about 45 degrees; the 60 degree
   -- hillside seen in game north-west of Stormwind is not). opts.steepUp = false forbids every climb.
@@ -680,6 +684,7 @@ local function findImpl(map, from, to, opts)
   -- the coarse path (widened); if that corridor fails the search runs again without it.
   local C = GN.Coarse
   if C and not opts.allow and not opts.noCoarse and C.Has(map) and from.x and to.x and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > 600 ^ 2 then
+    GN.Mark("coarse path")
     local path, why = C.Path(map, from, to, true)
     if not path and why == "off_graph" and not C.NodeNear(map, to) then return { ok = false, reason = "goal_off_mesh", coarse = true, ms = 0, expansions = 0 } end
     if not path and why == "disconnected" then

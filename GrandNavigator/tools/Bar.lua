@@ -219,21 +219,21 @@ function Bar.Build()
   Bar.Layout()
 
   local acc = 0
-  frame:SetScript("OnUpdate", function(_, dt)
+  frame:SetScript("OnUpdate", GN.Timed("bar", function(_, dt)
     acc = acc + dt
     if acc < 0.25 then return end
     acc = 0
     Bar.Update()
-  end)
+  end))
   if pos and pos.hidden then frame:Hide() end
   -- the progress line follows the run even while the bar itself is hidden
   local pd, pacc = CreateFrame("Frame"), 0
-  pd:SetScript("OnUpdate", function(_, dt)
+  pd:SetScript("OnUpdate", GN.Timed("bar progress", function(_, dt)
     pacc = pacc + dt
     if pacc < 0.2 then return end
     pacc = 0
     updateProgress()
-  end)
+  end))
   Bar.Update()
 end
 

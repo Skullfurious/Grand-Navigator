@@ -36,10 +36,7 @@ Mesh.regions = Mesh.regions or {} -- map -> { prefix, size, build, recipe, block
 local regionTried = {} -- "map:br_bc" -> true once its addon has been asked for (a missing or disabled one is not asked again)
 local baseTried = {}
 
-local function loadAddon(name)
-  if C_AddOns and C_AddOns.LoadAddOn then return pcall(C_AddOns.LoadAddOn, name) end
-  if LoadAddOn then return pcall(LoadAddOn, name) end
-end
+local function loadAddon(name) return GN.LoadAddon(name) end
 
 -- Loads the region addon that holds tile (r, c), once. True when the tile's block exists in the data.
 local function ensure(map, r, c)
@@ -64,11 +61,9 @@ function Mesh.Has(map)
   end
   if maps[map] then return true end
   local name = Mesh.addons[map]
-  if name and C_AddOns and C_AddOns.LoadAddOn then
-    local ok = pcall(C_AddOns.LoadAddOn, name)
+  if name then
+    local ok = GN.LoadAddon(name)
     if ok and maps[map] then return true end
-  elseif name and LoadAddOn then
-    pcall(LoadAddOn, name)
   end
   return maps[map] ~= nil
 end
@@ -99,6 +94,7 @@ end
 function Mesh.Buckets(t)
   local bk = t.bk
   if bk then return bk end
+  local markPrev = GN.Mark("tile buckets")
   bk = {}
   local ps, pi, vx, vy, xmin, ymin = t.ps, t.pi, t.vx, t.vy, t.xmin, t.ymin
   for p = 1, t.np do
@@ -120,9 +116,10 @@ function Mesh.Buckets(t)
         if not list then bk[key] = { p } else list[#list + 1] = p end
       end
     end
-    if p % 2048 == 0 then GN.Slice() end
+    if p % 512 == 0 then GN.Slice() end
   end
   t.bk = bk
+  GN.Mark(markPrev)
   return bk
 end
 
@@ -172,7 +169,7 @@ local function decode(map, r, c, raw)
     if b < 128 then pos = pos + 1; v = b else v = rd() end
     if v % 2 == 1 then iz = iz - (v + 1) / 2 else iz = iz + v / 2 end
     vx[i], vy[i], vz[i] = xmin + ix * CS, ymin + iy * CS, zoff + iz * CH
-    if i % 4096 == 0 then GN.Slice() end
+    if i % 1024 == 0 then GN.Slice() end
   end
   local pa, ps, pi = {}, {}, {}
   for p = 1, P do pa[p] = byte(s, pos + p - 1) end
@@ -187,7 +184,7 @@ local function decode(map, r, c, raw)
       if code == 0 then count = count + 1; pi[at] = count else pi[at] = count - code + 1 end
       at = at + 1
     end
-    if p % 2048 == 0 then GN.Slice() end
+    if p % 512 == 0 then GN.Slice() end
   end
   ps[P + 1] = at
   -- Portal of poly a: edge code 0-5 is one of a's own edges (stored as the two vertex ids), 7 is two explicit points relative to a's first vertex (stored
@@ -222,7 +219,7 @@ local function decode(map, r, c, raw)
     la[i], lb[i], le1[i], le2[i] = a, b, e1, e2
     if ex then lex = lex or {}; lex[i] = ex end
     deg[a] = deg[a] + 1; deg[b] = deg[b] + 1
-    if i % 2048 == 0 then GN.Slice() end
+    if i % 512 == 0 then GN.Slice() end
   end
   prev = 0
   for i = L + 1, L + X do
@@ -337,13 +334,18 @@ function Mesh.Tile(map, r, c)
   local decodeT0 = GN.clock()
   -- Lua 5.1 cannot yield inside pcall, so only the native unpacking is guarded; the decode below yields freely. A caller that wraps
   -- this in pcall inside a job gets a yield error, which leaves the claim above behind; waiters drop claims older than 6 s.
-  local ok, raw = pcall(function()
-    local bin = C_EncodingUtil.DecodeBase64(enc)
-    return bin and C_EncodingUtil.DecompressString(bin, Enum.CompressionMethod.Zlib)
-  end)
+  local markPrev = GN.Mark("tile unpack")
+  -- two native calls, each its own pcall so the job can give the frame back between them (the inflate is the long one)
+  local ok, bin = pcall(C_EncodingUtil.DecodeBase64, enc)
+  if not (ok and bin) then pending[pkey] = nil; error("tile " .. key .. " would not unpack", 0) end
+  GN.Slice()
+  local raw
+  ok, raw = pcall(C_EncodingUtil.DecompressString, bin, Enum.CompressionMethod.Zlib)
   if not (ok and raw) then pending[pkey] = nil; error("tile " .. key .. " would not unpack", 0) end
   GN.Slice()
+  GN.Mark("tile decode")
   local res = decode(map, r, c, raw)
+  GN.Mark(markPrev)
   pending[pkey] = nil
   Mesh.stats.decodes, Mesh.stats.ms = Mesh.stats.decodes + 1, Mesh.stats.ms + (GN.clock() - decodeT0) -- wall time, frame slicing included
   res.used = tick

@@ -44,7 +44,7 @@ local loadTried
 local function ensure()
   if next(Gates.maps) or loadTried then return end
   loadTried = true
-  if C_AddOns and C_AddOns.LoadAddOn then pcall(C_AddOns.LoadAddOn, "GrandNavigator_Data_Gates") elseif LoadAddOn then pcall(LoadAddOn, "GrandNavigator_Data_Gates") end
+  GN.LoadAddon("GrandNavigator_Data_Gates")
 end
 function Gates.Has(map) ensure(); return Gates.maps[map] ~= nil end
 local function tileIdx(x, y) return (31 - floor(x / T)) * 64 + (31 - floor(y / T)) end

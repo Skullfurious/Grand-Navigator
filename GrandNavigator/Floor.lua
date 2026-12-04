@@ -247,5 +247,5 @@ function Floor.Tick(dt)
 end
 if CreateFrame then
   local f = CreateFrame("Frame")
-  f:SetScript("OnUpdate", function(_, dt) Floor.Tick(dt) end)
+  f:SetScript("OnUpdate", GN.Timed("floor tracker", function(_, dt) Floor.Tick(dt) end))
 end

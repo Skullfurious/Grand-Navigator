@@ -48,17 +48,112 @@ end
 -- Jobs ------------------------------------------------------------------------------------------------------------
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
-GN.budget = 8
--- A job that has run for a while is one the player is waiting for (a long search with the character standing still), so its share of each frame grows
--- with its age: 8 ms, then 16 ms after 2 s, then 28 ms after 6 s. The game stutters while it runs; the wait is the shorter for it.
-GN.ramp = { { 2000, 2 }, { 6000, 3.5 } }
+-- How much of a frame the jobs take. A search that takes longer is better than a game that stutters, so the share follows what the frame costs without us:
+-- the jobs top the frame up to GN.targetFrame ms (20 = 50 fps) and no further, at most GN.budget ms and at least GN.minBudget ms (a frame that is already
+-- long still gives the job a little, or it would never finish). The base is measured every frame from the length of the frame minus what the jobs used.
+GN.budget = 4
+GN.minBudget = 1.5
+GN.targetFrame = 20
+function GN.FrameBudget(base)
+  local b = GN.targetFrame - (base or 0)
+  if b > GN.budget then b = GN.budget elseif b < GN.minBudget then b = GN.minBudget end
+  return b
+end
 local jobs, runner = {}, nil
+
+-- Frame-time profile: what the jobs cost the frame, and which phase was running when a slice ended. GN.Mark("name") names the phase that follows (it
+-- returns the previous name, to put back afterwards); step() files each slice under the phase active when the job gave the frame back or finished,
+-- so a long slice names the stretch of code that did not yield soon enough. GN.Tally adds the cost of a per-frame handler. /gn auto prints it.
+local SLICE_BOUNDS = { 2, 4, 8, 16, 33, 50, 100 }   -- ms
+local FRAME_BOUNDS = { 17, 25, 34, 50, 100, 200 }   -- ms
+local function newProf()
+  local p = { slices = {}, labels = {}, worst = {}, handlers = {}, loads = {}, busy = {}, idle = {}, busyMs = 0, idleMs = 0, jobMs = 0 }
+  for i = 1, #SLICE_BOUNDS + 1 do p.slices[i] = 0 end
+  for i = 1, #FRAME_BOUNDS + 1 do p.busy[i], p.idle[i] = 0, 0 end
+  return p
+end
+GN.prof = newProf()
+GN.SLICE_BOUNDS, GN.FRAME_BOUNDS = SLICE_BOUNDS, FRAME_BOUNDS
+function GN.ProfReset() GN.prof = newProf() end
+local markName = "other"
+function GN.Mark(name) local prev = markName; markName = name; return prev end
+local function bucket(bounds, v) for i = 1, #bounds do if v < bounds[i] then return i end end return #bounds + 1 end
+local function noteSlice(ms)
+  local p = GN.prof
+  p.slices[bucket(SLICE_BOUNDS, ms)] = p.slices[bucket(SLICE_BOUNDS, ms)] + 1
+  p.jobMs = p.jobMs + ms
+  local l = p.labels[markName]
+  if not l then l = { n = 0, ms = 0, max = 0 }; p.labels[markName] = l end
+  l.n, l.ms = l.n + 1, l.ms + ms
+  if ms > l.max then l.max = ms end
+  local w = p.worst
+  if #w < 6 or ms > w[#w].ms then
+    w[#w + 1] = { ms = ms, label = markName }
+    table.sort(w, function(a, b) return a.ms > b.ms end)
+    while #w > 6 do w[#w] = nil end
+  end
+end
+local function noteFrame(dtMs, busy)
+  local p = GN.prof
+  local set = busy and p.busy or p.idle
+  local i = bucket(FRAME_BOUNDS, dtMs)
+  set[i] = set[i] + 1
+  if busy then p.busyMs = p.busyMs + dtMs else p.idleMs = p.idleMs + dtMs end
+end
+-- The cost of one run of a per-frame handler (name: what it is); GN.Timed(name, fn) returns fn wrapped so every call is counted.
+function GN.Tally(name, ms)
+  local h = GN.prof.handlers[name]
+  if not h then h = { n = 0, ms = 0, max = 0 }; GN.prof.handlers[name] = h end
+  h.n, h.ms = h.n + 1, h.ms + ms
+  if ms > h.max then h.max = ms end
+end
+function GN.Timed(name, fn)
+  return function(...)
+    local t0 = clock()
+    fn(...)
+    GN.Tally(name, clock() - t0)
+  end
+end
+-- Loads a data addon and records how long the client took (a load cannot be split over frames, so it is one hitch); same results as pcall(LoadAddOn).
+function GN.LoadAddon(name)
+  local t0 = clock()
+  local ok, a, b
+  if C_AddOns and C_AddOns.LoadAddOn then ok, a, b = pcall(C_AddOns.LoadAddOn, name)
+  elseif LoadAddOn then ok, a, b = pcall(LoadAddOn, name)
+  else return nil end
+  local ms = clock() - t0
+  GN.prof.loads[#GN.prof.loads + 1] = { name = name, ms = ms }
+  return ok, a, b
+end
 local sliceStart = 0
 local sliceBudget = GN.budget
 local current
+local resumeAt = 0      -- when the running job was resumed
+local frameBase = 16    -- ms a frame costs without the jobs (smoothed, never below the latest frame)
+local lastJobMs = 0     -- what the jobs used in the frame before
+
+-- The clock for limits on a job: the milliseconds of work it has done, not the wall time it spent waiting for its turn (a search slowed to a few
+-- milliseconds a frame still has the same amount of work to do). Outside a job it is the plain clock. Differences are meaningful inside one job.
+function GN.work()
+  if current then return (current.cpu or 0) + (clock() - resumeAt) end
+  return clock()
+end
 
 function GN.Slice()
   if current and clock() - sliceStart > sliceBudget then coroutine.yield() end
+end
+
+-- pcall that a job can yield through (Lua 5.1 cannot yield inside a plain pcall): fn runs in a coroutine of its own and each time it gives the frame
+-- back, the job does too. Outside a job it is pcall. Use it where a job calls code that may call GN.Slice and must survive an error.
+function GN.PCall(fn, ...)
+  if not current then return pcall(fn, ...) end
+  local co = coroutine.create(fn)
+  local r = { coroutine.resume(co, ...) }
+  while coroutine.status(co) == "suspended" do
+    coroutine.yield()
+    r = { coroutine.resume(co) }
+  end
+  return unpack(r)
 end
 
 function GN.InJob() return current ~= nil end
@@ -75,12 +170,14 @@ local function step(dt)
       table.remove(jobs, rr)
     else
       current = job
-      local age, mult = sliceStart - (job.t0 or sliceStart), 1
-      for _, r in ipairs(GN.ramp) do if age > r[1] then mult = r[2] end end
-      sliceBudget = GN.budget * mult
-      local ranFrom = clock()
+      sliceBudget = GN.FrameBudget(frameBase)
+      resumeAt = clock()
       local ok, a, b, c, d = coroutine.resume(job.co)
-      job.cpu, job.frames = (job.cpu or 0) + (clock() - ranFrom), (job.frames or 0) + 1 -- what the job used of the frames it was given (the tests report it)
+      local used = clock() - resumeAt
+      job.cpu, job.frames = (job.cpu or 0) + used, (job.frames or 0) + 1 -- what the job used of the frames it was given (the tests report it)
+      if used > (job.maxSlice or 0) then job.maxSlice = used end
+      lastJobMs = lastJobMs + used
+      noteSlice(used)
       current = nil
       if not ok then
         job.dead = true
@@ -88,7 +185,11 @@ local function step(dt)
         if job.done then job.done(false, a) else GN.Print("job error: %s", tostring(a)) end
       elseif coroutine.status(job.co) == "dead" then
         table.remove(jobs, rr)
-        if job.done then job.done(true, a, b, c, d) end
+        if job.done then
+          local t1 = clock()
+          job.done(true, a, b, c, d)
+          GN.Tally("job callback", clock() - t1) -- what the caller does with the result (drawing a route, saving a record) is part of the frame too
+        end
       else
         rr = rr + 1
       end
@@ -109,12 +210,27 @@ function GN.Run(fn, done)
   jobs[#jobs + 1] = job
   if CreateFrame and not runner then
     runner = CreateFrame("Frame")
-    runner:SetScript("OnUpdate", function(_, dt) if #jobs > 0 then step(dt) end end)
+    local ranLast = false
+    runner:SetScript("OnUpdate", function(_, dt)
+      if dt and dt > 0 and dt < 5 then
+        local ms = dt * 1000
+        noteFrame(ms, ranLast) -- the length of the frame just drawn, by whether a job ran in it
+        local own = ms - (ranLast and lastJobMs or 0)  -- what the frame cost without the jobs
+        if own < 1 then own = 1 end
+        if own < 1000 then -- a loading screen or a long pause says nothing about how the game runs
+          frameBase = own > frameBase and own or (frameBase * 0.9 + own * 0.1) -- up at once, down slowly
+        end
+      end
+      lastJobMs = 0
+      ranLast = #jobs > 0
+      if ranLast then step(dt) end
+    end)
   end
   return job
 end
 
 function GN.Busy() return #jobs > 0 end
+function GN.FrameBase() return frameBase end
 
 -- For reports: how many jobs run and how long the oldest has run (seconds).
 function GN.JobInfo()

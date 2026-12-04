@@ -33,7 +33,7 @@ function T.Register(data) T.data = data; T.graph = nil end
 
 local function loadData()
   if T.data then return T.data end
-  if C_AddOns and C_AddOns.LoadAddOn then pcall(C_AddOns.LoadAddOn, ADDON) elseif LoadAddOn then pcall(LoadAddOn, ADDON) end
+  GN.LoadAddon(ADDON)
   return T.data
 end
 function T.Has() return loadData() ~= nil end
@@ -588,7 +588,7 @@ function T.StatusText() return follow and follow.text end
 if CreateFrame then
   local acc = 0
   local ticker = CreateFrame("Frame")
-  ticker:SetScript("OnUpdate", function(_, dt)
+  ticker:SetScript("OnUpdate", GN.Timed("trip follower", function(_, dt)
     if not follow then return end
     acc = acc + dt
     if acc < 1 then return end
@@ -596,7 +596,7 @@ if CreateFrame then
     if GN.Restricted() then return end
     local l = follow.legs[follow.i]
     if l and playerDist(l.b) <= (l.kind == "walk" and 25 or 120) then advance() end
-  end)
+  end))
 end
 
 function T.Describe(trip)

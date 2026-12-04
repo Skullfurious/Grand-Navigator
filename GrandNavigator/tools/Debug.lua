@@ -519,7 +519,7 @@ function Debug.Diag()
   P("diag running: %d checks, a few brief stalls are expected while tiles decode", #checks)
   GN.Run(function()
     for _, ck in ipairs(checks) do
-      local ok, err = pcall(ck[2])
+      local ok, err = GN.PCall(ck[2]) -- the checks call code that gives the frame back; a plain pcall cannot be yielded through
       if not ok then fail(ck[1], "check crashed: " .. tostring(err)) end
       coroutine.yield()
     end
@@ -573,7 +573,7 @@ function Debug.StatusLines()
   L("destination: %s", d and format("%s %d, %d (%s)%s", tostring(d.map), d.x, d.y, tostring(d.src), d.failed and (" FAILED " .. tostring(d.reason)) or "") or "none")
   local f = GN.Transport and GN.Transport.Following and GN.Transport.Following()
   local nv = GN.Nav
-  if nv and nv.calcSince then L("CALCULATING NOW: %.1f s so far for %s %d, %d (a search stops after 25 s)", GetTime() - nv.calcSince, tostring(nv.calcDest.map), nv.calcDest.x, nv.calcDest.y) else L("calculating: nothing running") end
+  if nv and nv.calcSince then L("CALCULATING NOW: %.1f s so far for %s %d, %d (a search stops after 25 s of its own work)", GetTime() - nv.calcSince, tostring(nv.calcDest.map), nv.calcDest.x, nv.calcDest.y) else L("calculating: nothing running") end
   if GN.JobInfo then
     local n, age = GN.JobInfo()
     local pr = GN.Search and GN.Search.progress

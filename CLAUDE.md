@@ -11,7 +11,7 @@ Grand Navigator (GN) is a navigation provider addon for World of Warcraft Foreve
 Goals are ordered. A lower goal never justifies breaking a higher one.
 
 1. **Correct routes.** Every route point lies on walkable ground, on the right floor. A route that cannot be walked is a defect, and so is a reachable goal reported as unreachable. Measure with `Audit.Path` (zero off-mesh samples on routes the engine makes) and with the in-game Suite.
-2. **Predictable cost.** Searching never freezes a frame. Work is sliced to `GN.budget` (8 ms) and every search is bounded by step count and wall-clock time. Memory stays bounded by the tile cache (14 decoded tiles).
+2. **Predictable cost.** Searching never freezes a frame. Work is sliced to `GN.FrameBudget` (1.5 to 4 ms, topping a frame up to 20 ms at most) and every search is bounded by step count and the milliseconds of work it has done. Memory stays bounded by the tile cache (14 decoded tiles).
 3. **Routes people would choose.** Prefer roads, avoid steep hillsides, use rides when they beat walking by a clear margin. The constants that express this (`Roads.DETOUR`, `HARD_COST`, `STEEP_UP`, `CLIMB_GAIN`, the 0.8 trip threshold in `Nav`) are tuned from play testing; change one only with a recorded before and after on the Suite.
 4. **Both continents, both factions.** Alliance is better tested today. Horde fixes need Horde characters; do not mark them verified from the offline harness alone.
 5. **A small, stable API.** Other addons depend on `GrandNavigatorAPI`. Additions are allowed; changes to existing fields bump `GN.API_VERSION`.

@@ -171,7 +171,7 @@ for _, case in ipairs(CASES) do
     local me = GN.CurrentJob()
     local cpu0, fr0 = me and me.cpu or 0, me and me.frames or 0
     local t0 = clock()
-    local r = GN.Search.Find(map, { x = x1, y = y1 }, { x = x2, y = y2 }, { maxMs = 120000, limit = 400000, deadline = clock() + 150000 })
+    local r = GN.Search.Find(map, { x = x1, y = y1 }, { x = x2, y = y2 }, { maxMs = 120000, limit = 400000, deadline = GN.work() + 150000 })
     local ms = clock() - t0
     local cpu, frames = me and (me.cpu or 0) - cpu0 or 0, me and (me.frames or 0) - fr0 or 0
     if not t.check(r.ok, "a route is found", (not r.ok) and tostring(r.reason) or nil) then return end
@@ -191,6 +191,26 @@ for _, case in ipairs(CASES) do
     end
   end, case.slow)
 end
+
+def("engine", "logging and the audit cost little frame time", function(t)
+  local A = GN.API
+  local from, to = { map = 0, x = -8855, y = 644 }, { map = 0, x = -9464, y = 62 }
+  local function run(opts)
+    local res
+    local job = A.Route(from, to, opts, function(r) res = r end)
+    if not t.wait(function() return res end, 180) then GN.Cancel(job) return nil end
+    return { cpu = job.cpu or 0, frames = job.frames or 0, max = job.maxSlice or 0, res = res }
+  end
+  run({ log = false, audit = false }) -- reads the tiles in, so the two runs below do the same work
+  local off = run({ log = false, audit = false })
+  local on = run({ log = true, audit = true })
+  if not (off and on and off.res.ok and on.res.ok) then return t.check(false, "both routes are found") end
+  t.info("logging and audit off: %.0f ms of work over %d frames, longest slice %.1f ms", off.cpu, off.frames, off.max)
+  t.info("logging and audit on:  %.0f ms of work over %d frames, longest slice %.1f ms (the saved record is %d points)", on.cpu, on.frames, on.max, on.res.points and #on.res.points or 0)
+  local extra = on.cpu - off.cpu
+  t.info("so logging and the audit add %.0f ms of work (%.0f%%)", extra, 100 * extra / max(1, off.cpu))
+  if on.max > 16 then t.warn("with logging a slice ran %.1f ms (without: %.1f ms): it needs yield points", on.max, off.max) else t.pass("with logging the longest slice is %.1f ms (without: %.1f ms)", on.max, off.max) end
+end)
 
 def("engine", "a route back is about as long as the way there", function(t)
   for _, i in ipairs({ 1, 5 }) do
@@ -233,9 +253,9 @@ end, true)
 
 def("engine", "one deadline covers a whole call", function(t)
   local c = CASES[9]
-  local t0 = clock()
+  local t0 = GN.work() -- the work the job did, not the time it waited for frames
   local r = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { maxMs = 400 })
-  local ms = clock() - t0
+  local ms = GN.work() - t0
   t.check(not r.ok and r.reason == "limit", "a 400 ms search of a route that needs seconds gives up", tostring(r.reason))
   -- cold tiles decode before the search starts and count against the deadline: allow for them, but several full time limits in a row would show here
   if ms <= 2500 then t.pass("it returned after %.0f ms", ms)
@@ -263,6 +283,15 @@ def("jobs", "a job runs in slices and hands back its result", function(t)
   t.check(frames > 1, "the work was spread over frames", frames .. " frames, " .. format("%.2f", GetTime() - frame0) .. " s")
 end)
 
+def("jobs", "a job can yield through GN.PCall and an error inside it is caught", function(t)
+  local frames = 0
+  local ok, v = GN.PCall(function() for _ = 1, 3 do coroutine.yield(); frames = frames + 1 end return 7 end)
+  t.check(ok and v == 7 and frames == 3, "it yields through and returns the results", tostring(ok) .. " " .. tostring(v) .. " " .. frames)
+  local ok2, err = GN.PCall(function() error("inside", 0) end)
+  t.check(ok2 == false and err == "inside", "an error comes back as false and the message", tostring(ok2) .. " " .. tostring(err))
+  t.check(select(2, GN.PCall(function(a, b) return a + b end, 2, 3)) == 5, "arguments are passed")
+end)
+
 def("jobs", "a cancelled job never reports", function(t)
   local called = false
   local job = GN.Run(function() for _ = 1, 100000 do coroutine.yield() end end, function() called = true end)
@@ -281,10 +310,13 @@ def("jobs", "an error inside a job is reported, not thrown", function(t)
   t.check(got and res[1] == false and tostring(res[2]):find("auto test error", 1, true), "done(false, message) is called", res and tostring(res[2]))
 end)
 
-def("jobs", "a job gets more of each frame as it ages", function(t)
-  local r = GN.ramp
-  t.check(type(r) == "table" and #r >= 2 and r[1][2] > 1 and r[2][2] > r[1][2], "the ramp grows with age", r and format("%d steps", #r) or "no ramp")
-  t.check(GN.budget and GN.budget >= 4 and GN.budget <= 12, "the base budget is a few milliseconds", tostring(GN.budget))
+def("jobs", "the share of a frame a job takes follows what the frame costs without it", function(t)
+  local B = GN.FrameBudget
+  t.check(GN.ramp == nil, "a job does not take more of each frame as it ages")
+  t.check(abs(B(5) - GN.budget) < 1e-9, "a light frame gives the full budget", format("%.1f ms", B(5)))
+  t.check(B(GN.targetFrame - 2) > GN.minBudget and B(GN.targetFrame - 2) < GN.budget + 1e-9, "a frame near the target gives what is left", format("%.1f ms", B(GN.targetFrame - 2)))
+  t.check(abs(B(60) - GN.minBudget) < 1e-9, "a frame already long gives the minimum", format("%.1f ms", B(60)))
+  t.check(GN.budget >= 2 and GN.budget <= 6 and GN.minBudget >= 1 and GN.minBudget < GN.budget, "the budget is a few milliseconds", format("%.1f to %.1f ms", GN.minBudget, GN.budget))
 end)
 
 -- nav ----------------------------------------------------------------------------------------------------------------------------
@@ -827,6 +859,52 @@ def("report", "the bad-route report builds and is saved", function(t)
 end)
 
 -- env ----------------------------------------------------------------------------------------------------------------------------
+-- The frame-time profile Core keeps while jobs run: what a frame cost with and without a job in it, how long slices were, which phase ran when they
+-- ended, what the per-frame handlers cost, and how long each data addon took to load. These are the places to look for stutter.
+def("env", "frame time while Grand Navigator works", function(t)
+  local p = GN.prof
+  local function pct(set, i, total) return total > 0 and 100 * set[i] / total or 0 end
+  local FB = GN.FRAME_BOUNDS
+  local function line(set, ms)
+    local total = 0
+    for i = 1, #set do total = total + set[i] end
+    return total, total > 0 and ms / total or 0, pct(set, #set, total) + pct(set, #set - 1, total) + pct(set, #set - 2, total), pct(set, #set - 3, total) -- frames, mean ms, share >= 50 ms, share >= 34 ms
+  end
+  local nb, meanB, over50B, over34B = line(p.busy, p.busyMs)
+  local ni, meanI, over50I, over34I = line(p.idle, p.idleMs)
+  t.info("frames with a job running: %d, average %.1f ms, %.1f%% took 34 ms or more (%.1f%% 50 ms or more); frames without one: %d, average %.1f ms, %.1f%% took 34 ms or more (%.1f%% 50 ms or more)",
+    nb, meanB, over34B + over50B - (over50B), over50B, ni, meanI, over34I + over50I - (over50I), over50I)
+  local SB = GN.SLICE_BOUNDS
+  local names = { "<2", "<4", "<8", "<16", "<33", "<50", "<100", ">=100" }
+  local parts = {}
+  local slices = 0
+  for i = 1, #p.slices do slices = slices + p.slices[i]; parts[#parts + 1] = format("%s ms: %d", names[i], p.slices[i]) end
+  t.info("a job's slice of a frame (%d in all, %.0f ms of work): %s", slices, p.jobMs, table.concat(parts, ", "))
+  local list = {}
+  for name, l in pairs(p.labels) do list[#list + 1] = { name, l } end
+  table.sort(list, function(a, b) return a[2].ms > b[2].ms end)
+  local rows = {}
+  for _, e in ipairs(list) do rows[#rows + 1] = format("%s %.0f ms in %d slices (longest %.1f)", e[1], e[2].ms, e[2].n, e[2].max) end
+  t.info("where the slices ended: %s", table.concat(rows, "; "))
+  local worst = {}
+  for _, w in ipairs(p.worst) do worst[#worst + 1] = format("%.1f ms in %s", w.ms, w.label) end
+  if #worst > 0 then t.info("longest slices: %s", table.concat(worst, "; ")) end
+  local hs = {}
+  for name, h in pairs(p.handlers) do hs[#hs + 1] = { name, h } end
+  table.sort(hs, function(a, b) return a[2].ms > b[2].ms end)
+  local hrows = {}
+  for _, e in ipairs(hs) do hrows[#hrows + 1] = format("%s %.2f ms a frame on average, longest %.1f ms (%d calls)", e[1], e[2].ms / max(1, e[2].n), e[2].max, e[2].n) end
+  if #hrows > 0 then t.info("per-frame handlers: %s", table.concat(hrows, "; ")) end
+  local lrows = {}
+  for _, l in ipairs(p.loads) do lrows[#lrows + 1] = format("%s %.0f ms", (l.name:gsub("^GrandNavigator_?", "")), l.ms) end
+  if #lrows > 0 then t.info("data addons loaded (each load is one frame-long hitch): %s", table.concat(lrows, ", ")) end
+  local slow = p.slices[#p.slices] + p.slices[#p.slices - 1] + p.slices[#p.slices - 2]
+  if slow > 0 then t.warn("%d slices ran 33 ms or longer (longest %.0f ms in %s): those are visible hitches", slow, p.worst[1] and p.worst[1].ms or 0, p.worst[1] and p.worst[1].label or "?") else t.pass("no slice ran 33 ms or longer") end
+  local hand = 0
+  for _, e in ipairs(hs) do if e[2].max > 8 then hand = hand + 1 end end
+  if hand > 0 then t.warn("%d per-frame handlers had a call over 8 ms", hand) else t.pass("no per-frame handler call took over 8 ms") end
+end)
+
 def("env", "memory, tiles and frame rate", function(t)
   local mb = collectgarbage("count") / 1024
   local gnmb, list = nil, nil
@@ -915,6 +993,7 @@ end
 -- Auto.Run(selection, done): selection is nil or "quick" (everything but the slow tests), "full", or a group name. done(text, counts) is called at the end.
 function Auto.Run(selection, done)
   if running then return P("automatic tests are already running") end
+  GN.ProfReset()
   local blocked, why = GN.Restricted()
   if blocked then return P("automatic tests cannot run in %s: the client hides the player's position there", why == "combat" and "combat" or "an instance") end
   selection = (selection and selection ~= "") and selection:lower() or "quick"
