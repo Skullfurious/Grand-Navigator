@@ -32,6 +32,7 @@ local sqrt, floor, abs, huge = math.sqrt, math.floor, math.abs, math.huge
 
 function API.HasData(map) return GN.Mesh.Has(map) end
 function API.Covers(map, x, y)
+  if not (type(map) == "number" and GN.GoodXY(x, y)) then return false end
   local r, c = GN.Mesh.TileOf(x, y)
   return GN.Mesh.HasTile(map, r, c)
 end
@@ -44,6 +45,7 @@ end
 
 function API.Where(map, x, y, z)
   local out = {}
+  if not (type(map) == "number" and GN.GoodXY(x, y)) then return out end
   for _, layer in ipairs(GN.Mesh.Layers(GN.Mesh.Candidates(map, x, y, z, 0))) do
     local gids = {}
     for _, c in ipairs(layer.cands) do gids[#gids + 1] = c.gid end
@@ -131,8 +133,10 @@ local function resolveFrom(from)
 end
 
 -- A point must be { map, x, y } with numbers; a route stays on one map (a trip, API.Trip, crosses maps).
-local function badPoints(from, to)
-  if type(from) ~= "table" or type(to) ~= "table" or type(from.x) ~= "number" or type(from.y) ~= "number" or type(to.x) ~= "number" or type(to.y) ~= "number" then return "bad_args" end
+local function badPoints(from, to, opts)
+  if type(from) ~= "table" or type(to) ~= "table" or not GN.GoodXY(from.x, from.y) or not GN.GoodXY(to.x, to.y) then return "bad_args" end
+  if opts ~= nil and type(opts) ~= "table" then return "bad_args" end
+  if type(from.map) ~= "number" or type(to.map) ~= "number" then return "bad_args" end -- a missing map on `to` was filled in from `from` by the caller
   if from.map and to.map and from.map ~= to.map then return "other_map" end
   return nil
 end
@@ -140,8 +144,9 @@ end
 function API.Route(from, to, opts, callback)
   from = resolveFrom(from)
   if not from then if callback then callback({ ok = false, reason = "no_position" }) end return end
-  to = to and { map = to.map or from.map, x = to.x, y = to.y, z = to.z }
-  local bad = badPoints(from, to)
+  if type(callback) ~= "function" then callback = nil end
+  to = type(to) == "table" and { map = to.map or (type(from) == "table" and from.map), x = to.x, y = to.y, z = to.z } or nil
+  local bad = badPoints(from, to, opts)
   if bad then if callback then callback({ ok = false, reason = bad }) end return end
   return GN.Run(function() return plan(from, to, opts) end, function(ok, res)
     if not ok then res = { ok = false, reason = "error", error = tostring(res) } end
@@ -152,8 +157,8 @@ end
 function API.RouteSync(from, to, opts)
   from = resolveFrom(from)
   if not from then return { ok = false, reason = "no_position" } end
-  to = to and { map = to.map or from.map, x = to.x, y = to.y, z = to.z }
-  local bad = badPoints(from, to)
+  to = type(to) == "table" and { map = to.map or (type(from) == "table" and from.map), x = to.x, y = to.y, z = to.z } or nil
+  local bad = badPoints(from, to, opts)
   if bad then return { ok = false, reason = bad } end
   return GN.RunSync(plan, from, to, opts)
 end
@@ -189,11 +194,13 @@ local function progress(points, from, px, py)
 end
 
 function API.Track(id, to, opts)
+  if id == nil or id ~= id then return nil, "bad_args" end
+  if type(to) ~= "table" or not GN.GoodXY(to.x, to.y) or (opts ~= nil and type(opts) ~= "table") then return nil, "bad_args" end
   tracked[id] = { id = id, to = to, opts = opts or {}, planned = -huge, next = 2 }
   GN.Floor.want = true
   return tracked[id]
 end
-function API.Untrack(id) tracked[id] = nil end
+function API.Untrack(id) if id ~= nil then tracked[id] = nil end end
 
 -- East/north offset, distance and bearing to the tracked route's next vertex, plus the distance left along it.
 function API.Aim(id)
@@ -262,7 +269,7 @@ function API.Current()
 end
 
 function API.Go(to)
-  if type(to) ~= "table" or type(to.map) ~= "number" or type(to.x) ~= "number" or type(to.y) ~= "number" then return false, "bad_args" end
+  if type(to) ~= "table" or type(to.map) ~= "number" or not GN.GoodXY(to.x, to.y) then return false, "bad_args" end
   local restricted, why = GN.Restricted()
   if restricted then return false, why end
   if not GN.Nav then return false, "no_nav" end
@@ -284,7 +291,7 @@ function API.Cancel(job) GN.Cancel(job) end
 -- Events: "route" fires when a route has been planned (snapshot as API.Current), "destination" when one is set (table) or ends (nil), "arrived" at the goal.
 local handlers = {}
 function API.On(event, fn)
-  if type(event) ~= "string" or type(fn) ~= "function" then return nil end
+  if (event ~= "route" and event ~= "destination" and event ~= "arrived") or type(fn) ~= "function" then return nil end
   handlers[event] = handlers[event] or {}
   local h = { event = event, fn = fn }
   table.insert(handlers[event], h)
@@ -320,9 +327,12 @@ function API.CanWalk(from, to)
 end
 
 -- The client's map coordinates (0..1 across a UI map) as world yards, and back. ToMap uses the player's current map when uiMapID is nil.
-function API.ToWorld(uiMapID, u, v) return GN.World(uiMapID, u, v) end
+function API.ToWorld(uiMapID, u, v)
+  if not (type(uiMapID) == "number" and GN.GoodNumber(u) and GN.GoodNumber(v)) then return nil end
+  return GN.World(uiMapID, u, v)
+end
 function API.ToMap(map, x, y, uiMapID)
-  if not (C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D and map and x and y) then return nil end
+  if not (C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D and type(map) == "number" and GN.GoodXY(x, y) and (uiMapID == nil or type(uiMapID) == "number")) then return nil end
   uiMapID = uiMapID or (C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
   if not uiMapID then return nil end
   local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, map, CreateVector2D(x, y), uiMapID)

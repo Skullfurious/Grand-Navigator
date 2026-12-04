@@ -137,7 +137,7 @@ function C.help()
 end
 
 function C.suite() if GN.Suite then GN.Suite.Open() end end
--- /gn auto [full | data | engine | jobs | nav | trip | report | env | list]: the automatic tests (tools/AutoTest.lua)
+-- /gn auto [full | data | engine | jobs | nav | api | trip | edge | options | report | env | list]: the automatic tests (tools/AutoTest.lua)
 function C.auto(args)
   if not GN.Auto then return end
   if (args or ""):lower() == "list" then return GN.Auto.List() end

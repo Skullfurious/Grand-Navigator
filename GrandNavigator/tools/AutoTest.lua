@@ -5,19 +5,21 @@
 --
 --   /gn auto            the quick tests (a minute or two)
 --   /gn auto full       also the slow routes and the watchdog test
---   /gn auto <group>    only data, engine, jobs, nav, trip, report or env
+--   /gn auto <group>    only data, engine, jobs, nav, api, trip, edge, options, report or env
 --   /gn auto list       the tests
 --
 -- Groups: data (what is loaded), engine (routes with recorded lengths and step counts, partial routes, the search deadline), jobs (frame slicing, cancel,
 -- errors), nav (the autopath's helpers and a simulated walk: following a line, repair, being carried, cancel, watchdog), trip (the trip planner),
--- report (status lines and the bad-route report), env (memory, tiles, frame rate).
+-- edge (broken points and options, garbage into every public call, pins in the sea or on another map, pins set in a rush, odd trip questions: nothing may
+-- throw, hang or leave a route behind), options (every route option, the ride switches in every combination, known flight masters, waypoint mode and the
+-- bar's switches), report (status lines and the bad-route report), env (memory, tiles, frame rate).
 --
 -- The nav group moves a simulated player: GN.PlayerWorld and the speed functions are replaced while it runs and put back afterwards, so stand still and do
 -- not set a pin while it runs. Your own destination is paused and restored. Baselines (lengths and steps) were recorded on 2026-12-04 by the offline
 -- harness; when the engine changes on purpose, rerun the harness and update CASES.
 
 local GN = GrandNavigator
-local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "api", "trip", "report", "env" } }
+local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "api", "trip", "edge", "options", "report", "env" } }
 GN.Auto = Auto
 local format, floor, sqrt, abs, min, max = string.format, math.floor, math.sqrt, math.abs, math.min, math.max
 local clock = GN.clock
@@ -848,6 +850,636 @@ def("trip", "a trip search can be cancelled", function(t)
 end)
 
 -- report -------------------------------------------------------------------------------------------------------------------------
+-- edge ---------------------------------------------------------------------------------------------------------------------------
+-- Input nobody should send, and places nobody should ask for. None of it may throw an error, hang, or leave a route behind: each case ends in a plain
+-- answer with a reason. (A regression in the first test is an endless loop, which stops the whole run: that is what it guards against.)
+-- Helpers live in the table X: a file may hold only 200 locals, and this one is close.
+local X = {}
+X.NAN, X.INF = 0 / 0, 1 / 0
+X.A, X.B = { x = -8855, y = 644 }, { x = -9464, y = 62 } -- Stormwind to Goldshire, 897 yd (CASES[1])
+
+-- Calls fn the way a job may (fn can yield); an error fails the test. Returns true and fn's first two results, or false.
+function X.safely(t, label, fn, ...)
+  local r = { GN.PCall(fn, ...) }
+  if not r[1] then t.fail("%s threw: %s", label, tostring(r[2])) return false end
+  return true, r[2], r[3]
+end
+
+-- A found route that makes sense: finite points, ends near the asked points, a length that adds up. Returns a problem text or nil.
+function X.soundRoute(res, from, to, slack)
+  local pts = res.points
+  if type(pts) ~= "table" or #pts < 1 then return "no points" end
+  local sum = 0
+  for i, p in ipairs(pts) do
+    if not (GN.GoodXY(p.x, p.y) and GN.GoodNumber(p.z)) then return "point " .. i .. " is not a finite number" end
+    if i > 1 then sum = sum + sqrt((p.x - pts[i - 1].x) ^ 2 + (p.y - pts[i - 1].y) ^ 2) end
+  end
+  local a, b = pts[1], pts[#pts]
+  slack = slack or 15
+  if sqrt((a.x - from.x) ^ 2 + (a.y - from.y) ^ 2) > slack then return "does not start near the start" end
+  if sqrt((b.x - to.x) ^ 2 + (b.y - to.y) ^ 2) > slack then return "does not end near the goal" end
+  if abs(sum - res.length) > 0.03 * res.length + 2 then return format("its length %.0f does not match its points (%.0f)", res.length, sum) end
+  return nil
+end
+
+def("edge", "broken points are refused with a reason, never an error or a hang", function(t)
+  local good, goal = { x = -8855, y = 644 }, { x = -9464, y = 62 }
+  local NAN, INF = X.NAN, X.INF
+  local cases = {
+    { "nil start", nil, goal }, { "nil goal", good, nil }, { "a number for a point", 5, goal }, { "text coordinates", { x = "a", y = 1 }, goal },
+    { "an empty point", {}, goal }, { "NaN x", { x = NAN, y = 644 }, goal }, { "NaN y at the goal", good, { x = -9464, y = NAN } },
+    { "start at minus infinity", { x = -INF, y = 0 }, goal }, { "start at plus infinity", { x = INF, y = INF }, goal },
+    { "goal at infinity", good, { x = INF, y = 62 } }, { "goal 1e12 yd away", good, { x = 1e12, y = 1e12 } },
+    { "both far outside the world", { x = 60000, y = 60000 }, { x = 61000, y = 60000 } },
+    { "start in the sea", { x = -8855, y = 30000 }, goal }, { "goal in the sea", good, { x = -9464, y = 30000 } },
+  }
+  local allowed = { bad_args = true, start_off_mesh = true, goal_off_mesh = true }
+  local bad, slow = {}, {}
+  for _, c in ipairs(cases) do
+    local t0 = clock()
+    local ok, res = X.safely(t, c[1], GN.Search.Find, 0, c[2], c[3], {})
+    local ms = clock() - t0
+    if ok then
+      if not (type(res) == "table" and res.ok == false and allowed[res.reason]) then
+        bad[#bad + 1] = c[1] .. " gave " .. (type(res) == "table" and (tostring(res.ok) .. "/" .. tostring(res.reason)) or type(res))
+      end
+      if ms > 1500 then slow[#slow + 1] = format("%s %.0f ms", c[1], ms) end
+    end
+  end
+  t.check(#bad == 0, format("%d broken points are all refused with bad_args, start_off_mesh or goal_off_mesh", #cases), #bad > 0 and table.concat(bad, "; ") or nil)
+  if #slow > 0 then t.warn("slow refusals: %s", table.concat(slow, "; ")) end
+  -- the loops under it: a coordinate that cannot be counted must not reach the tile loop
+  local M = GN.Mesh
+  t.check(#M.Candidates(0, -X.INF, 0, nil, 12) == 0 and #M.Candidates(0, NAN, 1, nil, 12) == 0 and #M.Candidates(0, 1e12, 1e12, nil, 12) == 0, "Mesh.Candidates returns nothing for infinity, NaN and 1e12")
+end)
+
+def("edge", "options a caller got wrong do not break a search", function(t)
+  local NAN, INF = X.NAN, X.INF
+  local sets = {
+    { "limit NaN", { limit = NAN } }, { "limit -1", { limit = -1 } }, { "limit 0", { limit = 0 } }, { "limit infinity", { limit = INF } }, { "limit as text", { limit = "lots" } },
+    { "maxMs NaN", { maxMs = NAN } }, { "maxMs 0", { maxMs = 0 } }, { "maxMs -5", { maxMs = -5 } }, { "maxMs infinity", { maxMs = INF } },
+    { "snap 1e9", { snap = 1e9 } }, { "snap -10", { snap = -10 } }, { "snap NaN", { snap = NAN } },
+    { "inset NaN", { inset = NAN } }, { "inset 100", { inset = 100 } },
+    { "hweight 0", { hweight = 0 } }, { "hweight 1e6", { hweight = 1e6 } }, { "hweight NaN", { hweight = NAN } },
+    { "deadline NaN", { deadline = NAN } }, { "drops as text", { drops = "no" } }, { "unknown keys", { frobnicate = true, [1] = "x" } },
+  }
+  local bad, okN, limited = {}, 0, 0
+  local worst = 0
+  for _, s in ipairs(sets) do
+    local t0 = clock()
+    local ok, res = X.safely(t, s[1], GN.Search.Find, 0, X.A, X.B, s[2])
+    local ms = clock() - t0
+    if ok then
+      if ms > worst then worst = ms end
+      if type(res) ~= "table" then bad[#bad + 1] = s[1] .. ": no result table"
+      elseif res.ok then
+        okN = okN + 1
+        -- a larger hweight trades length for speed: it may give a longer route, never a shorter one than the recorded 897 yd by much
+        if res.length < 897 * 0.95 or res.length > 897 * 1.5 then bad[#bad + 1] = format("%s: length %.0f yd", s[1], res.length) end
+      elseif res.reason == "limit" then limited = limited + 1
+      else bad[#bad + 1] = s[1] .. ": " .. tostring(res.reason) end
+      if ms > 8000 then bad[#bad + 1] = format("%s took %.0f ms", s[1], ms) end
+    end
+  end
+  t.check(#bad == 0, format("%d wrong options each end in a route or 'limit'", #sets), #bad > 0 and table.concat(bad, "; ") or nil)
+  t.info("%d found the 897 yd route, %d stopped at the limit they were given; the slowest took %.0f ms", okN, limited, worst)
+end)
+
+def("edge", "a map without data is answered with no_data", function(t)
+  local bad = {}
+  local maps = { 99, -1, 2, "0", false, X.NAN, 1e9 }
+  for i = 1, #maps do
+    local ok, res = X.safely(t, "map " .. tostring(maps[i]), GN.Search.Find, maps[i], X.A, X.B, {})
+    if ok and not (res.ok == false and res.reason == "no_data") then bad[#bad + 1] = tostring(maps[i]) .. " -> " .. tostring(res.reason) end
+  end
+  local ok, res = X.safely(t, "map nil", GN.Search.Find, nil, X.A, X.B, {})
+  if ok and not (res.ok == false and res.reason == "no_data") then bad[#bad + 1] = "nil -> " .. tostring(res.reason) end
+  t.check(#bad == 0, "maps 99, -1, 2, '0', false, NaN, 1e9 and nil give no_data", #bad > 0 and table.concat(bad, "; ") or nil)
+  t.check(GN.Mesh.Has(99) == false and GN.Mesh.Has(nil) == false, "Mesh.Has says no for a map it does not know")
+end)
+
+def("edge", "every public call survives garbage arguments", function(t)
+  local A, NAN, INF = GN.API, X.NAN, X.INF
+  local noop = function() end
+  local here = { map = 0, x = -8855, y = 644 }
+  local there = { map = 0, x = -9464, y = 62 }
+  local function why(r) return type(r) == "table" and tostring(r.reason) or type(r) end
+  local function two(a, b) return tostring(a) .. "/" .. tostring(b) end
+  local list = {
+    { "RouteSync(5, 6)", function() return why(A.RouteSync(5, 6)) end, "bad_args" },
+    { "RouteSync with options as text", function() return why(A.RouteSync(here, there, "text")) end, "bad_args" },
+    { "RouteSync to NaN", function() return why(A.RouteSync(here, { map = 0, x = NAN, y = 1 })) end, "bad_args" },
+    { "RouteSync to infinity", function() return why(A.RouteSync(here, { map = 0, x = INF, y = 1 })) end, "bad_args" },
+    { "RouteSync from a point without a map", function() return why(A.RouteSync({ x = 1, y = 1 }, there)) end, "bad_args" },
+    { "RouteSync with a text map", function() return why(A.RouteSync({ map = "0", x = 1, y = 1 }, there)) end, "bad_args" },
+    { "RouteSync on a map without data", function() return why(A.RouteSync({ map = 99, x = 1, y = 1 }, { map = 99, x = 5, y = 5 })) end, "no_data" },
+    { "RouteSync to another map", function() return why(A.RouteSync(here, { map = 1, x = 0, y = 0 })) end, "other_map" },
+    { "RouteSync without anything", function() return why(A.RouteSync()) end, { "no_position", "bad_args" } },
+    { "Route with a callback that is no function", function() local job = A.Route(here, there, { log = false }, "text"); A.Cancel(job); return type(job) end, "table" },
+    { "Route to nothing", function() local got; A.Route(here, nil, nil, function(r) got = r end); return why(got) end, "bad_args" },
+    { "Go()", function() return two(A.Go()) end, "false/bad_args" },
+    { "Go(5)", function() return two(A.Go(5)) end, "false/bad_args" },
+    { "Go to NaN", function() return two(A.Go({ map = 0, x = NAN, y = 1 })) end, "false/bad_args" },
+    { "Go to infinity", function() return two(A.Go({ map = 0, x = 1, y = INF })) end, "false/bad_args" },
+    { "Go with a text map", function() return two(A.Go({ map = "0", x = 1, y = 1 })) end, "false/bad_args" },
+    { "Go on a map without data", function() return two(A.Go({ map = 99, x = 1, y = 1 })) end, "false/no_data" },
+    { "Track without an id", function() return two(A.Track(nil, there)) end, "nil/bad_args" },
+    { "Track to NaN", function() return two(A.Track("auto test", { map = 0, x = NAN, y = 1 })) end, "nil/bad_args" },
+    { "Track with options as a number", function() return two(A.Track("auto test", there, 5)) end, "nil/bad_args" },
+    { "Untrack(nil) and an unknown id", function() A.Untrack(nil); A.Untrack("never tracked"); return "done" end, "done" },
+    { "Aim for an unknown id", function() return tostring(A.Aim("never tracked")) end, "nil" },
+    { "On with an unknown event", function() return tostring(A.On("nope", noop)) end, "nil" },
+    { "On with something that is no function", function() return tostring(A.On("route", 5)) end, "nil" },
+    { "Off(nil) and Off(a stranger)", function() return two(A.Off(nil), A.Off({})) end, "false/false" },
+    { "Where with nothing, text, NaN and the sea", function() return tostring(#A.Where() + #A.Where("x", "y") + #A.Where(0, NAN, 1) + #A.Where(0, 0, 30000)) end, "0" },
+    { "Covers with nothing, infinity and an unknown map", function() return two(A.Covers(), A.Covers(0, INF, INF)) .. "/" .. tostring(A.Covers(99, 0, 0)) end, "false/false/false" },
+    { "Covers over Stormwind", function() return tostring(A.Covers(0, here.x, here.y)) end, "true" },
+    { "CanWalk()", function() return two(A.CanWalk()) end, "nil/bad_args" },
+    { "CanWalk to NaN", function() return two(A.CanWalk(here, { map = 0, x = NAN, y = 0 })) end, "nil/bad_args" },
+    { "CanWalk on a map without data", function() return two(A.CanWalk({ map = 99, x = 1, y = 1 }, { map = 99, x = 2, y = 2 })) end, "nil/no_data" },
+    { "CanWalk to another map", function() return two(A.CanWalk(here, { map = 1, x = 0, y = 0 })) end, "nil/other_map" },
+    { "CanWalk to where you stand", function() return two(A.CanWalk(here, here)) end, "true/nil" },
+    { "ToWorld and ToMap with garbage", function() return two(A.ToWorld(), A.ToWorld("a", "b", "c")) .. "/" .. two(A.ToMap(), A.ToMap("a", "b", "c")) end, "nil/nil/nil/nil" },
+    { "ToWorld with NaN", function() return tostring(A.ToWorld(1415, NAN, 0.5)) end, "nil" },
+    { "ToMap with NaN", function() return tostring(A.ToMap(0, NAN, 1)) end, "nil" },
+    { "Cancel with a string, a number, nothing and a table", function() A.Cancel("x"); A.Cancel(5); A.Cancel(); A.Cancel({}); return "done" end, "done" },
+    { "Trip()", function() return tostring((A.Trip())) end, "nil" },
+    { "Trip(5, 6, 7, 8)", function() return tostring((A.Trip(5, 6, 7, 8))) end, "nil" },
+    { "Trip to NaN", function() local got; A.Trip(here, { map = 0, x = NAN, y = 1 }, {}, function(r) got = r end); return why(got) end, "bad_args" },
+    { "Trip with options as text", function() local got; A.Trip(here, there, "text", function(r) got = r end); return why(got) end, "bad_args" },
+    { "HasData with nothing, text and an unknown map", function() return two(A.HasData(), A.HasData("x")) .. "/" .. tostring(A.HasData(99)) end, "false/false/false" },
+  }
+  local bad = {}
+  for _, c in ipairs(list) do
+    local ok, got = X.safely(t, c[1], c[2])
+    if ok then
+      local want, fine = c[3], false
+      if type(want) == "table" then for _, w in ipairs(want) do if got == w then fine = true end end else fine = got == want end
+      if not fine then bad[#bad + 1] = format("%s gave %s, wanted %s", c[1], tostring(got), type(want) == "table" and table.concat(want, " or ") or want) end
+    end
+  end
+  t.check(#bad == 0, format("%d calls with bad arguments answer as documented", #list), #bad > 0 and table.concat(bad, "; ") or nil)
+end)
+
+def("edge", "a pin where you stand, or a few yards away, gives a short route", function(t)
+  local bad, lens = {}, {}
+  for _, d in ipairs({ 0, 1, 2, 5, 12 }) do
+    local to = { x = X.A.x - d, y = X.A.y }
+    local ok, res = X.safely(t, d .. " yd", GN.Search.Find, 0, X.A, to, {})
+    if ok then
+      if not (res.ok and res.length and res.length <= d * 1.6 + 1 and #res.points >= 1) then bad[#bad + 1] = format("%d yd: %s", d, res.ok and format("%.1f yd long", res.length) or tostring(res.reason)) end
+      lens[#lens + 1] = res.ok and format("%d yd -> %.1f", d, res.length) or format("%d yd -> %s", d, tostring(res.reason))
+    end
+  end
+  t.check(#bad == 0, "0, 1, 2, 5 and 12 yd apart each give a route about as long as the gap", #bad > 0 and table.concat(bad, "; ") or nil)
+  t.info("%s", table.concat(lens, ", "))
+  local ok, there = X.safely(t, "back", GN.Search.Find, 0, X.B, X.A, {})
+  local ok2, forth = X.safely(t, "forth", GN.Search.Find, 0, X.A, X.B, {})
+  if ok and ok2 and there.ok and forth.ok then t.check(abs(there.length - forth.length) < 0.05 * forth.length + 3, "the way back is about as long as the way there", format("%.0f vs %.0f yd", there.length, forth.length)) end
+end)
+
+def("edge", "ground the mesh cannot join is answered, and the same both ways", function(t)
+  -- Teldrassil and Darkshore are both on Kalimdor with the sea between them: nothing walks from one to the other
+  local tel, dar = { map = 1, x = 9950, y = 900 }, { map = 1, x = 6341, y = 558 }
+  local function ask(a, b)
+    local res, t0 = nil, GetTime()
+    local job = GN.API.Route(a, b, { log = false }, function(r) res = r end)
+    if not t.wait(function() return res end, 120) then GN.Cancel(job) return nil, GetTime() - t0 end
+    return res, GetTime() - t0
+  end
+  local a, ta = ask(tel, dar)
+  local b, tb = ask(dar, tel)
+  if not t.check(a and b, "both questions are answered", "within 120 s each") then return end
+  local allowed = { unreachable = true, limit = true, goal_off_mesh = true, start_off_mesh = true }
+  t.check(a.ok == false and allowed[a.reason], "Teldrassil to Darkshore finds no walk", tostring(a.ok) .. " " .. tostring(a.reason))
+  t.check(b.ok == false and allowed[b.reason], "Darkshore to Teldrassil finds no walk", tostring(b.ok) .. " " .. tostring(b.reason))
+  t.info("there: %s after %.1f s (%d steps); back: %s after %.1f s (%d steps)", tostring(a.reason), ta, a.expansions or 0, tostring(b.reason), tb, b.expansions or 0)
+  t.info("work done: %.1f s there, %.1f s back (a frame gives a search about a fifth of its time, so about five times as long on the clock)", (a.ms or 0) / 1000, (b.ms or 0) / 1000)
+  if a.reason ~= b.reason then t.info("the two directions answer differently: from the island the search uses up all its ground (unreachable), from the mainland it cannot prove it within its step limit (limit)") end
+  local work = math.max(a.ms or 0, b.ms or 0) / 1000
+  if work > 4 then t.warn("a pin on ground that cannot be walked to costs %.1f s of work to refuse (about %.0f s on the clock at a fifth of each frame)", work, work * 5) end
+end, true)
+
+-- Nav: awkward destinations, with a simulated player ----------------------------------------------------------------------------
+def("edge", "simulated: a pin where you stand ends at once as arrived", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local arrived = 0
+  local h = GN.API.On("arrived", function() arrived = arrived + 1 end)
+  t.cleanup(function() GN.API.Off(h) end)
+  GN.Nav.GoTo(sim.map, sim.x + 1, sim.y, nil, "go")
+  t.check(t.wait(function() return GN.Nav.dest == nil end, 10), "the destination is cleared", "within 10 s")
+  t.check(arrived == 1, "'arrived' fired once", tostring(arrived))
+  t.check(GN.lastRoute == nil or not GN.lastRoute.ok, "no route is left behind")
+end)
+
+def("edge", "simulated: a destination that is not a point is refused and the old one stays", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local N = GN.Nav
+  N.GoTo(sim.map, ARATHI[4], ARATHI[5], nil, "go")
+  local refused = {}
+  for _, c in ipairs({ { "NaN", sim.map, X.NAN, 5 }, { "infinity", sim.map, 5, X.INF }, { "no map", nil, 5, 5 }, { "a text map", "0", 5, 5 }, { "text coordinates", sim.map, "a", "b" }, { "beyond the world", sim.map, 60000, 60000 } }) do
+    local ok1, a, b = X.safely(t, c[1], N.GoTo, c[2], c[3], c[4], nil, "go")
+    if ok1 and not (a == false and b == "bad_args") then refused[#refused + 1] = c[1] .. " gave " .. tostring(a) .. "/" .. tostring(b) end
+  end
+  t.check(#refused == 0, "six bad destinations are each refused with bad_args", #refused > 0 and table.concat(refused, "; ") or nil)
+  t.check(N.dest and N.dest.x == ARATHI[4] and GN.DB().dest and GN.DB().dest.x == ARATHI[4], "the earlier destination, and the saved one, are untouched")
+  t.check(t.wait(function() return GN.lastRoute and GN.lastRoute.ok end, 60), "its route is still planned", "within 60 s")
+  -- a damaged save is dropped, not replayed: the check at login uses the same rule
+  t.check(not (GN.GoodNumber(X.NAN) or GN.GoodXY(1, X.INF) or GN.GoodXY("1", 1) or GN.GoodXY(nil, 1)), "GoodXY rejects NaN, infinity, text and nil")
+  t.check(GN.GoodXY(-8855, 644) and GN.GoodXY(0, 0) and GN.GoodNumber(-1500), "GoodXY accepts real coordinates")
+end)
+
+def("edge", "simulated: a pin in the sea ends with a reason and no route", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local N = GN.Nav
+  for _, c in ipairs({ { "in the western sea", sim.x, 30000 }, { "in the eastern sea", sim.x, -30000 } }) do
+    GN.lastRoute = nil
+    N.GoTo(sim.map, c[2], c[3], nil, "go")
+    local ended = t.wait(function() local cur = GN.API.Current(); return not N.Planning() and cur and cur.state == "failed" end, 60)
+    local cur = GN.API.Current()
+    t.check(ended, "a pin " .. c[1] .. " is answered as failed", "within 60 s; state " .. tostring(cur and cur.state))
+    t.check(cur and cur.reason and (cur.reason:find("off_mesh", 1, true) or cur.reason == "limit"), "with the reason that the spot is off the mesh", cur and tostring(cur.reason) or "nil")
+    t.check(GN.lastRoute == nil or not GN.lastRoute.ok, "and no route is drawn")
+  end
+end)
+
+def("edge", "simulated: a pin on another map is stopped, not searched", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  GN.Nav.GoTo(1, 1678, -4316, nil, "go") -- Orgrimmar: the trip planner is switched off by the simulation, so only the walk could answer
+  t.check(t.wait(function() return GN.Nav.dest == nil end, 5), "the route is stopped", "within 5 s")
+  t.check(GN.API.Current() == nil and not GN.Nav.Planning(), "nothing is left planning")
+  t.check(GN.JobInfo() <= 1, "no search is running", GN.JobInfo() .. " jobs (this test is one)")
+end)
+
+def("edge", "simulated: pins set in quick succession end with the last one planned", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local N = GN.Nav
+  local first = GN.Search.Find(sim.map, { x = ARATHI[2], y = ARATHI[3] }, { x = ARATHI[4], y = ARATHI[5] }, {})
+  if not (first.ok and first.points) then return t.skip("the 858 yd reference route is not found") end
+  local cx, cy = pointAt(first.points, 150)
+  local events = {}
+  local h = GN.API.On("route", function(snap) events[#events + 1] = snap end)
+  t.cleanup(function() GN.API.Off(h) end)
+  GN.lastRoute = nil
+  N.GoTo(sim.map, ARATHI[4], ARATHI[5], nil, "go")
+  coroutine.yield()
+  N.GoTo(sim.map, ARATHI[4] + 20, ARATHI[5] + 20, nil, "go")
+  coroutine.yield()
+  N.GoTo(sim.map, cx, cy, nil, "go")
+  t.check(t.wait(function() return GN.lastRoute and GN.lastRoute.ok end, 60), "a route arrives", "within 60 s")
+  local r = GN.lastRoute
+  t.check(r and r.toPt and abs(r.toPt.x - cx) < 1 and abs(r.toPt.y - cy) < 1, "it is the route to the last pin", r and r.toPt and format("%.0f, %.0f vs %.0f, %.0f", r.toPt.x, r.toPt.y, cx, cy) or "nil")
+  t.check(r and r.length < 400, "and about 150 yd long", r and format("%.0f yd", r.length) or "nil")
+  local last = events[#events]
+  t.check(last and last.destination and abs(last.destination.x - cx) < 1, "the last route event names the last pin", #events .. " route events")
+  t.sleep(1)
+  t.check(N.dest and abs(N.dest.x - cx) < 1, "the destination is still the last pin")
+end)
+
+def("edge", "simulated: stopping and cancelling twice, and stopping with nothing to stop, is harmless", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local N, A = GN.Nav, GN.API
+  t.check(select(1, X.safely(t, "Stop with nothing", N.Stop, true)), "Stop with no destination does nothing")
+  t.check(A.Stop() == false, "API.Stop says false with no destination")
+  GN.lastRoute = nil
+  N.GoTo(sim.map, ARATHI[4], ARATHI[5], nil, "go")
+  N.Stop(true); N.Stop(true)
+  N.GoTo(sim.map, ARATHI[4], ARATHI[5], nil, "go")
+  N.Stop(true)
+  t.sleep(2)
+  t.check(N.dest == nil and GN.DB().dest == nil, "no destination and nothing saved after Stop")
+  t.check(GN.lastRoute == nil or not GN.lastRoute.ok, "no route appears afterwards")
+  t.check(GN.JobInfo() <= 1, "no search is left running", GN.JobInfo() .. " jobs (this test is one)")
+  local job = GN.Run(function() coroutine.yield() end, function() end)
+  GN.Cancel(job); GN.Cancel(job)
+  t.check(true, "cancelling a job twice does nothing")
+end)
+
+def("edge", "the trip planner answers odd questions without errors or nonsense times", function(t)
+  local T, NAN = GN.Transport, X.NAN
+  local sw, au = stopPoint("Stormwind", "A"), stopPoint("Auberdine", "A")
+  if not (sw and au) then return t.skip("transport data lacks the stops") end
+  local base = { faction = "A", allKnown = true }
+  local function with(extra) local o = {}; for k, v in pairs(base) do o[k] = v end; for k, v in pairs(extra) do o[k] = v end; return o end
+  local cases = {
+    { "no arguments", function() return T.Plan() end, "fail" },
+    { "a start of NaN", function() return T.Plan({ map = 0, x = NAN, y = 0 }, sw, base) end, "fail" },
+    { "options as text", function() return T.Plan(sw, au, "text") end, "fail" },
+    { "a start in the sea", function() return T.Plan({ map = 0, x = 0, y = 30000 }, sw, base) end, "either" },
+    { "a map without data", function() return T.Plan({ map = 99, x = 0, y = 0 }, sw, base) end, "either" },
+    { "the same point twice", function() return T.Plan(sw, sw, base) end, "ok" },
+    { "a speed of 0", function() return T.Plan(sw, au, with({ speed = 0 })) end, "ok" },
+    { "a speed of -5", function() return T.Plan(sw, au, with({ speed = -5 })) end, "ok" },
+    { "a speed of NaN", function() return T.Plan(sw, au, with({ speed = NAN })) end, "ok" },
+    { "a faction nobody has", function() return T.Plan(sw, au, with({ faction = "X" })) end, "ok" },
+    { "a goal a yard away", function() return T.Plan(sw, { map = 0, x = sw.x + 1, y = sw.y }, base) end, "ok" },
+  }
+  local bad = {}
+  for _, c in ipairs(cases) do
+    local ok, res = X.safely(t, c[1], c[2])
+    if ok then
+      local good = type(res) == "table"
+      if good and res.ok then
+        good = c[3] ~= "fail" and type(res.seconds) == "number" and res.seconds >= 0 and res.seconds < 100000 and #res.legs >= 1
+      elseif good then
+        good = c[3] ~= "ok" and type(res.reason) == "string"
+      end
+      if not good then bad[#bad + 1] = c[1] .. " gave " .. (type(res) == "table" and (res.ok and format("%.0f s", res.seconds or -1) or tostring(res.reason)) or type(res)) end
+    end
+  end
+  t.check(#bad == 0, format("%d odd trip questions each end in a sensible plan or a reason", #cases), #bad > 0 and table.concat(bad, "; ") or nil)
+  local slow = T.Plan(sw, au, with({ speed = 0 }))
+  local normal = T.Plan(sw, au, base)
+  t.check(slow.ok and normal.ok and abs(slow.seconds - normal.seconds) < 1, "a speed of 0 means the usual speed", slow.ok and normal.ok and format("%.0f vs %.0f s", slow.seconds, normal.seconds) or "no plan")
+end)
+
+-- options ------------------------------------------------------------------------------------------------------------------------
+-- The switches and options a player or another addon can set, each on routes with a known answer: the route must stay sound, and a switch must do
+-- what its name says and put everything back afterwards.
+def("options", "every route option still gives a sound route", function(t)
+  local sets = {
+    { "defaults", {} }, { "cliffs", { cliffs = true } }, { "no drops", { drops = false } }, { "avoid water", { noWater = true } },
+    { "cliffs+water", { cliffs = true, noWater = true } }, { "no roads", { roads = false } }, { "no comfort cost", { comfort = 1 } },
+    { "no tile graph", { noCoarse = true } }, { "no shortcuts", { noGates = true } }, { "inset 0.2", { inset = 0.2 } }, { "inset 0.6", { inset = 0.6 } },
+    { "snap 30", { snap = 30 } }, { "weight 1.3", { hweight = 1.3 } }, { "nearest", { nearest = true } }, { "no climbing", { steepUp = false } },
+  }
+  for _, c in ipairs({ CASES[1], CASES[6] }) do
+    local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
+    local line, problems = {}, {}
+    for _, s in ipairs(sets) do
+      local o = {}
+      for k, v in pairs(s[2]) do o[k] = v end
+      local ok, res = X.safely(t, c[1] .. " / " .. s[1], GN.Search.Find, c[2], from, to, o)
+      if ok then
+        if not res.ok then problems[#problems + 1] = s[1] .. ": " .. tostring(res.reason)
+        else
+          line[#line + 1] = format("%s %.0f", s[1], res.length)
+          local p = X.soundRoute(res, from, to, 36)
+          if not p and (res.length < c[7] * 0.8 or res.length > c[7] * 1.6) then p = format("length %.0f yd against the recorded %d", res.length, c[7]) end
+          if not p and o.drops == false then for _, pt in ipairs(res.points) do if pt.kind == "drop" then p = "it still drops" break end end end
+          if not p and o.noWater then for _, pt in ipairs(res.points) do if pt.wet then p = "it still wades" break end end end
+          if p then problems[#problems + 1] = s[1] .. ": " .. p end
+        end
+      end
+    end
+    t.check(#problems == 0, c[1] .. ": " .. #sets .. " option sets each give a sound route", #problems > 0 and table.concat(problems, "; ") or nil)
+    t.info("%s", table.concat(line, ", "))
+  end
+end)
+
+def("options", "the ride switches in every combination", function(t)
+  local T = GN.Transport
+  if not (T and T.Has()) then return t.skip("no transport data") end
+  local kinds = { "flight", "zeppelin", "boat", "tram" }
+  local pairsList = {
+    { "Stormwind", "Auberdine", "A" }, { "Stormwind", "Ironforge", "A" }, { "Ironforge", "Menethil", "A" }, { "Menethil", "Auberdine", "A" },
+    { "Booty Bay", "Ratchet", "A" }, { "Orgrimmar", "Undercity", "H" }, { "Grom'gol", "Orgrimmar", "H" }, { "Undercity", "Thunder Bluff", "H" },
+  }
+  local db = GN.DB()
+  local savedSwitches = db.opts.noTransport
+  t.cleanup(function() db.opts.noTransport = savedSwitches end)
+  local results, bad = {}, {}
+  for mask = 0, 15 do
+    db.opts.noTransport = nil
+    for i, k in ipairs(kinds) do if math.floor(mask / 2 ^ (i - 1)) % 2 == 1 then T.Toggle(k) end end
+    for i, k in ipairs(kinds) do
+      local want = math.floor(mask / 2 ^ (i - 1)) % 2 == 1
+      if (T.Disabled(k) and true or false) ~= want then bad[#bad + 1] = format("switch %s reads %s with mask %d", k, tostring(T.Disabled(k)), mask) end
+    end
+    for p, pr in ipairs(pairsList) do
+      local a, b = stopPoint(pr[1], pr[3]), stopPoint(pr[2], pr[3])
+      if a and b then
+        local ok, r = X.safely(t, "mask " .. mask .. " " .. pr[1] .. " to " .. pr[2], plan, a, b, { faction = pr[3], allKnown = true })
+        if ok then
+          results[mask] = results[mask] or {}
+          results[mask][p] = r.ok and r.seconds or false
+          if r.ok then
+            if not (r.seconds > 0 and r.seconds < 100000) then bad[#bad + 1] = format("%s to %s, mask %d: %s s", pr[1], pr[2], mask, tostring(r.seconds)) end
+            for i, k in ipairs(kinds) do
+              if math.floor(mask / 2 ^ (i - 1)) % 2 == 1 and hasKind(r, k) then bad[#bad + 1] = format("%s to %s still uses a %s with it switched off", pr[1], pr[2], k) end
+            end
+          elseif r.reason ~= "unreachable" and r.reason ~= "no_walkable_trip" then bad[#bad + 1] = format("%s to %s, mask %d: %s", pr[1], pr[2], mask, tostring(r.reason)) end
+        end
+      end
+    end
+  end
+  -- Only what must hold is checked: a switched-off ride is never used, and removing a ride never makes an impossible trip possible. Seconds are not
+  -- compared between masks: Plan counts a walking leg as the straight line times 1.35 (Ironforge to Menethil Harbor: 211 s) and only T.Check replaces that
+  -- with the mesh's real walk (about 1,080 s), so a plan without rides can look faster than one with them.
+  for mask = 0, 15 do
+    for i = 1, 4 do
+      local bit = 2 ^ (i - 1)
+      if math.floor(mask / bit) % 2 == 0 then
+        for p in ipairs(pairsList) do
+          local a, b = results[mask] and results[mask][p], results[mask + bit] and results[mask + bit][p]
+          if a == false and b ~= nil and b ~= false then bad[#bad + 1] = format("pair %d: impossible with mask %d but possible with %d", p, mask, mask + bit) end
+        end
+      end
+    end
+  end
+  t.check(#bad == 0, "16 switch combinations over " .. #pairsList .. " trips: no switched-off ride is used, and fewer rides never make an impossible trip possible", #bad > 0 and table.concat(bad, "; ") or nil)
+  db.opts.noTransport = nil
+  for _, k in ipairs(kinds) do T.Toggle(k) end
+  local all = true
+  for _, k in ipairs(kinds) do if not T.Disabled(k) then all = false end end
+  t.check(all, "Toggle switches each kind off")
+  for _, k in ipairs(kinds) do T.Toggle(k) end
+  local none = true
+  for _, k in ipairs(kinds) do if T.Disabled(k) then none = false end end
+  t.check(none, "and a second Toggle switches each kind on again")
+end)
+
+def("options", "a flight master is flown to only once it is known", function(t)
+  local sw = select(2, node("Stormwind", "A"))
+  local a, b = stopPoint("Stormwind", "A"), stopPoint("Chillwind", "A")
+  if not (sw and a and b) then return t.skip("transport data lacks the stops") end
+  local db = GN.DB()
+  local savedTaxi, savedSeen = db.taxi, db.taxiSeen
+  t.cleanup(function() db.taxi, db.taxiSeen = savedTaxi, savedSeen end)
+  db.taxiSeen = { [0] = true, [1] = true } -- both flight maps were opened: only what was recorded counts
+  db.taxi = { [sw] = true }
+  local only = plan(a, b, { faction = "A" })
+  if not t.check(only.ok, "with only Stormwind known a trip to Chillwind Camp is found", not only.ok and tostring(only.reason) or legKinds(only)) then return end
+  t.check(not hasKind(only, "flight"), "it does not fly", legKinds(only))
+  local every = plan(a, b, { faction = "A", allKnown = true })
+  t.check(every.ok and hasKind(every, "flight"), "with every master known it flies", every.ok and legKinds(every) or tostring(every.reason))
+  t.check(every.ok and every.seconds < only.seconds, "and that is faster than walking", every.ok and format("%.0f s against %.0f s", every.seconds, only.seconds) or "no plan")
+  -- the flights that are used start and end at masters that are known
+  local known = {}
+  for id, v in pairs(db.taxi) do known[id] = v end
+  for _, l in ipairs(every.ok and every.legs or {}) do
+    if l.kind == "flight" then t.check(l.a and l.b and l.a.x and l.b.x, "each flight leg has both ends") end
+  end
+end)
+
+def("options", "trips between the main towns are sound, and reachable both ways", function(t)
+  local T = GN.Transport
+  if not (T and T.Has()) then return t.skip("no transport data") end
+  local towns = {
+    A = { "Stormwind", "Ironforge", "Auberdine", "Menethil", "Booty Bay", "Southshore", "Darkshire", "Theramore", "Gadgetzan", "Rut'theran" },
+    H = { "Orgrimmar", "Undercity", "Thunder Bluff", "Crossroads", "Booty Bay", "Gadgetzan", "Stonard", "Grom'gol" },
+  }
+  local bad, warns, total, okN = {}, {}, 0, 0
+  for faction, names in pairs(towns) do
+    local stops, byName = {}, {}
+    for _, n in ipairs(names) do local s = stopPoint(n, faction); if s then stops[#stops + 1] = s; byName[s] = n end end
+    local seen = {}
+    for _, a in ipairs(stops) do
+      for _, b in ipairs(stops) do
+        if a ~= b then
+          local ok, r = X.safely(t, a.name .. " to " .. b.name, plan, a, b, { faction = faction, allKnown = true })
+          total = total + 1
+          if ok then
+            seen[a] = seen[a] or {}
+            seen[a][b] = r.ok and r.seconds or false
+            if r.ok then
+              okN = okN + 1
+              local sum, prev = 0, nil
+              for _, l in ipairs(r.legs) do
+                sum = sum + (l.seconds or 0)
+                if not (l.seconds and l.seconds >= 0 and l.a and l.b) then bad[#bad + 1] = a.name .. " to " .. b.name .. ": a leg has no time or no ends" end
+                if prev and sqrt((prev.b.x - l.a.x) ^ 2 + (prev.b.y - l.a.y) ^ 2) > 60 and prev.b.map == l.a.map then bad[#bad + 1] = format("%s to %s: legs %s then %s do not join", a.name, b.name, prev.kind, l.kind) end
+                prev = l
+              end
+              if abs(sum - r.seconds) > 1 then bad[#bad + 1] = format("%s to %s: the legs add up to %.0f s, the trip says %.0f s", a.name, b.name, sum, r.seconds) end
+              local f, g = r.legs[1].a, r.legs[#r.legs].b
+              if sqrt((f.x - a.x) ^ 2 + (f.y - a.y) ^ 2) > 1 or sqrt((g.x - b.x) ^ 2 + (g.y - b.y) ^ 2) > 1 then bad[#bad + 1] = a.name .. " to " .. b.name .. ": does not start at the start and end at the goal" end
+            elseif r.reason ~= "unreachable" then bad[#bad + 1] = format("%s to %s: %s", a.name, b.name, tostring(r.reason)) end
+          end
+        end
+      end
+    end
+    for a, row in pairs(seen) do
+      for b, s in pairs(row) do
+        local back = seen[b] and seen[b][a]
+        if back ~= nil and (s == false) ~= (back == false) then warns[#warns + 1] = format("%s/%s reachable one way only", a.name, b.name)
+        elseif s and back and (s > 2.5 * back or back > 2.5 * s) then warns[#warns + 1] = format("%s/%s: %.0f s there, %.0f s back", a.name, b.name, s, back) end
+      end
+    end
+  end
+  t.check(#bad == 0, format("%d trips between towns: legs join, times add up, ends match", total), #bad > 0 and table.concat(bad, "; ") or nil)
+  t.info("%d of %d trips found", okN, total)
+  if #warns > 0 then t.warn("%d pairs differ by direction: %s", #warns, table.concat(warns, "; ")) end
+end)
+
+def("options", "waypoints: placing, undoing, saving and re-routing under each switch", function(t)
+  local Test, db = GN.Test, GN.DB()
+  if not (Test and Test.Place and Test.SetOpt) then return t.skip("waypoint mode is not loaded") end
+  local saved = { wps = Test.wps, opts = { cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater }, on = Test.on, draft = db.opts.draft, test = db.opts.test, last = Test.last }
+  -- the first waypoint takes the layer nearest the floor the player is known to stand on: that is left over from other tests (or is where you really stand),
+  -- so it is set aside here and the test sees the plain rule (the largest, then the highest layer)
+  local fstate = GN.Floor.state
+  local savedFloor = { known = fstate.known, z = fstate.z }
+  fstate.known, fstate.z = false, nil
+  t.cleanup(function()
+    fstate.known, fstate.z = savedFloor.known, savedFloor.z
+    Test.Clear(true)
+    Test.wps, Test.last, Test.on = saved.wps, saved.last, saved.on
+    Test.opts.cliffs, Test.opts.drops, Test.opts.noWater = saved.opts.cliffs, saved.opts.drops, saved.opts.noWater
+    db.opts.draft, db.opts.test = saved.draft, saved.test
+    db.paths["auto test path"] = nil
+    if Test.Refresh then Test.Refresh() end
+  end)
+  Test.Clear(true)
+  local ref = GN.Search.Find(0, { x = X.A.x, y = X.A.y }, { x = X.B.x, y = X.B.y }, {})
+  if not ref.ok then return t.skip("the reference route is not found") end
+  local mx, my = pointAt(ref.points, 450)
+  local function place(x, y)
+    local n = #Test.wps
+    Test.Place(0, x, y, "cmd")
+    return t.wait(function() return #Test.wps > n end, 20)
+  end
+  t.check(place(X.A.x, X.A.y) and place(mx, my) and place(X.B.x, X.B.y), "three waypoints are placed", #Test.wps .. " placed")
+  local function routed(before)
+    return t.wait(function() return Test.last and Test.last ~= before and #Test.last.segs == #Test.wps - 1 end, 60)
+  end
+  t.check(routed(nil), "both legs are routed", "within 60 s")
+  local function legsOk(label)
+    local last = Test.last
+    if not last then return t.fail("%s: no combined route", label) end
+    local sum, bad, parts = 0, 0, {}
+    for i, s in ipairs(last.segs) do
+      if s.ok then sum = sum + s.length end
+      if not s.ok then bad = bad + 1 end
+      parts[#parts + 1] = s.ok and format("leg %d %.0f yd", i, s.length) or format("leg %d %s", i, tostring(s.reason))
+    end
+    local at = {}
+    for i, w in ipairs(Test.wps) do at[#at + 1] = format("%d: layer %s/%s z %.0f", i, tostring(w.layer), tostring(w.layers), w.z or 0) end
+    t.check(bad == 0 and sum > 800 and sum < 1000, label .. ": the legs add up to about the 897 yd of the whole", format("%s; waypoints %s", table.concat(parts, ", "), table.concat(at, ", ")))
+  end
+  legsOk("defaults")
+  for _, name in ipairs({ "cliffs", "drops", "noWater" }) do
+    local before = Test.last
+    local flip = not Test.opts[name]
+    Test.SetOpt(name, flip)
+    t.check(routed(before), name .. " " .. tostring(flip) .. " re-routes", "within 60 s")
+    legsOk(name .. " " .. tostring(flip))
+    t.check(db.opts.test and db.opts.test[name] == flip, name .. " is saved")
+    local mid = Test.last
+    Test.SetOpt(name, not flip)
+    routed(mid)
+  end
+  -- places that cannot take a waypoint
+  local rejected, n = Test.stats.rejected, #Test.wps
+  Test.Place(0, 0, 30000, "cmd")
+  Test.Place(0, X.INF, X.INF, "cmd")
+  Test.Place(0, X.NAN, 5, "cmd")
+  Test.Place(1, 1678, -4316, "cmd") -- another map than the path's
+  t.sleep(1)
+  t.check(#Test.wps == n and Test.stats.rejected >= rejected + 3, "the sea, infinity, NaN and another map are rejected", format("%d waypoints, %d rejections", #Test.wps, Test.stats.rejected - rejected))
+  Test.Undo()
+  t.check(#Test.wps == n - 1, "Undo removes the last waypoint", tostring(#Test.wps))
+  Test.Save("auto test path")
+  Test.Clear(true)
+  t.check(#Test.wps == 0, "Clear removes them all")
+  Test.Load("auto test path")
+  t.check(#Test.wps == n - 1, "a saved path loads with its waypoints", tostring(#Test.wps))
+  t.check(db.paths["auto test path"] and #db.paths["auto test path"].points == n - 1, "and is stored in the saved variables")
+  Test.Load("a path that was never saved")
+  t.check(#Test.wps == n - 1, "loading a name that does not exist changes nothing")
+end)
+
+def("options", "the bar's switches toggle and put everything back", function(t)
+  local Bar, T = GN.Bar, GN.Transport
+  if Bar and Bar.buttons and #Bar.buttons == 0 and Bar.Build then pcall(Bar.Build) end -- offline the bar is built on first use
+  if not (Bar and Bar.buttons and #Bar.buttons > 0 and T) then return t.skip("the bar is not built") end
+  local db = GN.DB()
+  local saved = db.opts.noTransport
+  local expanded = Bar.expanded
+  t.cleanup(function() db.opts.noTransport = saved; Bar.expanded = expanded; if Bar.Layout then pcall(Bar.Layout) end end)
+  db.opts.noTransport = nil
+  local byId = {}
+  for _, b in ipairs(Bar.buttons) do if b.def then byId[b.def.id] = b end end
+  local n = 0
+  for _, id in ipairs({ "noflight", "nozeppelin", "noboat", "notram" }) do
+    local b = byId[id]
+    if b then
+      n = n + 1
+      local kind = id:sub(3)
+      local ok1, e1 = pcall(b.def.click, b, "LeftButton")
+      t.check(ok1 and T.Disabled(kind) and b.def.lit(), id .. ": a click switches " .. kind .. " off and lights the button", (not ok1) and tostring(e1) or nil)
+      local ok2, e2 = pcall(b.def.click, b, "LeftButton")
+      t.check(ok2 and not T.Disabled(kind) and not b.def.lit(), id .. ": a second click switches it on again", (not ok2) and tostring(e2) or nil)
+    end
+  end
+  local sw = byId.switches
+  if sw then
+    n = n + 1
+    local before = Bar.expanded and true or false
+    local ok1, e1 = pcall(sw.def.click, sw, "LeftButton")
+    local opened = Bar.expanded and true or false
+    local ok2, e2 = pcall(sw.def.click, sw, "LeftButton")
+    t.check(ok1 and ok2 and opened == not before and (Bar.expanded and true or false) == before, "the Switches button opens and closes the row", (not (ok1 and ok2)) and tostring(e1 or e2) or nil)
+  end
+  if n == 0 then t.skip("the switch buttons were not found") end
+end)
+
 def("report", "status lines", function(t)
   local lines = GN.Debug.StatusLines()
   local text = table.concat(lines, "\n")

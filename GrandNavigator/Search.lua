@@ -707,6 +707,7 @@ local function findImpl(map, from, to, opts)
       -- the tile graph is only a hint: before saying unreachable, a bounded real search (a graph that is wrong must not block a route that exists)
       local r = findImpl(map, from, to, copyOpts(opts, { noCoarse = true, limit = 40000, maxMs = 4000 }))
       if r.ok then r.coarseWrong = true return r end
+      if r.reason == "start_off_mesh" or r.reason == "goal_off_mesh" then return r end -- an end that is not on the mesh is not 'unreachable'
       if r.reason == "limit" then
         -- the bounded check ran out of steps or time (cold tiles decode slowly): that proves nothing, so search properly without the tile graph
         local full = findImpl(map, from, to, copyOpts(opts, { noCoarse = true }))
@@ -776,8 +777,32 @@ local function findImpl(map, from, to, opts)
   return c
 end
 
+-- Numbers a caller passes in opts are kept inside a range the search can honour: NaN and infinity are dropped (the default applies; NaN never counts down
+-- to its end), a size beyond the range is pulled to its edge (a snap of 1e9 yd would read every tile of the map).
+local BOUNDS = { limit = { 1, 2000000 }, maxMs = { 1, 600000 }, inset = { 0, 50 }, snap = { 0, 200 }, hweight = { 0.1, 10 } }
+function Search.SaneOpts(opts)
+  local out
+  for _, k in ipairs({ "limit", "maxMs", "inset", "snap", "swim", "hweight", "deadline", "comfort" }) do
+    local v = opts[k]
+    if v ~= nil then
+      local fix = v
+      local b = BOUNDS[k]
+      if not GN.GoodNumber(v) then fix = nil elseif b then fix = v < b[1] and b[1] or (v > b[2] and b[2] or v) end
+      if fix ~= v then out = out or copyOpts(opts, {}); out[k] = fix end
+    end
+  end
+  return out or opts
+end
+
 -- The public search: the route it returns is finished (smoothed and water-sampled); the searches it compared on the way were not.
 function Search.Find(map, from, to, opts)
+  if (opts ~= nil and type(opts) ~= "table") or type(from) ~= "table" or type(to) ~= "table" or type(from.x) ~= "number" or type(from.y) ~= "number"
+    or type(to.x) ~= "number" or type(to.y) ~= "number" then
+    return { ok = false, reason = "bad_args" }
+  end
+  if not GN.GoodXY(from.x, from.y) then return { ok = false, reason = "start_off_mesh" } end
+  if not GN.GoodXY(to.x, to.y) then return { ok = false, reason = "goal_off_mesh" } end
+  if opts then opts = Search.SaneOpts(opts) end
   local r = findImpl(map, from, to, opts)
   if r.finish then r.finish() end
   return r

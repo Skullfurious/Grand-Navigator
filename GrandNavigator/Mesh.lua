@@ -551,6 +551,7 @@ Mesh.LAYER_GAP = LAYER_GAP
 -- to a wall stands in the baked margin of their own layer, where only the layer below or above has a polygon under the exact point).
 Mesh.OFF_LAYER = 3 -- yards a height may differ from the polygons under a point before polygons nearby are looked at too
 function Mesh.Candidates(map, x, y, z, snap, all)
+  if not GN.GoodXY(x, y) then return {} end -- NaN, infinity or text would make the tile loop below endless
   snap = snap or 0
   local out, seen = {}, {}
   local r0, c0 = Mesh.TileOf(x - snap, y - snap)

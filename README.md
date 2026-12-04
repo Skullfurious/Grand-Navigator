@@ -95,7 +95,7 @@ A route stays on one map. A `to` on another map gives `reason = "other_map"`; us
 | Field | Meaning |
 |---|---|
 | `ok` | `true` when a route was found. |
-| `reason` | When not ok: `no_position` (a nil `from` while the client hides the player's position, as in combat or an instance), `bad_args`, `other_map`, `no_data` (no mesh installed), `start_off_mesh`, `goal_off_mesh`, `unreachable`, `limit` (the search ran out of steps or time, so a route may still exist; check `res.limited`), `tile_missing`, `error`. |
+| `reason` | When not ok: `no_position` (a nil `from` while the client hides the player's position, as in combat or an instance), `bad_args` (a point that is not a table of finite numbers - NaN, infinity and text are refused - a map that is not a number, or options that are not a table), `other_map`, `no_data` (no mesh installed), `start_off_mesh`, `goal_off_mesh`, `unreachable`, `limit` (the search ran out of steps or time, so a route may still exist; check `res.limited`), `tile_missing`, `error`. |
 | `points` | `{ { x, y, z, kind, wet }, ... }` from start to goal. `kind` is `nil` for a corner, `"drop"` where a fall starts and `"land"` where it ends (do not draw a line between those two). `wet` is true on points in water. |
 | `length`, `length3d` | Yards along the route, flat and with height. |
 | `partial` | Yards short of the goal, with `nearest = true`. |
@@ -148,6 +148,7 @@ GrandNavigatorAPI.On("destination", function(dest) end)                  -- a de
 GrandNavigatorAPI.On("arrived", function() end)                          -- the player reached the goal
 GrandNavigatorAPI.Off(h)
 ```
+`On` returns `nil` for any other event name or for a handler that is not a function. A handler that raises an error is skipped and the others still run.
 
 Handlers run in protected calls, so an error in yours does not stop the others or Grand Navigator. The line that follows the player is not an event; read `GrandNavigatorAPI.Current()` or `GrandNavigatorAPI.Aim()` when you need it.
 

@@ -240,6 +240,10 @@ local function pairKey(a, b) return id(a) .. ">" .. id(b) end
 -- from, to = { map, x, y [, z] }. opts: speed (yd/s), faction ("A", "H", ""), forbid[pairKey] = true (no walking between two stops),
 -- noFlight, noRides, allKnown (treat every flight master as discovered). The result lists the continents whose flight masters were assumed (assumed).
 function T.Plan(from, to, opts)
+  if type(from) ~= "table" or type(to) ~= "table" or type(from.map) ~= "number" or type(to.map) ~= "number" or not GN.GoodXY(from.x, from.y) or not GN.GoodXY(to.x, to.y)
+    or (opts ~= nil and type(opts) ~= "table") then
+    return { ok = false, reason = "bad_args" }
+  end
   opts = opts or {}
   local data = loadData()
   if not data then return { ok = false, reason = "no_data" } end
@@ -248,9 +252,11 @@ function T.Plan(from, to, opts)
   local assumed = {}
   for m in pairs(assume) do assumed[#assumed + 1] = m end
   table.sort(assumed)
-  local faction = opts.faction or playerFaction()
+  local faction = opts.faction
+  if faction ~= "A" and faction ~= "H" and faction ~= "" then faction = playerFaction() end -- anything else would build a graph for nobody
   local g = graphFor(faction, known, assume, asig)
-  local speed = opts.speed or T.Speed()
+  local speed = opts.speed
+  if not (GN.GoodNumber(speed) and speed > 0) then speed = T.Speed() end -- zero, negative or NaN would give an endless or negative trip time
   local V = g.V
   local S = { kind = "start", map = from.map, x = from.x, y = from.y, z = from.z, name = "start" }
   local G = { kind = "goal", map = to.map, x = to.x, y = to.y, z = to.z, name = "goal" }
@@ -679,7 +685,9 @@ function T.CleanTrip(res)
 end
 -- kind: "walk" (walk it with API.Route), "flight", "boat", "zeppelin", "tram", "portal", "lift". seconds include the wait.
 function GN.API.Trip(from, to, opts, callback)
-  if type(from) ~= "table" or type(to) ~= "table" or not (from.map and to.map and from.x and from.y and to.x and to.y) then
+  if type(callback) ~= "function" then callback = nil end
+  if type(from) ~= "table" or type(to) ~= "table" or type(from.map) ~= "number" or type(to.map) ~= "number" or not GN.GoodXY(from.x, from.y) or not GN.GoodXY(to.x, to.y)
+    or (opts ~= nil and type(opts) ~= "table") then
     if callback then callback({ ok = false, reason = "bad_args" }) end
     return
   end

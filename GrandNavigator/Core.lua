@@ -208,7 +208,7 @@ end
 
 -- Abandons a job: it is dropped at the next frame and its done callback never runs.
 function GN.Cancel(job)
-  if job then job.cancelled = true end
+  if type(job) == "table" then job.cancelled = true end
 end
 
 function GN.Run(fn, done)
@@ -260,6 +260,12 @@ local function readable(v)
   if issecretvalue and issecretvalue(v) then return nil end
   return v
 end
+
+-- A usable coordinate: a finite number inside the world (the 64 x 64 tile grid is about 34000 yd across). nil, text, NaN and infinity are not. A start at
+-- minus infinity once sent Mesh.Candidates round a tile loop that never ends, and a saved destination like that would have done it again after every /reload.
+local WORLD_EDGE = 40000
+function GN.GoodNumber(v) return type(v) == "number" and v - v == 0 and v > -WORLD_EDGE and v < WORLD_EDGE end
+function GN.GoodXY(x, y) return GN.GoodNumber(x) and GN.GoodNumber(y) end
 
 -- Restricted: the client hides positions, speeds and more from addons in combat and inside dungeons, raids, battlegrounds and arenas (secret values), and
 -- any comparison on them raises an error. Grand Navigator pauses everything that reads the player there: no planning, no tracking, nothing drawn. It

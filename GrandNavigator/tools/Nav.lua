@@ -340,7 +340,10 @@ local function plan(first)
   end)
 end
 
+-- Returns true, or false and "bad_args" when the destination is not a map and a finite point (the current route and destination stay as they were).
 function Nav.GoTo(map, x, y, z, src)
+  if type(map) ~= "number" or not GN.GoodXY(x, y) then return false, "bad_args" end
+  if z ~= nil and not GN.GoodNumber(z) then z = nil end
   if src ~= "trip" and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
   Overlay.Clear("route")
@@ -353,6 +356,7 @@ function Nav.GoTo(map, x, y, z, src)
   GN.API.Fire("destination", GN.API.Current() and GN.API.Current().destination)
   plan(true)
   Nav.Install()
+  return true
 end
 
 function Nav.Stop(quiet)
@@ -534,6 +538,7 @@ GN.On("PLAYER_ENTERING_WORLD", function()
     if Nav.dest or not GN.DB().dest then return end
     local map = GN.PlayerWorld()
     local dd = GN.DB().dest
+    if type(dd) ~= "table" or type(dd.map) ~= "number" or not GN.GoodXY(dd.x, dd.y) then GN.DB().dest = nil return end -- a damaged save is dropped, not replayed on every login
     if map and map == dd.map then
       P("autopath: carrying on to map %s", GN.Zone(dd.map, dd.x, dd.y) or "?")
       Nav.GoTo(dd.map, dd.x, dd.y, dd.z, dd.src)
