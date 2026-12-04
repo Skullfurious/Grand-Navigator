@@ -21,6 +21,7 @@ New
 - Suite window opens from the bar and from /gn suite; /gn quick prints the five offline-comparison routes.
 
 Fixed
+- Secret values: the carried-by-vehicle check compared the character's own speed, which the client hides in some situations ("attempt to compare local 'own' (a secret number value)" at Nav.lua:31, repeated every half second). A hidden speed, taxi flag or falling flag now reads as unknown and the check skips the speed test; /gn debug's speed line does the same. A new nav test covers a hidden speed.
 - Water under docks: when every polygon under a point is more than 3 yd above or below the height asked for (a dock over the sea, a bridge over a road), the nearest polygons within the snap distance are candidates too, so a route starts on the deck instead of wading from the seabed. The wet/dry flag of a route point now uses the corridor polygon nearest the route's height at that spot, not the first one found. The Theramore dock route no longer starts 140 yd in the water. About 15 docks were affected.
 - The trip status under the bar is short ("Boat to Theramore  2:10"); the full leg text still goes to chat.
 - Latency and memory: the search's route smoothing and water sampling run once, on the route that is returned (they ran for every search whose route was compared and dropped), and test each sample against the few polygons near it instead of the whole corridor. Orgrimmar to Crossroads takes 1.4 s of CPU offline (2.8 s before), Chillwind Camp 3.6 s (5.9 s).

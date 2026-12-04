@@ -28,13 +28,21 @@ local function sampleCarriedWith(now, map, px, py, own, taxi, falling)
   if not map then return end
   if cpx and cmap == map then
     local v = sqrt((px - cpx) ^ 2 + (py - cpy) ^ 2) / (now - cpt)
-    if v > 4 and own < 1 and not falling then carriedUntil = now + 2 end
+    if v > 4 and own and own < 1 and not falling then carriedUntil = now + 2 end -- own is nil when the client hides it
   end
   cpx, cpy, cpt, cmap = px, py, now, map
 end
+-- The client hides some values from addons (secret values: speed in combat or instances, for one) and any comparison on them raises an error.
+-- A hidden value reads as nil, which sampleCarriedWith treats as "unknown".
+local function open(v)
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
 local function sampleCarried()
   local map, px, py = GN.PlayerWorld()
-  sampleCarriedWith(GetTime(), map, px, py, GetUnitSpeed and GetUnitSpeed("player") or 0, UnitOnTaxi and UnitOnTaxi("player"), IsFalling and IsFalling())
+  local own = 0
+  if GetUnitSpeed then own = open(GetUnitSpeed("player")) end
+  sampleCarriedWith(GetTime(), map, px, py, own, UnitOnTaxi and open(UnitOnTaxi("player")), IsFalling and open(IsFalling()))
 end
 local function isCarried(now) return (now or GetTime()) < carriedUntil end
 function Nav.IsCarried() return isCarried() end

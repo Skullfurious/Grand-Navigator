@@ -608,6 +608,7 @@ function Debug.BadRoute(note)
       if _G[f] and _G[f]() then flags[#flags + 1] = f:sub(3) end
     end
     local speed = GetUnitSpeed and select(2, GetUnitSpeed("player"))
+    if issecretvalue and issecretvalue(speed) then speed = nil end
     L("YOU ARE AT map coordinates %s (the numbers under your minimap)", GN.Zone(map, px, py) or "unknown")
     L("position: map %s  x %.2f  y %.2f   facing %s rad (%s deg clockwise from north)  speed %s yd/s  %s", tostring(map), px, py,
       facing and format("%.3f", facing) or "?", cw and format("%.0f", cw) or "?", speed and format("%.1f", speed) or "?", #flags > 0 and table.concat(flags, ",") or "on foot")
