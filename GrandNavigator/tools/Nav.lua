@@ -72,7 +72,14 @@ local function statusUpdate()
     f:Show()
   else
     status.state = nil
-    f:Hide()
+    local trip = GN.Transport and GN.Transport.StatusText and GN.Transport.StatusText()
+    if trip then
+      f.text:SetText(trip)
+      f.text:SetTextColor(0.5, 0.8, 1)
+      f:Show()
+    else
+      f:Hide()
+    end
   end
 end
 function Nav.Status(state, text, seconds)
@@ -80,7 +87,7 @@ function Nav.Status(state, text, seconds)
   if state == "calc" then status.t0 = GetTime() else status.untilT = GetTime() + (seconds or 5) end
   if not statusFrame and CreateFrame then
     local f = CreateFrame("Frame", "GrandNavigatorStatus", UIParent)
-    f:SetSize(520, 24)
+    f:SetSize(760, 24)
     f:SetPoint("TOP", UIParent, "TOP", 0, -110)
     f:SetFrameStrata("HIGH")
     f.bg = f:CreateTexture(nil, "BACKGROUND")

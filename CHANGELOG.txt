@@ -16,6 +16,7 @@ New
 - Suite window opens from the bar and from /gn suite; /gn quick prints the five offline-comparison routes.
 
 Fixed
+- Trip times are shown: the whole plan with each leg's time is printed when a trip starts, and the status line keeps the current leg with the time left in the trip.
 - Trips: after flight masters on one continent were recorded, the planner stopped assuming any on the other. A continent is now assumed fully discovered until its flight map has been opened or one of its masters is recorded.
 - Pins on another continent are planned as trips instead of stopping the route.
 - Stopping a route now cancels the trip search and the leg previews and clears the "calculating" line.

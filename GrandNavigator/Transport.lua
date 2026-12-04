@@ -370,13 +370,15 @@ local function playerDist(p)
   return sqrt((x - p.x) ^ 2 + (y - p.y) ^ 2)
 end
 
-local function legText(l, i, n)
+local function legText(l, i, n, legs)
   local from, to = legName(l.a), legName(l.b)
-  local head = string.format("Trip %d/%d: ", i, n)
-  if l.kind == "walk" then return head .. string.format("walk to %s (about %.0f yd)", to, l.yards or 0) end
+  local left = 0
+  for q = i, n do left = left + (legs[q].seconds or 0) end
+  local head = string.format("Trip %d/%d (%s left): ", i, n, mmss(left))
+  if l.kind == "walk" then return head .. string.format("walk to %s (about %.0f yd, %s)", to, l.yards or 0, mmss(l.seconds or 0)) end
   if l.kind == "flight" then return head .. string.format("fly from %s to %s (about %s): talk to the flight master", from, to, mmss(l.seconds or 0)) end
   if l.kind == "portal" then return head .. string.format("take the portal at %s to %s", from, to) end
-  return head .. string.format("take the %s at %s to %s (wait about %s, then ride)", l.kind, from, to, mmss(l.wait or 0))
+  return head .. string.format("take the %s at %s to %s (wait about %s, then ride %s)", l.kind, from, to, mmss(l.wait or 0), mmss(l.ride or ((l.seconds or 0) - (l.wait or 0))))
 end
 
 -- Drawing the whole trip: rides as straight green lines with their duration, the walking legs after the first as searched routes (yellow, blue in water).
@@ -516,7 +518,8 @@ local function advance()
     if GN.Nav and GN.Nav.Status then GN.Nav.Status("done", "Trip finished", 6) end
     return
   end
-  local text = legText(l, follow.i, #follow.legs)
+  local text = legText(l, follow.i, #follow.legs, follow.legs)
+  follow.text = text
   GN.Print(text)
   if GN.Nav and GN.Nav.Status then GN.Nav.Status("info", text, 1800) end
   if l.kind == "walk" and GN.Nav and GN.Nav.GoTo then
@@ -529,6 +532,8 @@ end
 function T.Follow(res)
   if not (res and res.ok and res.legs and #res.legs > 0) then return false end
   follow = { legs = res.legs, i = 0 }
+  GN.Print("Trip plan, about %s in all:", mmss(res.seconds or 0))
+  for _, line in ipairs(T.Describe(res)) do GN.Print("  " .. line) end
   drawTrip(res.legs)
   advance()
   return true
@@ -545,6 +550,8 @@ function T.StopFollow()
 end
 
 function T.Following() return follow end
+-- The line for the leg being followed (with the time left in the whole trip); the status line shows it whenever nothing else is being reported.
+function T.StatusText() return follow and follow.text end
 
 if CreateFrame then
   local acc = 0
