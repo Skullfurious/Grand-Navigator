@@ -18,8 +18,24 @@ Nav.dest = nil        -- { map, x, y, z, failed }
 
 local planning, lastPlan, lastX, lastY = false, 0, nil, nil
 function Nav.Planning() return planning end
--- On a flight path the player is carried far from any walking route: nothing is re-planned until they land.
-local function onTaxi() return UnitOnTaxi ~= nil and UnitOnTaxi("player") and true or false end
+-- Carried: on a flight path, or on a boat, zeppelin or tram. The player's position then changes while the character itself is not moving (the game
+-- reports its own speed as 0), so a walking route from there leads into the sea or across the continent. Nothing is planned until they are set down.
+local carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil
+local function sampleCarried()
+  local now = GetTime()
+  if UnitOnTaxi and UnitOnTaxi("player") then carriedUntil, cpx = now + 2, nil return end
+  if cpx and now - cpt < 0.5 then return end
+  local map, px, py = GN.PlayerWorld()
+  if not map then return end
+  if cpx and cmap == map then
+    local v = sqrt((px - cpx) ^ 2 + (py - cpy) ^ 2) / (now - cpt)
+    local own = GetUnitSpeed and GetUnitSpeed("player") or 0
+    if v > 4 and own < 1 and not (IsFalling and IsFalling()) then carriedUntil = now + 2 end
+  end
+  cpx, cpy, cpt, cmap = px, py, now, map
+end
+local function isCarried() return GetTime() < carriedUntil end
+function Nav.IsCarried() return isCarried() end
 
 local function opts(log)
   local o = GN.Test and GN.Test.opts or {}
@@ -116,7 +132,13 @@ end
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
-  if not first and onTaxi() then return end
+  if isCarried() and d.src ~= "trip" then
+    if first then
+      d.waitLand = true -- planned as soon as the player is set down
+      Nav.Status("info", "Waiting until you are off the boat or flight path to plan the route", 600)
+    end
+    return
+  end
   local map, px, py = GN.PlayerWorld()
   if not map then return end
   local TR = GN.Transport
@@ -349,15 +371,23 @@ function Nav.Install()
   if Nav.frame or not CreateFrame then return end
   Nav.frame = CreateFrame("Frame")
   local acc, lastDrawX, lastDrawY = 0, nil, nil
+  local sacc = 0
   Nav.frame:SetScript("OnUpdate", function(_, dt)
+    sacc = sacc + dt
+    if sacc >= 0.5 then sacc = 0; sampleCarried() end
     local d = Nav.dest
     if not d then Nav.score = nil return end
-    if onTaxi() then return end
+    if isCarried() then return end
     acc = acc + dt
     if acc < 0.1 or planning then return end
     acc = 0
     local map, px, py = GN.PlayerWorld()
     if not map then return end
+    if d.waitLand then
+      d.waitLand = nil
+      Nav.Status(nil)
+      return plan(true)
+    end
     local route = GN.lastRoute
     local timeUp = GetTime() - lastPlan >= Nav.EVERY
     if not (route and route.ok and route.points) then
@@ -398,6 +428,7 @@ end
 
 -- After a /reload or login the saved destination is routed again (a pin only if it is still set). Waits a moment for the player
 -- position and map data to be ready.
+GN.On("PLAYER_LOGIN", function() Nav.Install() end) -- the carried-by-a-vehicle check runs from login
 GN.On("PLAYER_ENTERING_WORLD", function()
   local d = GN.DB().dest
   if not d or Nav.dest then return end

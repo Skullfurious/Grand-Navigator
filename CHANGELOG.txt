@@ -20,7 +20,7 @@ Fixed
 - Trips: after flight masters on one continent were recorded, the planner stopped assuming any on the other. A continent is now assumed fully discovered until its flight map has been opened or one of its masters is recorded.
 - Pins on another continent are planned as trips instead of stopping the route.
 - Stopping a route now cancels the trip search and the leg previews and clears the "calculating" line.
-- The route is no longer re-planned while on a flight path.
+- The route is no longer re-planned while the player is carried: on a flight path, a boat, a zeppelin or the tram. Carried is detected from the taxi flag or from moving faster than the player's own movement speed. A destination set while carried is planned once the player is set down. This also stops walking routes being drawn across the sea from a moving boat.
 - A pin on unreachable ground costs one search instead of two.
 - Trip leg previews start after the autopath's own search, skip the audit, and the trip planner yields to the frame while it works.
 - A timeout in the bounded "unreachable" check no longer reports a goal as unreachable.
