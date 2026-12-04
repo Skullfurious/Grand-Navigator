@@ -21,20 +21,22 @@ function Nav.Planning() return planning end
 -- Carried: on a flight path, or on a boat, zeppelin or tram. The player's position then changes while the character itself is not moving (the game
 -- reports its own speed as 0), so a walking route from there leads into the sea or across the continent. Nothing is planned until they are set down.
 local carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil
-local function sampleCarried()
-  local now = GetTime()
-  if UnitOnTaxi and UnitOnTaxi("player") then carriedUntil, cpx = now + 2, nil return end
+-- now: clock seconds; own: the character's own movement speed; taxi: on a flight path; falling: in free fall
+local function sampleCarriedWith(now, map, px, py, own, taxi, falling)
+  if taxi then carriedUntil, cpx = now + 2, nil return end
   if cpx and now - cpt < 0.5 then return end
-  local map, px, py = GN.PlayerWorld()
   if not map then return end
   if cpx and cmap == map then
     local v = sqrt((px - cpx) ^ 2 + (py - cpy) ^ 2) / (now - cpt)
-    local own = GetUnitSpeed and GetUnitSpeed("player") or 0
-    if v > 4 and own < 1 and not (IsFalling and IsFalling()) then carriedUntil = now + 2 end
+    if v > 4 and own < 1 and not falling then carriedUntil = now + 2 end
   end
   cpx, cpy, cpt, cmap = px, py, now, map
 end
-local function isCarried() return GetTime() < carriedUntil end
+local function sampleCarried()
+  local map, px, py = GN.PlayerWorld()
+  sampleCarriedWith(GetTime(), map, px, py, GetUnitSpeed and GetUnitSpeed("player") or 0, UnitOnTaxi and UnitOnTaxi("player"), IsFalling and IsFalling())
+end
+local function isCarried(now) return (now or GetTime()) < carriedUntil end
 function Nav.IsCarried() return isCarried() end
 
 local function opts(log)
@@ -340,22 +342,27 @@ end
 Nav.score = nil
 Nav.REPAIR = 45
 local offTicks = 0
-local function repair(route, bi, px, py)
-  local d = Nav.dest
-  local base = route.base
-  -- the target lies REPAIR yards along the line from where you left it, inside a long segment when need be (a corner 300 yd ahead made this a 430 yd search)
-  local acc, tj, target = 0, bi + 1, nil
-  while tj < #base do
-    local a, b = base[tj], base[tj + 1]
-    local seg = sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
+-- The point `Nav.REPAIR` yards along the line from q, the nearest point of segment bi to the player (inside a long segment when need be; a corner 300 yd
+-- ahead made a 45 yd repair a 430 yd search). Returns the point and the index of the last line point before it, or nil when less than that is left.
+local function repairTarget(base, bi, q)
+  local from = q or base[bi]
+  local cx, cy, cz, acc = from.x, from.y, from.z or 0, 0
+  for j = bi + 1, #base do
+    local b = base[j]
+    local seg = sqrt((b.x - cx) ^ 2 + (b.y - cy) ^ 2)
     if acc + seg >= Nav.REPAIR then
       local u = seg > 0 and (Nav.REPAIR - acc) / seg or 0
-      target = { x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u, z = (a.z or 0) + ((b.z or 0) - (a.z or 0)) * u }
-      break
+      return { x = cx + (b.x - cx) * u, y = cy + (b.y - cy) * u, z = cz + ((b.z or 0) - cz) * u }, j - 1
     end
     acc = acc + seg
-    tj = tj + 1
+    cx, cy, cz = b.x, b.y, b.z or 0
   end
+end
+
+local function repair(route, bi, px, py, q)
+  local d = Nav.dest
+  local base = route.base
+  local target, tj = repairTarget(base, bi, q)
   if not target then return plan(false) end -- less than REPAIR yards of line left
   planning = true
   planSince, planKind = GetTime(), "repair"
@@ -380,6 +387,14 @@ local function repair(route, bi, px, py)
     Overlay.Set("route", new, { map = route.map, dots = "ends", thick = 1.2, plain = true })
   end)
 end
+
+-- Internals the automatic tests call (tools/AutoTest.lua).
+Nav.Test = {
+  along = along, repairTarget = repairTarget,
+  sample = sampleCarriedWith, isCarried = isCarried,
+  resetCarried = function() carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil end,
+  planInfo = function() return planning, planKind, planSince end,
+}
 
 function Nav.Install()
   if Nav.frame or not CreateFrame then return end
@@ -436,7 +451,7 @@ function Nav.Install()
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
     if off > Nav.OFF then
       offTicks = offTicks + 1
-      if offTicks >= 3 then offTicks = 0; return repair(route, bi, px, py) end
+      if offTicks >= 3 then offTicks = 0; return repair(route, bi, px, py, q) end
       return
     end
     offTicks = 0

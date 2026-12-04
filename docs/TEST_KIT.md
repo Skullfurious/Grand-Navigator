@@ -28,6 +28,21 @@ Each waypoint is snapped onto the mesh. Where layers stack at a spot (a bridge o
 ## `/diag`
 Runs every check that can run from here and opens the report (also saved to `GrandNavigatorDB.diag`): client API, data, position source (map position vs UnitPosition), axis frame, click and projection maths, click hooks, action bar, tile decode time and memory, the layers under you, the five built-in test routes against their offline results, a route from where you stand, and a list of any camera or cursor functions the client exposes.
 
+## `/gn auto` (automatic tests)
+Checks that need nobody to judge them, next to the manual Test suite. `/gn auto` runs the quick set (a minute or two), `/gn auto full` adds the slow routes and the watchdog test (the bar's **Auto tests** button does the same: left-click quick, right-click full), `/gn auto <group>` runs one group, `/gn auto list` names every test. The report opens in a copy window and is saved in `GrandNavigatorDB.auto`; paste it or `/reload` and tell Claude.
+
+| Group | What it checks |
+|---|---|
+| data | mesh, coarse graph, shortcut table, road and transport data are loaded; a tile decodes |
+| engine | eleven recorded routes (length within 3%, search steps against the record, every yard of the route on the mesh), a route back, a step-limited search ending at the closest spot, one deadline per search call |
+| jobs | frame slicing hands results back, a cancelled job never reports, an error is reported, the frame budget grows with a job's age |
+| nav | where you stand along a line, the repair target, being carried (boat, flight, mount, fall), then a simulated walk: follow the line to the pin, leave it and repair, a boat ride, stopping mid-search, a repair that never answers (watchdog) |
+| trip | a boat trip for Alliance, no Horde rides for Alliance, the switches, the per-continent flight assumption, repeatable plans, cancel |
+| report | the status lines and the bad-route report (the test's own report is removed from the saved ones) |
+| env | Lua memory, tile cache size, frame rate |
+
+Results are PASS, WARN (a value drifted but is still near the record), FAIL, SKIP (a trip is being followed) or INFO (timings for the log). The `nav` group moves a simulated player: stand still and set no pin while it runs; your destination is paused and restored afterwards. The same file runs offline: `python3 auto_run.py [quick|full|group]` in the harness folder runs it against the real data with a simulated clock and exits 1 on any failure. Lengths and step counts were recorded on 2026-12-04; after a deliberate engine change, rerun the harness and update `CASES` in `tools/AutoTest.lua`.
+
 ## `/debug`
 Toggle. First call starts recording: everything the addon prints, every audit record, your position and floor each second, clicks, events, Lua errors that mention Grand Navigator, and a walk recording. Second call stops and opens the log in a copy window (Ctrl+A, Ctrl+C). Also saved to `GrandNavigatorDB.debug`.
 

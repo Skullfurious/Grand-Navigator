@@ -28,4 +28,5 @@ Tools\Nav.lua
 Tools\Debug.lua
 Tools\Commands.lua
 Tools\Suite.lua
+Tools\AutoTest.lua
 Tools\Bar.lua

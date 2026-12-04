@@ -13,6 +13,7 @@ New
 - Flight masters are recorded when the taxi map opens, with a chat line giving the count.
 - Bad-route reports and /gn status list the unlocked flight paths by name, and the continents whose flight paths are assumed unlocked.
 - Test switches and buttons: No flights, No zeppelins, No boats, No tram.
+- Automatic tests: /gn auto and the Auto tests button run data, engine, job, autopath (simulated walk), trip and report checks and end in a report to copy; the same file runs offline in the harness.
 - Routes are drawn on the map they were planned on, so legs on the other continent show.
 - Suite window opens from the bar and from /gn suite; /gn quick prints the five offline-comparison routes.
 
@@ -23,7 +24,7 @@ Fixed
 - Stopping a route now cancels the trip search and the leg previews and clears the "calculating" line.
 - The route is no longer re-planned while the player is carried: on a flight path, a boat, a zeppelin or the tram. Carried is detected from the taxi flag or from moving faster than the player's own movement speed. A destination set while carried is planned once the player is set down. This also stops walking routes being drawn across the sea from a moving boat.
 - A pin on unreachable ground costs one search instead of two.
-- Route repair searches for a point 45 yd along the line, inside a long segment when need be. It used the next corner, which could be 300 yd ahead and turned a 45 yd repair into a 430 yd search.
+- Route repair searches for a point 45 yd along the line from where you stand, inside a long segment when need be. It counted the 45 yd from the next corner, which could be 300 yd ahead and turned a 45 yd repair into a search of 290 to 430 yd.
 - One call to Search.Find has one deadline: the corridor search, the search without the corridor and the down-only search no longer each get their own full time limit.
 - A route search that has not answered in 90 s, a trip search in 60 s or a repair in 8 s is stopped and reported instead of leaving the autopath waiting.
 - Bad-route reports show how many searches are running, how long the oldest has run and its progress in steps.

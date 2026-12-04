@@ -1,0 +1,713 @@
+-- Grand Navigator automatic tests: checks that run by themselves, one after another, and end in a report to copy (and saved in GrandNavigatorDB.auto).
+-- They sit next to the manual Test suite (tools/Suite.lua), which needs a person to judge each route. These need nobody to judge anything: every check
+-- has a number or a yes/no behind it. The same file runs offline in the test harness (gn-tools/harness/auto_run.py), so a change can be checked there
+-- before it is played in game.
+--
+--   /gn auto            the quick tests (a minute or two)
+--   /gn auto full       also the slow routes and the watchdog test
+--   /gn auto <group>    only data, engine, jobs, nav, trip, report or env
+--   /gn auto list       the tests
+--
+-- Groups: data (what is loaded), engine (routes with recorded lengths and step counts, partial routes, the search deadline), jobs (frame slicing, cancel,
+-- errors), nav (the autopath's helpers and a simulated walk: following a line, repair, being carried, cancel, watchdog), trip (the trip planner),
+-- report (status lines and the bad-route report), env (memory, tiles, frame rate).
+--
+-- The nav group moves a simulated player: GN.PlayerWorld and the speed functions are replaced while it runs and put back afterwards, so stand still and do
+-- not set a pin while it runs. Your own destination is paused and restored. Baselines (lengths and steps) were recorded on 2026-12-04 by the offline
+-- harness; when the engine changes on purpose, rerun the harness and update CASES.
+
+local GN = GrandNavigator
+local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "trip", "report", "env" } }
+GN.Auto = Auto
+local format, floor, sqrt, abs, min, max = string.format, math.floor, math.sqrt, math.abs, math.min, math.max
+local clock = GN.clock
+local P = GN.Print
+
+-- Registering tests --------------------------------------------------------------------------------------------------------------
+-- def(group, name, fn, slow): fn(t) runs in its own coroutine inside a job, so it may t.wait() and call anything that yields.
+local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group = group, name = name, fn = fn, slow = slow } end
+
+-- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
+local CASES = {
+  { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 897, 529 },
+  { "Duskwood ore on a hill", 0, -10960, -192, -10935, -128, 98, 289 },
+  { "Log case 4", 0, -10314, 531, -10323, 488, 44, 3 },
+  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 198, 1119 },
+  { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 858, 1025 },
+  { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1366, 4328 },
+  { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4071, 1018 },
+  { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3141, 20343 },
+  { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2475, 131661, slow = true },
+  { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 5664, 38211, slow = true },
+  { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5246, 85436, slow = true },
+}
+Auto.cases = CASES
+
+-- The test context -----------------------------------------------------------------------------------------------------------------
+local function newContext(test, sink)
+  local t = { cleanups = {} }
+  local function add(status, fmt, ...)
+    local text = select("#", ...) > 0 and format(fmt, ...) or fmt
+    sink[#sink + 1] = { status = status, group = test.group, name = test.name, text = text }
+  end
+  t.pass = function(...) add("PASS", ...) end
+  t.fail = function(...) add("FAIL", ...) end
+  t.warn = function(...) add("WARN", ...) end
+  t.info = function(...) add("INFO", ...) end
+  t.skip = function(...) add("SKIP", ...) end
+  -- check(cond, label, detail): a PASS line or a FAIL line
+  t.check = function(cond, label, detail)
+    add(cond and "PASS" or "FAIL", "%s%s", label, detail and (": " .. detail) or "")
+    return cond and true or false
+  end
+  -- near(value, expected, tolerance as a fraction, label): PASS within a fifth of the tolerance, WARN within the tolerance, FAIL beyond
+  t.near = function(v, expected, tol, label)
+    if v == nil then add("FAIL", "%s: no value (expected %s)", label, tostring(expected)) return false end
+    local d = expected ~= 0 and abs(v - expected) / abs(expected) or abs(v)
+    if d <= tol / 5 then add("PASS", "%s: %.4g (recorded %.4g)", label, v, expected)
+    elseif d <= tol then add("WARN", "%s: %.4g differs %.1f%% from the recorded %.4g", label, v, d * 100, expected) return true
+    else add("FAIL", "%s: %.4g is %.1f%% from the recorded %.4g", label, v, d * 100, expected) return false end
+    return true
+  end
+  -- wait(fn, seconds): lets frames run until fn() is true; false on timeout
+  t.wait = function(fn, seconds)
+    local limit = GetTime() + (seconds or 10)
+    while not fn() do
+      if GetTime() > limit then return false end
+      coroutine.yield()
+    end
+    return true
+  end
+  t.sleep = function(seconds) local limit = GetTime() + seconds; while GetTime() < limit do coroutine.yield() end end
+  t.cleanup = function(fn) t.cleanups[#t.cleanups + 1] = fn end
+  return t
+end
+
+-- Helpers --------------------------------------------------------------------------------------------------------------------------
+local function node(name, faction)
+  local T = GN.Transport
+  if not (T and T.Has and T.Has() and T.data) then return nil end
+  for id, n in pairs(T.data.nodes) do
+    if n[5]:sub(1, #name) == name and (not faction or n[6] == "" or n[6] == faction) then return n, id end
+  end
+end
+
+local function pointAt(base, s)
+  for i = 1, #base - 1 do
+    local a, b = base[i], base[i + 1]
+    local l = sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
+    if s <= l or i == #base - 1 then
+      local u = l > 0 and min(1, s / l) or 0
+      return a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, i
+    end
+    s = s - l
+  end
+end
+
+local function lineLength(base)
+  local n = 0
+  for i = 1, #base - 1 do n = n + sqrt((base[i + 1].x - base[i].x) ^ 2 + (base[i + 1].y - base[i].y) ^ 2) end
+  return n
+end
+
+local function perfCount() return GN.perf and #GN.perf or 0 end
+local function lastPerf() return GN.perf and GN.perf[#GN.perf] end
+
+-- data ---------------------------------------------------------------------------------------------------------------------------
+def("data", "map data and baked tables", function(t)
+  local M = GN.Mesh
+  t.check(M.Has(0), "Eastern Kingdoms mesh data")
+  t.check(M.Has(1), "Kalimdor mesh data")
+  t.check(GN.Coarse and GN.Coarse.Has(0) and GN.Coarse.Has(1), "coarse tile graph (both continents)")
+  t.check(GN.Gates and GN.Gates.Has(0) and GN.Gates.Has(1), "shortcut table (both continents)")
+  t.check(GN.Roads and GN.Roads.Has(0), "road data (Eastern Kingdoms)")
+  t.check(GN.Transport and GN.Transport.Has(), "transport data")
+end)
+
+def("data", "tile decode", function(t)
+  local M = GN.Mesh
+  local r, c = M.TileOf(-8855, 644)
+  local t0 = clock()
+  local tile = M.Tile(0, r, c)
+  local ms = clock() - t0
+  if not t.check(tile and tile.np and tile.np > 1000, "Stormwind tile decodes", tile and (tile.np .. " polygons") or "no tile") then return end
+  t.info("first use of the tile took %.0f ms (cached afterwards)", ms)
+  local t1 = clock()
+  M.Tile(0, r, c)
+  t.check(clock() - t1 < 5, "a cached tile is returned at once", format("%.2f ms", clock() - t1))
+end)
+
+-- engine -------------------------------------------------------------------------------------------------------------------------
+for _, case in ipairs(CASES) do
+  def("engine", "route: " .. case[1], function(t)
+    local name, map, x1, y1, x2, y2, len, steps = case[1], case[2], case[3], case[4], case[5], case[6], case[7], case[8]
+    local t0 = clock()
+    local r = GN.Search.Find(map, { x = x1, y = y1 }, { x = x2, y = y2 }, { maxMs = 120000, limit = 400000, deadline = clock() + 150000 })
+    local ms = clock() - t0
+    if not t.check(r.ok, "a route is found", (not r.ok) and tostring(r.reason) or nil) then return end
+    local straight = sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2)
+    t.check(r.length >= straight - 1, "never shorter than the straight line", format("%.0f yd against %.0f", r.length, straight))
+    t.near(r.length, len, 0.03, "length (yd)")
+    -- steps are deterministic for the same code and data: more than the record means a search got less efficient
+    local ratio = r.expansions / max(1, steps)
+    if ratio <= 1.25 then t.pass("search steps: %d (recorded %d)", r.expansions, steps)
+    elseif ratio <= 3 then t.warn("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps)
+    else t.fail("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps) end
+    t.info("%.0f ms wall clock in this client (%.0f ms in the search itself)", ms, r.ms or 0)
+    if GN.Audit and GN.Audit.Path then
+      local a = GN.Audit.Path(map, r.points, 1)
+      t.check(a.off <= max(1, floor(a.samples / 1000)), "every yard of the route lies on the mesh", format("%d of %d samples off", a.off, a.samples))
+    end
+  end, case.slow)
+end
+
+def("engine", "a route back is about as long as the way there", function(t)
+  for _, i in ipairs({ 1, 5 }) do
+    local c = CASES[i]
+    local r = GN.Search.Find(c[2], { x = c[5], y = c[6] }, { x = c[3], y = c[4] }, { maxMs = 60000, limit = 300000 })
+    if t.check(r.ok, c[1] .. ", reversed: a route is found", (not r.ok) and tostring(r.reason) or nil) then
+      -- not identical: climbs are allowed one way and falls the other, and the first search may start on another layer
+      local d = abs(r.length - c[7]) / c[7]
+      local text = format("%s, reversed: %.0f yd against %d yd there (%.1f%% apart)", c[1], r.length, c[7], d * 100)
+      if d <= 0.08 then t.pass("%s", text) elseif d <= 0.15 then t.warn("%s", text) else t.fail("%s", text) end
+    end
+  end
+end)
+
+def("engine", "a search that hits its step limit ends at the closest spot it reached", function(t)
+  local c = CASES[1]
+  local r = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { nearest = true, limit = 100, maxMs = 30000 })
+  if not t.check(r.ok, "a partial route comes back", (not r.ok) and tostring(r.reason) or nil) then return end
+  t.check(r.partial and r.partial > 3, "it says how far short it ends", r.partial and format("%.0f yd", r.partial) or "no partial")
+  t.check(r.length < c[7] - 10, "and is shorter than the whole route", format("%.0f yd of %d", r.length, c[7]))
+  local plain = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { limit = 100, maxMs = 30000 })
+  t.check(not plain.ok and plain.reason == "limit", "without the switch the same search fails with 'limit'", tostring(plain.reason))
+end)
+
+def("engine", "one deadline covers a whole call", function(t)
+  local c = CASES[9]
+  local t0 = clock()
+  local r = GN.Search.Find(c[2], { x = c[3], y = c[4] }, { x = c[5], y = c[6] }, { maxMs = 400 })
+  local ms = clock() - t0
+  t.check(not r.ok and r.reason == "limit", "a 400 ms search of a route that needs seconds gives up", tostring(r.reason))
+  -- cold tiles decode before the search starts and count against the deadline: allow for them, but several full time limits in a row would show here
+  if ms <= 2500 then t.pass("it returned after %.0f ms", ms)
+  elseif ms <= 8000 then t.warn("it returned after %.0f ms (limit 400 ms; cold tiles may account for the rest)", ms)
+  else t.fail("it returned after %.0f ms for a 400 ms limit", ms) end
+end, true)
+
+-- jobs ---------------------------------------------------------------------------------------------------------------------------
+def("jobs", "a job runs in slices and hands back its result", function(t)
+  local got, doneCalls = nil, 0
+  local frames = 0
+  local frame0 = GetTime()
+  local job = GN.Run(function()
+    local sum = 0
+    for i = 1, 60 do
+      local t0 = clock()
+      while clock() - t0 < 2 do sum = sum + 1 end -- 2 ms of work, 60 times: well over one frame's budget
+      GN.Slice()
+    end
+    return "done", sum > 0
+  end, function(ok, a, b) doneCalls = doneCalls + 1; got = { ok, a, b } end)
+  local finished = t.wait(function() frames = frames + 1; return doneCalls > 0 end, 20)
+  if not t.check(finished, "the job finishes") then GN.Cancel(job) return end
+  t.check(got[1] and got[2] == "done" and got[3] == true, "its results reach the callback once", format("%s %s %s", tostring(got[1]), tostring(got[2]), tostring(got[3])))
+  t.check(frames > 1, "the work was spread over frames", frames .. " frames, " .. format("%.2f", GetTime() - frame0) .. " s")
+end)
+
+def("jobs", "a cancelled job never reports", function(t)
+  local called = false
+  local job = GN.Run(function() for _ = 1, 100000 do coroutine.yield() end end, function() called = true end)
+  t.sleep(0.2)
+  GN.Cancel(job)
+  t.sleep(0.5)
+  t.check(not called, "the callback is not called after Cancel")
+  local n = GN.JobInfo()
+  t.check(n <= 1, "the job is dropped from the queue", n .. " jobs running (this test is one)")
+end)
+
+def("jobs", "an error inside a job is reported, not thrown", function(t)
+  local res
+  GN.Run(function() error("auto test error", 0) end, function(ok, err) res = { ok, err } end)
+  local got = t.wait(function() return res ~= nil end, 5)
+  t.check(got and res[1] == false and tostring(res[2]):find("auto test error", 1, true), "done(false, message) is called", res and tostring(res[2]))
+end)
+
+def("jobs", "a job gets more of each frame as it ages", function(t)
+  local r = GN.ramp
+  t.check(type(r) == "table" and #r >= 2 and r[1][2] > 1 and r[2][2] > r[1][2], "the ramp grows with age", r and format("%d steps", #r) or "no ramp")
+  t.check(GN.budget and GN.budget >= 4 and GN.budget <= 12, "the base budget is a few milliseconds", tostring(GN.budget))
+end)
+
+-- nav ----------------------------------------------------------------------------------------------------------------------------
+local function navPure() return GN.Nav and GN.Nav.Test end
+
+def("nav", "where you stand along a line", function(t)
+  local N = navPure()
+  if not N then return t.skip("the autopath is not loaded") end
+  local line = { { x = 0, y = 0, z = 0 }, { x = 100, y = 0, z = 0 }, { x = 100, y = 100, z = 0 } }
+  local off, left, bi = N.along(line, 50, 3)
+  t.near(off, 3, 0.01, "3 yd beside the first leg: distance off")
+  t.near(left, 150, 0.01, "yards left")
+  t.check(bi == 1, "next segment is the first", tostring(bi))
+  off, left, bi = N.along(line, 100, 50)
+  t.check(abs(off) < 0.01 and abs(left - 50) < 0.01 and bi == 2, "standing on the second leg", format("off %.2f left %.2f segment %s", off, left, tostring(bi)))
+end)
+
+def("nav", "the repair target is 45 yd along the line", function(t)
+  local N = navPure()
+  if not N then return t.skip("the autopath is not loaded") end
+  local R = GN.Nav.REPAIR
+  local long = { { x = 0, y = 0, z = 10 }, { x = 300, y = 0, z = 40 } }
+  local p, tj = N.repairTarget(long, 1, long[1])
+  t.check(p and abs(p.x - R) < 0.01 and tj == 1, "inside a 300 yd segment the target is not the far corner", p and format("x %.1f after point %s", p.x, tostring(tj)) or "nil")
+  t.check(p and abs(p.z - (10 + 30 * R / 300)) < 0.01, "its height is interpolated", p and format("z %.2f", p.z) or "nil")
+  local steps = {}
+  for i = 0, 10 do steps[#steps + 1] = { x = i * 10, y = 0, z = 0 } end
+  p, tj = N.repairTarget(steps, 2, steps[2])
+  local dist = p and sqrt((p.x - steps[2].x) ^ 2 + (p.y - steps[2].y) ^ 2)
+  t.check(p and abs(dist - R) < 0.5, "over short segments it adds them up", p and format("%.1f yd from where you stand", dist) or "nil")
+  t.check(N.repairTarget(steps, 8, steps[8]) == nil, "with less than 45 yd of line left there is no target (the whole route is planned again)")
+end)
+
+def("nav", "being carried is told from walking", function(t)
+  local N = navPure()
+  if not N then return t.skip("the autopath is not loaded") end
+  local S, carried = N.sample, N.isCarried
+  -- a sample is { time, x, own speed, on a flight path, falling }
+  local function run(label, expectCarried, samples)
+    N.resetCarried()
+    local now = 1000
+    for _, s in ipairs(samples) do now = s[1]; S(now, 0, s[2], 0, s[3], s[4], s[5]) end
+    t.check(carried(now) == expectCarried, label, "carried = " .. tostring(carried(now)))
+  end
+  run("standing still", false, { { 1000, 0, 0 }, { 1000.6, 0, 0 }, { 1001.2, 0, 0 } })
+  run("a boat: 20 yd/s with own speed 0", true, { { 1000, 0, 0 }, { 1000.6, 12, 0 }, { 1001.2, 24, 0 } })
+  run("riding a mount: 14 yd/s with own speed 14", false, { { 1000, 0, 14 }, { 1000.6, 8.4, 14 }, { 1001.2, 16.8, 14 } })
+  run("walking slowly: 3 yd/s", false, { { 1000, 0, 0 }, { 1001, 3, 0 }, { 1002, 6, 0 } })
+  run("falling", false, { { 1000, 0, 0 }, { 1000.6, 12, 0, false, true }, { 1001.2, 24, 0, false, true } })
+  run("on a flight path", true, { { 1000, 0, 0, true } })
+  N.resetCarried()
+  S(1000, 0, 0, 0, 0); S(1000.6, 0, 12, 0, 0)
+  t.check(carried(1002.4) and not carried(1002.7), "it ends 2 s after the last fast movement")
+  N.resetCarried()
+end)
+
+-- A simulated player for the walk tests -------------------------------------------------------------------------------------------
+local sim
+local function simStart(t, map, x, y)
+  local N = GN.Nav
+  if GN.Transport and GN.Transport.Following and GN.Transport.Following() then return false, "a trip is being followed" end
+  local saved = {
+    dest = N.dest and { map = N.dest.map, x = N.dest.x, y = N.dest.y, z = N.dest.z, src = N.dest.src },
+    route = GN.lastRoute, playerWorld = GN.PlayerWorld, unitSpeed = GetUnitSpeed, onTaxi = UnitOnTaxi, falling = IsFalling,
+    has = GN.Transport and GN.Transport.Has, apiRoute = GN.API.Route,
+  }
+  sim = { map = map, x = x, y = y, speed = 0 }
+  GN.PlayerWorld = function() return sim.map, sim.x, sim.y end
+  GetUnitSpeed = function() return sim.speed end
+  UnitOnTaxi = function() return false end
+  IsFalling = function() return false end
+  if GN.Transport then GN.Transport.Has = function() return false end end -- a far pin is walked here, not checked against trips
+  N.Stop(true)
+  GN.lastRoute = nil
+  N.Test.resetCarried()
+  t.cleanup(function()
+    GN.PlayerWorld, GetUnitSpeed, UnitOnTaxi, IsFalling = saved.playerWorld, saved.unitSpeed, saved.onTaxi, saved.falling
+    if GN.Transport then GN.Transport.Has = saved.has end
+    GN.API.Route = saved.apiRoute
+    N.Stop(true)
+    GN.lastRoute = saved.route
+    N.Test.resetCarried()
+    if saved.dest then N.GoTo(saved.dest.map, saved.dest.x, saved.dest.y, saved.dest.z, saved.dest.src) end
+    sim = nil
+  end)
+  return true
+end
+
+local function simPlace(x, y) sim.x, sim.y = x, y end
+
+-- Sets a destination and waits for the first route; returns it
+local function goAndWait(t, x, y, seconds)
+  GN.lastRoute = nil
+  GN.Nav.GoTo(sim.map, x, y, nil, "go")
+  local ok = t.wait(function() return GN.lastRoute and GN.lastRoute.ok end, seconds or 60)
+  return ok and GN.lastRoute or nil
+end
+
+-- Walks along base from s0 to s1 at speed yd/s; returns the lowest route score seen
+local function walk(t, base, s0, s1, speed)
+  local s, last, lowest = s0, GetTime(), 100
+  sim.speed = speed
+  while s < s1 do
+    coroutine.yield()
+    local now = GetTime()
+    s = min(s1, s + speed * (now - last))
+    last = now
+    local x, y = pointAt(base, s)
+    simPlace(x, y)
+    if GN.Nav.score and GN.Nav.score < lowest then lowest = GN.Nav.score end
+  end
+  sim.speed = 0
+  return lowest
+end
+
+-- a walkable spot 16 to 34 yd from (x, y), or nil
+local function spotBeside(x, y)
+  for _, dist in ipairs({ 22, 28, 16, 34 }) do
+    for k = 0, 11 do
+      local a = k * math.pi / 6
+      local sx, sy = x + dist * math.cos(a), y + dist * math.sin(a)
+      local c = GN.Mesh.Candidates(sim.map, sx, sy, nil, 3)
+      if c and #c > 0 then return sx, sy end
+    end
+  end
+end
+
+local ARATHI = { 0, -1022.87, -1744.6, -1227.7, -2518.3 }
+
+def("nav", "simulated walk: the line follows you and ends at the pin", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local route = goAndWait(t, ARATHI[4], ARATHI[5])
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local base = route.base
+  local total = lineLength(base)
+  t.near(total, 858, 0.05, "route length (yd)")
+  local n0 = perfCount()
+  local lowest = walk(t, base, 0, 250, 25)
+  t.check(lowest >= 90, "the route score stays high while you walk it", "lowest " .. tostring(lowest))
+  t.check(perfCount() == n0, "no search runs while you stay on the line", (perfCount() - n0) .. " searches")
+  local drawn = GN.lastRoute and GN.lastRoute.length
+  t.check(drawn and drawn <= total - 200, "the drawn line is trimmed behind you", drawn and format("%.0f yd left of %.0f", drawn, total) or "no route")
+  walk(t, base, 250, total - 3, 60)
+  local arrived = t.wait(function() return GN.Nav.dest == nil end, 5)
+  t.check(arrived, "arriving ends the route")
+end)
+
+def("nav", "simulated walk: leaving the line starts a bounded repair", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local route = goAndWait(t, ARATHI[4], ARATHI[5])
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local base = route.base
+  walk(t, base, 0, 120, 25)
+  local x, y = pointAt(base, 120)
+  local sx, sy = spotBeside(x, y)
+  if not t.check(sx, "a walkable spot beside the line was found") then return end
+  local n0 = perfCount()
+  simPlace(sx, sy)
+  local repaired = t.wait(function() return perfCount() > n0 end, 12)
+  if not t.check(repaired, "a search starts within 12 s") then return end
+  local p = lastPerf()
+  t.check(p.limit == 4000, "it is a repair (step limit 4000)", "limit " .. tostring(p.limit))
+  t.check(p.dist <= 130, "the repair target is near", format("%d yd from you", p.dist))
+  local back = t.wait(function() return not GN.Nav.Planning() and GN.Nav.score and GN.Nav.score >= 50 end, 15)
+  t.check(back, "the line is back under you afterwards", "score " .. tostring(GN.Nav.score))
+end)
+
+def("nav", "simulated boat ride: nothing is planned until you are set down", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  -- carried: position changes at 15 yd/s while the character's own speed is 0
+  local last = GetTime()
+  local started = GetTime()
+  while GetTime() - started < 2.5 do
+    coroutine.yield()
+    local now = GetTime()
+    sim.y = sim.y - 15 * (now - last); last = now
+  end
+  t.check(GN.Nav.IsCarried(), "the autopath sees that you are carried")
+  local n0 = perfCount()
+  GN.lastRoute = nil
+  GN.Nav.GoTo(sim.map, ARATHI[4], ARATHI[5], nil, "go")
+  t.sleep(1)
+  t.check(perfCount() == n0, "a pin set on the boat starts no search", (perfCount() - n0) .. " searches")
+  t.check(GN.Nav.dest and GN.Nav.dest.waitLand, "it waits to be planned when you land")
+  local landed = t.wait(function() return not GN.Nav.IsCarried() end, 6)
+  t.check(landed, "carried ends within 6 s of standing still")
+  local ok2 = t.wait(function() return GN.lastRoute and GN.lastRoute.ok end, 60)
+  t.check(ok2, "the route is planned once you are set down")
+end)
+
+def("nav", "simulated: stopping cancels the search and clears the line", function(t)
+  local c = CASES[9]
+  local ok, why = simStart(t, c[2], c[3], c[4])
+  if not ok then return t.skip(why) end
+  GN.lastRoute = nil
+  GN.Nav.GoTo(sim.map, c[5], c[6], nil, "go") -- the 2,475 yd walk: a search that takes seconds
+  t.sleep(0.4)
+  t.check(GN.Nav.Planning(), "a search is running")
+  GN.Nav.Stop()
+  t.sleep(0.3)
+  t.check(not GN.Nav.Planning(), "Stop ends the planning state")
+  t.check(GN.Nav.calcSince == nil, "the 'calculating' clock is cleared")
+  t.sleep(1)
+  local n = GN.JobInfo()
+  t.check(n <= 1, "no search job is left running", n .. " jobs running (this test is one)")
+  t.check(GN.lastRoute == nil or not GN.lastRoute.ok, "no route appears afterwards")
+end, true)
+
+def("nav", "simulated: a repair that never answers is stopped by the watchdog", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local route = goAndWait(t, ARATHI[4], ARATHI[5])
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local base = route.base
+  walk(t, base, 0, 100, 25)
+  local x, y = pointAt(base, 100)
+  local sx, sy = spotBeside(x, y)
+  if not t.check(sx, "a walkable spot beside the line was found") then return end
+  local calls = 0
+  local real = GN.API.Route
+  GN.API.Route = function() calls = calls + 1; return {} end -- a search whose answer never comes
+  simPlace(sx, sy)
+  t.wait(function() return calls >= 1 end, 5)
+  t.check(calls >= 1, "the repair was started (and hangs)")
+  local fired = t.wait(function() return calls >= 2 end, 14)
+  GN.API.Route = real
+  t.check(fired, "after 8 s the watchdog drops it and plans the whole route again", "search calls: " .. calls)
+  local log = GN.DB().log
+  local found = false
+  for i = #log, max(1, #log - 20), -1 do if log[i].kind == "nav" and log[i].event == "watchdog" then found = true break end end
+  t.check(found, "the watchdog is recorded in the log")
+end, true)
+
+-- trip ---------------------------------------------------------------------------------------------------------------------------
+local function stopPoint(name, faction)
+  local n, id = node(name, faction)
+  if not n then return nil end
+  return { map = n[1], x = n[2], y = n[3], z = n[4], name = n[5], id = id }
+end
+
+local function plan(from, to, opts) return GN.Transport.Plan(from, to, opts) end
+
+local function legKinds(res)
+  local k = {}
+  for _, l in ipairs(res.legs) do k[#k + 1] = l.kind end
+  return table.concat(k, ",")
+end
+
+local function hasKind(r, kind)
+  if not r.ok then return false end
+  for _, l in ipairs(r.legs) do if l.kind == kind then return true end end
+  return false
+end
+
+def("trip", "Alliance: Stormwind to Auberdine uses a ride", function(t)
+  local a, b = stopPoint("Stormwind", "A"), stopPoint("Auberdine", "A")
+  if not (a and b) then return t.skip("transport data lacks the stops") end
+  local r = plan(a, b, { faction = "A", allKnown = true })
+  if not t.check(r.ok, "a trip is found", (not r.ok) and tostring(r.reason) or nil) then return end
+  local rides = false
+  for _, l in ipairs(r.legs) do if l.kind ~= "walk" and l.kind ~= "flight" then rides = true end end
+  t.check(rides, "the legs include a boat or another ride", legKinds(r))
+  t.check(r.seconds > 300 and r.seconds < 3600, "the time is plausible", format("%.0f s", r.seconds))
+  t.info("legs: %s, %.0f s", legKinds(r), r.seconds)
+end)
+
+def("trip", "an Alliance trip never uses a Horde ride", function(t)
+  local a, b = stopPoint("Orgrimmar", "H"), stopPoint("Undercity", "H")
+  if not (a and b) then return t.skip("transport data lacks the stops") end
+  local r = plan(a, b, { faction = "A", allKnown = true })
+  local used = false
+  if r.ok then
+    for _, l in ipairs(r.legs) do
+      if l.kind == "zeppelin" then used = true end
+      for _, h in ipairs(l.hops or {}) do if h.faction == "H" then used = true end end
+    end
+  end
+  t.check(not used, "Orgrimmar to Undercity as an Alliance player has no zeppelin or Horde flight", r.ok and legKinds(r) or tostring(r.reason))
+  local h = plan(a, b, { faction = "H", allKnown = true })
+  t.check(h.ok, "the same trip as Horde is found", h.ok and legKinds(h) or tostring(h.reason))
+  if h.ok then t.check(hasKind(h, "zeppelin") or hasKind(h, "flight"), "and it rides", legKinds(h)) end
+end)
+
+def("trip", "the switches remove a kind of ride", function(t)
+  local a, b = stopPoint("Stormwind", "A"), stopPoint("Ironforge", "A")
+  if not (a and b) then return t.skip("transport data lacks the stops") end
+  local with = plan(a, b, { faction = "A", allKnown = true })
+  local without = plan(a, b, { faction = "A", allKnown = true, noFlight = true })
+  t.check(with.ok, "Stormwind to Ironforge is found", with.ok and legKinds(with) or tostring(with.reason))
+  t.check(not hasKind(without, "flight"), "with 'No flights' it has no flight leg", without.ok and legKinds(without) or tostring(without.reason))
+end)
+
+def("trip", "a continent is assumed discovered until its flight map was opened", function(t)
+  local T = GN.Transport
+  local sw = select(2, node("Stormwind", "A"))
+  local kal = select(2, node("Auberdine", "A"))
+  local a, b = stopPoint("Stormwind", "A"), stopPoint("Auberdine", "A")
+  if not (a and b and sw and kal) then return t.skip("transport data lacks the stops") end
+  local db = GN.DB()
+  local savedTaxi, savedSeen = db.taxi, db.taxiSeen
+  t.cleanup(function() db.taxi, db.taxiSeen = savedTaxi, savedSeen end)
+  local function assumed(r) local s = {}; for _, m in ipairs(r.assumed or {}) do s[m] = true end return s end
+  db.taxi, db.taxiSeen = {}, nil
+  local r = plan(a, b, { faction = "A" })
+  local s = assumed(r)
+  t.check(s[0] and s[1], "with nothing recorded both continents are assumed", table.concat(r.assumed or {}, ","))
+  db.taxi, db.taxiSeen = { [sw] = true }, { [0] = true }
+  r = plan(a, b, { faction = "A" })
+  s = assumed(r)
+  t.check(s[1] and not s[0], "after Eastern Kingdoms was seen only Kalimdor is assumed", table.concat(r.assumed or {}, ","))
+  db.taxi, db.taxiSeen = { [sw] = true, [kal] = true }, { [0] = true, [1] = true }
+  r = plan(a, b, { faction = "A" })
+  s = assumed(r)
+  t.check(not s[0] and not s[1], "after both were seen nothing is assumed", table.concat(r.assumed or {}, ","))
+  local fp = T.FlightPaths()
+  t.check(fp and #fp.known == 2 and #fp.assumed == 0, "the report's flight path list agrees", fp and (#fp.known .. " known, " .. #fp.assumed .. " assumed") or "nil")
+end)
+
+def("trip", "the same question gets the same answer", function(t)
+  local a, b = stopPoint("Stormwind", "A"), stopPoint("Auberdine", "A")
+  if not (a and b) then return t.skip("transport data lacks the stops") end
+  local r1 = plan(a, b, { faction = "A", allKnown = true })
+  local r2 = plan(a, b, { faction = "A", allKnown = true })
+  t.check(r1.ok and r2.ok and abs(r1.seconds - r2.seconds) < 0.01 and legKinds(r1) == legKinds(r2), "two plans agree", r1.ok and format("%.0f s, %s", r1.seconds, legKinds(r1)) or tostring(r1.reason))
+end)
+
+def("trip", "a trip search can be cancelled", function(t)
+  local a, b = stopPoint("Stormwind", "A"), stopPoint("Auberdine", "A")
+  if not (a and b) then return t.skip("transport data lacks the stops") end
+  local called = false
+  local job = GN.Transport.Trip({ map = a.map, x = a.x, y = a.y }, { map = b.map, x = b.x, y = b.y }, { faction = "A", allKnown = true }, function() called = true end)
+  GN.Cancel(job)
+  t.sleep(1.5)
+  t.check(not called, "its callback is not called after Cancel")
+end)
+
+-- report -------------------------------------------------------------------------------------------------------------------------
+def("report", "status lines", function(t)
+  local lines = GN.Debug.StatusLines()
+  local text = table.concat(lines, "\n")
+  for _, want in ipairs({ "status:", "shortcut table:", "flight masters known", "flight paths unlocked", "destination:", "jobs running", "route score", "trip being followed" }) do
+    t.check(text:find(want, 1, true) ~= nil, "contains '" .. want .. "'")
+  end
+end)
+
+def("report", "the bad-route report builds and is saved", function(t)
+  local shown
+  local realShow = GN.ShowText
+  GN.ShowText = function(title, text) shown = text end
+  local db = GN.DB()
+  local nBad, nLog = db.bad and #db.bad or 0, #db.log
+  t.cleanup(function()
+    GN.ShowText = realShow
+    -- take the test's own entries out of the saved reports and the log
+    if db.bad and #db.bad > nBad then db.bad[#db.bad] = nil end
+    for i = #db.log, max(1, nLog), -1 do if db.log[i].kind == "badroute" and db.log[i].note == "automatic test" then table.remove(db.log, i) break end end
+  end)
+  GN.Debug.BadRoute("automatic test")
+  local got = t.wait(function() return shown ~= nil end, 30)
+  if not t.check(got, "the report is produced within 30 s") then return end
+  t.check(shown:find("BAD ROUTE report", 1, true), "it has its heading")
+  t.check(shown:find("note: automatic test", 1, true), "it carries the note")
+  t.check(shown:find("position:", 1, true), "it has the position")
+  t.check(shown:find("flight paths unlocked", 1, true), "it lists the unlocked flight paths")
+  t.check(db.bad and #db.bad == nBad + 1, "it is saved in GrandNavigatorDB.bad")
+  t.info("the report is %d lines", select(2, shown:gsub("\n", "\n")) + 1)
+end)
+
+-- env ----------------------------------------------------------------------------------------------------------------------------
+def("env", "memory, tiles and frame rate", function(t)
+  local mb = collectgarbage("count") / 1024
+  local gnmb = GN.AddonMemory and GN.AddonMemory()
+  if mb < 1500 then t.pass("Lua memory (all addons): %.0f MB", mb) else t.warn("Lua memory (all addons): %.0f MB", mb) end
+  if gnmb then t.info("Grand Navigator: %.0f MB", gnmb) end
+  local n, polys = GN.Mesh.Loaded(GN.PlayerWorld() or 0)
+  t.info("tiles in memory for this map: %d (%d polygons)", n, polys)
+  t.check(n <= 24, "the tile cache is bounded", n .. " tiles")
+  if GetFramerate then t.info("frame rate: %.0f fps", GetFramerate()) end
+end)
+
+-- Running ------------------------------------------------------------------------------------------------------------------------
+local running = false
+function Auto.Running() return running end
+
+local function buildReport(results, secs, selection)
+  local counts = { PASS = 0, WARN = 0, FAIL = 0, SKIP = 0, INFO = 0 }
+  for _, r in ipairs(results) do counts[r.status] = counts[r.status] + 1 end
+  local v, b = GetBuildInfo()
+  local out = {}
+  local function L(f, ...) out[#out + 1] = select("#", ...) > 0 and format(f, ...) or f end
+  L("Grand Navigator automatic tests  %s  v%s  client %s build %s  (%s, %.0f s)", date("%Y-%m-%d %H:%M:%S"), tostring(GN.version), tostring(v), tostring(b), selection, secs)
+  L("%d pass, %d warn, %d fail, %d skipped", counts.PASS, counts.WARN, counts.FAIL, counts.SKIP)
+  if counts.FAIL + counts.WARN > 0 then
+    L("")
+    L("Needs a look:")
+    for _, r in ipairs(results) do
+      if r.status == "FAIL" or r.status == "WARN" then L("  [%s] %s / %s: %s", r.status, r.group, r.name, r.text) end
+    end
+  end
+  L("")
+  local lastName
+  for _, r in ipairs(results) do
+    local head = r.group .. " / " .. r.name
+    if head ~= lastName then L("%s", head); lastName = head end
+    L("  [%s] %s", r.status, r.text)
+  end
+  return table.concat(out, "\n"), counts
+end
+
+-- Auto.Run(selection, done): selection is nil or "quick" (everything but the slow tests), "full", or a group name. done(text, counts) is called at the end.
+function Auto.Run(selection, done)
+  if running then return P("automatic tests are already running") end
+  selection = (selection and selection ~= "") and selection:lower() or "quick"
+  local isGroup = false
+  for _, g in ipairs(Auto.groups) do if g == selection then isGroup = true end end
+  if selection ~= "quick" and selection ~= "full" and not isGroup then return P("unknown selection '%s': quick, full, or one of %s", selection, table.concat(Auto.groups, ", ")) end
+  local list = {}
+  for _, tst in ipairs(Auto.tests) do
+    if isGroup then
+      if tst.group == selection then list[#list + 1] = tst end
+    elseif selection == "full" or not tst.slow then
+      list[#list + 1] = tst
+    end
+  end
+  running = true
+  Auto.last = nil
+  P("automatic tests (%s): %d tests. Stand still and do not set a pin until the report opens.", selection, #list)
+  local results = {}
+  local t0 = GetTime()
+  GN.Run(function()
+    for _, tst in ipairs(list) do
+      local ctx = newContext(tst, results)
+      local before = #results
+      local co = coroutine.create(tst.fn)
+      local first = true
+      while true do
+        local ok, err
+        if first then ok, err = coroutine.resume(co, ctx); first = false else ok, err = coroutine.resume(co) end
+        if not ok then ctx.fail("the test crashed: %s", tostring(err)) break end
+        if coroutine.status(co) == "dead" then break end
+        coroutine.yield()
+      end
+      for k = #ctx.cleanups, 1, -1 do
+        local ok, err = pcall(ctx.cleanups[k])
+        if not ok then ctx.fail("cleanup failed: %s", tostring(err)) end
+      end
+      if #results == before then ctx.warn("the test recorded nothing") end
+      coroutine.yield()
+    end
+  end, function(ok, err)
+    running = false
+    if not ok then results[#results + 1] = { status = "FAIL", group = "runner", name = "runner", text = "stopped early: " .. tostring(err) } end
+    local text, counts = buildReport(results, GetTime() - t0, selection)
+    GN.DB().auto = { at = date("%Y-%m-%d %H:%M:%S"), version = GN.version, text = text }
+    GN.Log("auto", { selection = selection, pass = counts.PASS, warn = counts.WARN, fail = counts.FAIL, skip = counts.SKIP })
+    Auto.last = { text = text, counts = counts }
+    P("automatic tests: %d pass, %d warn, %d fail, %d skipped (report window open; saved in GrandNavigatorDB.auto)", counts.PASS, counts.WARN, counts.FAIL, counts.SKIP)
+    if GN.ShowText then GN.ShowText("Grand Navigator: automatic tests (Ctrl+A, Ctrl+C to copy; also saved)", text) end
+    if done then done(text, counts) end
+  end)
+end
+
+function Auto.List()
+  P("automatic tests (* = only in /gn auto full):")
+  for _, g in ipairs(Auto.groups) do
+    local n, names = 0, {}
+    for _, tst in ipairs(Auto.tests) do if tst.group == g then n = n + 1; names[#names + 1] = tst.name .. (tst.slow and "*" or "") end end
+    P("  %s (%d): %s", g, n, table.concat(names, "; "))
+  end
+end

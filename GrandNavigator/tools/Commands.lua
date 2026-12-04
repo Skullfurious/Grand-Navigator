@@ -132,11 +132,17 @@ function C.help()
   P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
-  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | quick")
+  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | auto | quick")
   P("  /diag   run every check and open the report;   /debug   start recording, again to stop and open the log")
 end
 
 function C.suite() if GN.Suite then GN.Suite.Open() end end
+-- /gn auto [full | data | engine | jobs | nav | trip | report | env | list]: the automatic tests (tools/AutoTest.lua)
+function C.auto(args)
+  if not GN.Auto then return end
+  if (args or ""):lower() == "list" then return GN.Auto.List() end
+  GN.Auto.Run(args)
+end
 
 function C.status()
   local map = GN.PlayerWorld()
