@@ -248,6 +248,8 @@ local function evict(map)
   end
 end
 
+Mesh.stats = { decodes = 0, ms = 0 } -- tiles decoded so far and the wall time they took (reports and the automatic tests read it)
+
 -- The decoded tile (r, c) of a map, or nil when the map has no data there. Inside a job it yields while decoding.
 function Mesh.Tile(map, r, c)
   if r < 0 or c < 0 or r > 63 or c > 63 then return nil end
@@ -277,6 +279,7 @@ function Mesh.Tile(map, r, c)
     return t
   end
   pending[pkey] = { job = GN.CurrentJob(), t = GetTime() }
+  local decodeT0 = GN.clock()
   -- Lua 5.1 cannot yield inside pcall, so only the native unpacking is guarded; the decode below yields freely. A caller that wraps
   -- this in pcall inside a job gets a yield error, which leaves the claim above behind; waiters drop claims older than 6 s.
   local ok, raw = pcall(function()
@@ -287,6 +290,7 @@ function Mesh.Tile(map, r, c)
   GN.Slice()
   local res = decode(map, r, c, raw)
   pending[pkey] = nil
+  Mesh.stats.decodes, Mesh.stats.ms = Mesh.stats.decodes + 1, Mesh.stats.ms + (GN.clock() - decodeT0) -- wall time, frame slicing included
   res.used = tick
   set[idx] = res
   order[map] = (order[map] or 0) + 1

@@ -141,6 +141,7 @@ end)
 for _, case in ipairs(CASES) do
   def("engine", "route: " .. case[1], function(t)
     local name, map, x1, y1, x2, y2, len, steps = case[1], case[2], case[3], case[4], case[5], case[6], case[7], case[8]
+    local d0, dms0 = GN.Mesh.stats.decodes, GN.Mesh.stats.ms
     local t0 = clock()
     local r = GN.Search.Find(map, { x = x1, y = y1 }, { x = x2, y = y2 }, { maxMs = 120000, limit = 400000, deadline = clock() + 150000 })
     local ms = clock() - t0
@@ -153,7 +154,7 @@ for _, case in ipairs(CASES) do
     if ratio <= 1.25 then t.pass("search steps: %d (recorded %d)", r.expansions, steps)
     elseif ratio <= 3 then t.warn("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps)
     else t.fail("search steps: %d, %.1fx the recorded %d", r.expansions, ratio, steps) end
-    t.info("%.0f ms wall clock in this client (%.0f ms in the search itself)", ms, r.ms or 0)
+    t.info("%.0f ms wall clock in this client (%.0f ms in the final search; %d tiles decoded in %.0f ms)", ms, r.ms or 0, GN.Mesh.stats.decodes - d0, GN.Mesh.stats.ms - dms0)
     if GN.Audit and GN.Audit.Path then
       local a = GN.Audit.Path(map, r.points, 1)
       t.check(a.off <= max(1, floor(a.samples / 1000)), "every yard of the route lies on the mesh", format("%d of %d samples off", a.off, a.samples))
@@ -591,11 +592,13 @@ def("report", "the bad-route report builds and is saved", function(t)
   local realShow = GN.ShowText
   GN.ShowText = function(title, text) shown = text end
   local db = GN.DB()
-  local nBad, nLog = db.bad and #db.bad or 0, #db.log
+  local nLog = #db.log
+  -- the saved list holds the last 20 reports, so the test's own report pushes the oldest out: keep a copy and put it back afterwards
+  local savedBad = {}
+  for i, r in ipairs(db.bad or {}) do savedBad[i] = r end
   t.cleanup(function()
     GN.ShowText = realShow
-    -- take the test's own entries out of the saved reports and the log
-    if db.bad and #db.bad > nBad then db.bad[#db.bad] = nil end
+    db.bad = savedBad
     for i = #db.log, max(1, nLog), -1 do if db.log[i].kind == "badroute" and db.log[i].note == "automatic test" then table.remove(db.log, i) break end end
   end)
   GN.Debug.BadRoute("automatic test")
@@ -605,7 +608,7 @@ def("report", "the bad-route report builds and is saved", function(t)
   t.check(shown:find("note: automatic test", 1, true), "it carries the note")
   t.check(shown:find("position:", 1, true), "it has the position")
   t.check(shown:find("flight paths unlocked", 1, true), "it lists the unlocked flight paths")
-  t.check(db.bad and #db.bad == nBad + 1, "it is saved in GrandNavigatorDB.bad")
+  t.check(db.bad and #db.bad > 0 and db.bad[#db.bad].note == "automatic test", "it is saved in GrandNavigatorDB.bad (as the newest entry)")
   t.info("the report is %d lines", select(2, shown:gsub("\n", "\n")) + 1)
 end)
 
