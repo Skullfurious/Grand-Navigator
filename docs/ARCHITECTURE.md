@@ -44,7 +44,7 @@ The TOC loads, in order:
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
 | `Gates.lua` | 242 | Baked tile-border crossings and legs for very long routes |
 | `Search.lua` | 654 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
-| `Api.lua` | 212 | Public API, tracked routes |
+| `Api.lua` | 359 | Public API, tracked routes, current route, events |
 | `Transport.lua` | 610 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 77 | Checks a path against the mesh |
 | `tools/Overlay.lua` | 633 | Draws routes, dots, mesh, player arrow on the maps |
@@ -131,7 +131,7 @@ Options: `allow`, `ban`, `noCoarse`, `noGates`, `maxMs`, `limit`, `steepUp`, `ne
 
 ### 5.9 Api
 
-The public surface, version 1. See the header of `Api.lua` for each function. `API.Route` and `API.RouteSync` plan a route (the first needs a callback, the second blocks). `plan` bounds the step count by distance, starts from the floor `Floor` estimates, runs `Search.Find`, audits the result and logs it. `API.Track`, `API.Aim` and `API.Untrack` keep a route fresh while the player moves; a tracked route is replanned when the player is more than 14 yd off it, at most every 2.5 seconds.
+The public surface, version 1. See the header of `Api.lua` for each function. `API.Route` and `API.RouteSync` plan a route (the first needs a callback, the second blocks). `plan` bounds the step count by distance, starts from the floor `Floor` estimates, runs `Search.Find`, audits the result and logs it. `API.Track`, `API.Aim` and `API.Untrack` keep a route fresh while the player moves; a tracked route is replanned when the player is more than 14 yd off it, at most every 2.5 seconds. Revision 2 (additive within version 1) adds `API.Current` (a copy of `Nav.dest` and `GN.lastRoute`, with the trip being followed), `API.Aim()` for Grand Navigator's own route, `API.Go`/`API.Stop`, the events `route`, `destination` and `arrived` (fired from `Nav.lua` through `API.Fire`, handlers in `pcall`), `API.Trip` (a plain-table form of `Transport.Check`, built in `Transport.lua` by `T.CleanTrip`), `API.CanWalk` (the coarse tile graph), `API.ToWorld`/`API.ToMap`, `API.Cancel` and `API.Restricted`. `API.Route` refuses a malformed point (`bad_args`) and a goal on another map (`other_map`). The README has the guide for other addon authors; the automatic tests in the `api` group exercise every call.
 
 ### 5.10 Transport
 

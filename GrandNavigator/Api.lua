@@ -10,6 +10,15 @@
 --                                         limit, maxMs, steepUp, nearest (route to the closest reachable point; result.partial = yards short), roads (false = ignore roads)
 --   API.RouteSync(from, to, opts)         the same, blocking (a hitch while tiles decode); returns result
 --   API.Track(id, to, opts) / API.Untrack(id) / API.Aim(id)   a route kept up to date as the player moves (re-planned when off it)
+--   API.Trip(from, to, opts, callback)    a trip across maps: flights, boats, zeppelins, the tram, portals; callback({ ok, seconds, legs = { { kind, from, to, seconds, yards? } } })
+--   API.CanWalk(from, to)                 true / false, reason: whether a chain of walkable tiles joins two points on one map (instant, advisory)
+--   API.Current()                         the route Grand Navigator is following now: destination, state, the points still ahead, the whole planned line, the trip
+--   API.Aim()                             direction, distance and the next point of that route (API.Aim(id) is for a route of your own, see API.Track)
+--   API.Go(to) / API.Stop()               start / stop Grand Navigator's own route to { map, x, y, z? }
+--   API.On(event, fn) / API.Off(handle)   "route" (a route was planned: snapshot), "destination" (set: table, cleared: nil), "arrived"
+--   API.ToWorld(uiMapID, u, v) / API.ToMap(map, x, y, uiMapID)   the client's map coordinates (0..1) to world yards and back
+--   API.Cancel(job)                       abandons a search started by API.Route or API.Trip (pass what it returned)
+--   API.Restricted()                      true, "combat" | "instance" while the client hides the player from addons (nothing is planned then)
 -- A result: { ok, reason?, points = { {x, y, z, kind}, ... }, length, length3d, cost, corridor, fromLayers, toLayers, audit, ... }.
 -- kind: nil corner, "drop" a fall starts, "land" it ends. Every point lies on the mesh (result.audit proves it sample by sample).
 
@@ -18,6 +27,7 @@ local API = {}
 GN.API = API
 GrandNavigatorAPI = API
 API.version = GN.API_VERSION
+API.revision = 2 -- additions within version 1: Trip, CanWalk, Current, Go, Stop, On, Off, ToWorld, ToMap, Restricted; Aim() without an id
 local sqrt, floor, abs, huge = math.sqrt, math.floor, math.abs, math.huge
 
 function API.HasData(map) return GN.Mesh.Has(map) end
@@ -116,9 +126,19 @@ local function resolveFrom(from)
   return { map = map, x = x, y = y, player = true }
 end
 
+-- A point must be { map, x, y } with numbers; a route stays on one map (a trip, API.Trip, crosses maps).
+local function badPoints(from, to)
+  if type(from) ~= "table" or type(to) ~= "table" or type(from.x) ~= "number" or type(from.y) ~= "number" or type(to.x) ~= "number" or type(to.y) ~= "number" then return "bad_args" end
+  if from.map and to.map and from.map ~= to.map then return "other_map" end
+  return nil
+end
+
 function API.Route(from, to, opts, callback)
   from = resolveFrom(from)
   if not from then if callback then callback({ ok = false, reason = "no_position" }) end return end
+  to = to and { map = to.map or from.map, x = to.x, y = to.y, z = to.z }
+  local bad = badPoints(from, to)
+  if bad then if callback then callback({ ok = false, reason = bad }) end return end
   return GN.Run(function() return plan(from, to, opts) end, function(ok, res)
     if not ok then res = { ok = false, reason = "error", error = tostring(res) } end
     if callback then callback(res) end
@@ -128,6 +148,9 @@ end
 function API.RouteSync(from, to, opts)
   from = resolveFrom(from)
   if not from then return { ok = false, reason = "no_position" } end
+  to = to and { map = to.map or from.map, x = to.x, y = to.y, z = to.z }
+  local bad = badPoints(from, to)
+  if bad then return { ok = false, reason = bad } end
   return GN.RunSync(plan, from, to, opts)
 end
 
@@ -170,17 +193,139 @@ function API.Untrack(id) tracked[id] = nil end
 
 -- East/north offset, distance and bearing to the tracked route's next vertex, plus the distance left along it.
 function API.Aim(id)
-  local r = tracked[id]
-  if not (r and r.result and r.result.ok) then return nil end
+  local r, result
+  if id == nil then
+    -- Grand Navigator's own route: its first point is where the player stood when the line was last drawn, so the next point is the second
+    result = GN.lastRoute
+    if not (GN.Nav and GN.Nav.dest and result and result.ok and result.points) then return nil end
+    r = { next = 2 }
+  else
+    r = tracked[id]
+    if not (r and r.result and r.result.ok) then return nil end
+    result = r.result
+  end
   local map, px, py = GN.PlayerWorld()
-  if map ~= r.result.map then return nil end
-  local pts = r.result.points
+  if not map or map ~= result.map then return nil end
+  local pts = result.points
   local nextI, left, off = progress(pts, math.max(1, r.next - 1), px, py)
   r.next = nextI
   local p = pts[nextI]
   if not p then return nil end
   local east, north = GN.Vec(p.x - px, p.y - py)
-  return { east = east, north = north, dist = sqrt(east * east + north * north), left = left, off = off, index = nextI, point = p, floorKnown = r.result.floorKnown }
+  return { east = east, north = north, dist = sqrt(east * east + north * north), left = left, off = off, index = nextI, point = p, floorKnown = result.floorKnown }
+end
+
+-- Grand Navigator's own route ---------------------------------------------------------------------------------------------
+local function copyPoints(list)
+  if not list then return nil end
+  local out = {}
+  for i, p in ipairs(list) do out[i] = { x = p.x, y = p.y, z = p.z, kind = p.kind, wet = p.wet or nil } end
+  return out
+end
+
+-- A copy of what Grand Navigator is doing, safe to keep; nil when it has no destination. Fields:
+--   destination  { map, x, y, z, src }   src: "pin", "click", "go", "api", "trip"
+--   state        "planning" | "following" | "failed" | "waiting" (set down first: carried by a boat or flight) | "paused" (combat or instance)
+--   points       the line still ahead, as drawn: the first point is where the player was when it was last redrawn (every yard or so), then the corners
+--   full         the line as it was planned, from where the player started; the route's score is measured against it
+--   left         yards along points; score 0..100 (100 = on the line); map the route's map; partial yards short of the goal when it ends at the closest reachable spot
+--   trip         while a trip is followed: { index, count, text, seconds = seconds left in the trip, leg = the current leg as API.Trip gives it }
+function API.Current()
+  local Nav = GN.Nav
+  local d = Nav and Nav.dest
+  if not d then return nil end
+  local out = { destination = { map = d.map, x = d.x, y = d.y, z = d.z, src = d.src } }
+  local restricted, why = GN.Restricted()
+  local r = GN.lastRoute
+  if r and r.ok and r.points then
+    out.map, out.left, out.partial, out.score = r.map, r.length, r.partial, Nav.score
+    out.points, out.full = copyPoints(r.points), copyPoints(r.base or r.points)
+  end
+  if restricted then out.state, out.why = "paused", why
+  elseif Nav.IsCarried and Nav.IsCarried() then out.state = "waiting"
+  elseif Nav.Planning and Nav.Planning() then out.state = "planning"
+  elseif d.failed then out.state, out.reason = "failed", d.reason
+  elseif out.points then out.state = "following"
+  else out.state = "planning" end
+  local TR = GN.Transport
+  local f = TR and TR.Following and TR.Following()
+  if f and f.legs then
+    local left = 0
+    for q = math.max(1, f.i or 1), #f.legs do left = left + (f.legs[q].seconds or 0) end
+    out.trip = { index = f.i, count = #f.legs, text = f.text, seconds = left, leg = TR.CleanLeg and f.legs[f.i] and TR.CleanLeg(f.legs[f.i]) or nil }
+  end
+  return out
+end
+
+function API.Go(to)
+  if type(to) ~= "table" or type(to.map) ~= "number" or type(to.x) ~= "number" or type(to.y) ~= "number" then return false, "bad_args" end
+  local restricted, why = GN.Restricted()
+  if restricted then return false, why end
+  if not GN.Nav then return false, "no_nav" end
+  if not API.HasData(to.map) then return false, "no_data" end
+  GN.Nav.GoTo(to.map, to.x, to.y, to.z, "api")
+  return true
+end
+
+function API.Stop()
+  if GN.Nav and GN.Nav.dest then GN.Nav.Stop() return true end
+  return false
+end
+
+function API.Restricted() return GN.Restricted() end
+
+-- Abandons a search started with API.Route or API.Trip (pass what they returned); its callback never runs.
+function API.Cancel(job) GN.Cancel(job) end
+
+-- Events: "route" fires when a route has been planned (snapshot as API.Current), "destination" when one is set (table) or ends (nil), "arrived" at the goal.
+local handlers = {}
+function API.On(event, fn)
+  if type(event) ~= "string" or type(fn) ~= "function" then return nil end
+  handlers[event] = handlers[event] or {}
+  local h = { event = event, fn = fn }
+  table.insert(handlers[event], h)
+  return h
+end
+function API.Off(h)
+  local list = h and handlers[h.event]
+  if not list then return false end
+  for i, x in ipairs(list) do if x == h then table.remove(list, i) return true end end
+  return false
+end
+function API.Fire(event, ...)
+  local list = handlers[event]
+  if not list then return end
+  local copy = {}
+  for i, h in ipairs(list) do copy[i] = h end
+  for _, h in ipairs(copy) do
+    local ok, err = pcall(h.fn, ...)
+    if not ok and GN.Log then GN.Log("api", { event = "handler_error", name = event, error = tostring(err) }) end
+  end
+end
+
+-- Whether a chain of walkable tiles joins two points of one map: true; or false and "disconnected" | "off_graph"; or nil and "no_data".
+-- It reads the tile graph used to rule out hopeless searches. A hint: false is nearly always right, true does not promise a route.
+function API.CanWalk(from, to)
+  local bad = badPoints(from, to)
+  if bad then return nil, bad end
+  local map = from.map or to.map
+  if not (map and GN.Coarse and GN.Coarse.Has(map)) then return nil, "no_data" end
+  local path, why = GN.Coarse.Path(map, from, to)
+  if path then return true end
+  return false, why
+end
+
+-- The client's map coordinates (0..1 across a UI map) as world yards, and back. ToMap uses the player's current map when uiMapID is nil.
+function API.ToWorld(uiMapID, u, v) return GN.World(uiMapID, u, v) end
+function API.ToMap(map, x, y, uiMapID)
+  if not (C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D and map and x and y) then return nil end
+  uiMapID = uiMapID or (C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
+  if not uiMapID then return nil end
+  local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, map, CreateVector2D(x, y), uiMapID)
+  if not (ok and pos) then return nil end
+  local ok2, u, v = pcall(pos.GetXY, pos)
+  if not (ok2 and type(u) == "number" and type(v) == "number") then return nil end
+  return u, v, uiMapID
 end
 
 local elapsed = 0

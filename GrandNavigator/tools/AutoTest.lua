@@ -17,7 +17,7 @@
 -- harness; when the engine changes on purpose, rerun the harness and update CASES.
 
 local GN = GrandNavigator
-local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "trip", "report", "env" } }
+local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "api", "trip", "report", "env" } }
 GN.Auto = Auto
 local format, floor, sqrt, abs, min, max = string.format, math.floor, math.sqrt, math.abs, math.min, math.max
 local clock = GN.clock
@@ -573,6 +573,79 @@ local function stopPoint(name, faction)
   return { map = n[1], x = n[2], y = n[3], z = n[4], name = n[5], id = id }
 end
 
+-- The API for other addons ---------------------------------------------------------------------------------------------------------
+def("api", "an XY to XY route on one map", function(t)
+  local A = GN.API
+  local from, to = { map = 0, x = -8855, y = 644 }, { map = 0, x = -9464, y = 62 }
+  local res
+  A.Route(from, to, { log = false }, function(r) res = r end)
+  if not t.check(t.wait(function() return res end, 60), "the callback runs", "within 60 s") then return end
+  t.check(res.ok, "the route is found", tostring(res.reason))
+  t.near(res.length, 897, 0.05, "length (yd)")
+  t.check(res.points and #res.points >= 2 and res.points[1].x and res.points[1].z, "points carry x, y and z")
+  local sync = A.RouteSync(from, { x = to.x, y = to.y }, { log = false }) -- a destination without a map means the same map
+  t.check(sync.ok and abs(sync.length - res.length) < 1, "RouteSync agrees, and a missing map means the same map", sync.ok and format("%.0f yd", sync.length) or tostring(sync.reason))
+  local other = A.RouteSync(from, { map = 1, x = 0, y = 0 })
+  t.check(not other.ok and other.reason == "other_map", "another map is refused with 'other_map'", tostring(other.reason))
+  local bad = A.RouteSync(from, { map = 0, x = "a", y = 1 })
+  t.check(not bad.ok and bad.reason == "bad_args", "a bad point is refused with 'bad_args'", tostring(bad.reason))
+end)
+
+def("api", "CanWalk answers from the tile graph", function(t)
+  local A = GN.API
+  local yes, why = A.CanWalk({ map = 0, x = -8855, y = 644 }, { map = 0, x = -9464, y = 62 })
+  if yes == nil and why == "no_data" then return t.skip("no tile graph for this map") end
+  t.check(yes == true, "Stormwind to Goldshire can be walked", tostring(yes) .. " " .. tostring(why))
+  local no, reason = A.CanWalk({ map = 0, x = 0, y = 0 }, { map = 1, x = 0, y = 0 })
+  t.check(no == nil and reason == "other_map", "two maps are refused", tostring(no) .. " " .. tostring(reason))
+end)
+
+def("api", "Current, Aim, Go, Stop and the events", function(t)
+  local A = GN.API
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local seen = { route = 0, destination = 0, arrived = 0, last = false }
+  local hs = {
+    A.On("route", function(snap) seen.route = seen.route + 1; seen.snap = snap end),
+    A.On("destination", function(d) seen.destination = seen.destination + 1; seen.last = d end),
+    A.On("arrived", function() seen.arrived = seen.arrived + 1 end),
+    A.On("route", function() error("a faulty handler must not stop the others") end),
+  }
+  t.cleanup(function() for _, h in ipairs(hs) do A.Off(h) end end)
+  t.check(A.Current() == nil and A.Aim() == nil, "nothing is reported without a destination")
+  t.check(select(2, A.Go({ map = 0, x = "a", y = 1 })) == "bad_args", "Go refuses a bad point")
+  t.check(A.Go({ map = ARATHI[1], x = ARATHI[4], y = ARATHI[5] }), "Go starts a route")
+  t.check(seen.destination == 1 and seen.last and seen.last.src == "api", "the destination event fired with src 'api'")
+  local first = A.Current()
+  t.check(first and (first.state == "planning" or first.state == "following"), "Current reports the state", first and first.state or "nil")
+  t.check(t.wait(function() return GN.lastRoute and GN.lastRoute.ok end, 60), "a route is planned", "within 60 s")
+  t.check(seen.route >= 1 and seen.snap and seen.snap.points, "the route event carried a snapshot")
+  local cur = A.Current()
+  if not t.check(cur and cur.state == "following" and cur.points and cur.full, "Current has the points ahead and the planned line", cur and cur.state or "nil") then return end
+  t.check(cur.destination.x == ARATHI[4] and cur.map == ARATHI[1], "Current names the destination and the map")
+  t.check(#cur.full >= #cur.points and abs(cur.left - lineLength(cur.points)) < 5, "left matches the points", format("%.0f vs %.0f yd", cur.left, lineLength(cur.points)))
+  cur.points[1].x = 0 -- a snapshot is a copy
+  t.check(GN.lastRoute.points[1].x ~= 0, "the snapshot is a copy")
+  walk(t, GN.lastRoute.base, 0, 120, 25)
+  local aim = A.Aim()
+  t.check(aim and aim.dist > 0 and aim.left > 0 and aim.point, "Aim gives the next point and the distance left", aim and format("%.0f yd to the next point, %.0f left", aim.dist, aim.left) or "nil")
+  local after = A.Current()
+  t.check(after and after.points[1] and abs(after.points[1].x - sim.x) < 3 and #after.points < #cur.points, "the points ahead follow the player")
+  t.check(A.Stop(), "Stop ends the route")
+  t.check(seen.destination == 2 and seen.last == nil, "the destination event fired with nil")
+  t.check(A.Current() == nil and not A.Stop(), "nothing is left afterwards")
+  t.check(A.Off(hs[1]) and not A.Off(hs[1]), "Off removes a handler once")
+end)
+
+def("api", "Go is refused in combat", function(t)
+  local saved = InCombatLockdown
+  t.cleanup(function() InCombatLockdown = saved end)
+  InCombatLockdown = function() return true end
+  local ok, why = GN.API.Go({ map = 0, x = -9464, y = 62 })
+  t.check(not ok and why == "combat", "Go says 'combat'", tostring(ok) .. " " .. tostring(why))
+  t.check(select(2, GN.API.Restricted()) == "combat", "Restricted says 'combat'")
+end)
+
 local function plan(from, to, opts) return GN.Transport.Plan(from, to, opts) end
 
 local function legKinds(res)
@@ -685,6 +758,24 @@ def("trip", "every dock's walk point stands on dry mesh at the dock's height", f
   t.check(checked > 0, "docks were checked", off .. " have no mesh within 12 yd")
   -- A warning, not a failure: the walk points are recorded guesses, so a wet one is a data fix (Data.lua walkx/walky/walkz), not a code fault.
   if #bad == 0 then t.pass("every dock walk point is dry and at the dock's height") else t.warn("%d docks have a walk point that is wet or on another floor: %s", #bad, table.concat(bad, "; ")) end
+end)
+
+def("trip", "API.Trip returns plain legs", function(t)
+  local a, b = stopPoint("Stormwind", "A"), stopPoint("Auberdine", "A")
+  if not (a and b) then return t.skip("transport data lacks the stops") end
+  local res
+  GN.API.Trip(a, b, { faction = "A", allKnown = true }, function(r) res = r end)
+  if not t.check(t.wait(function() return res end, 30), "the callback runs", "within 30 s") then return end
+  if not t.check(res.ok and res.legs and #res.legs > 0, "a trip is found", tostring(res.reason)) then return end
+  local l = res.legs[1]
+  t.check(l.kind and l.from and l.to and l.from.map and l.to.x and l.seconds, "a leg has kind, from, to and seconds")
+  t.check(l.edge == nil and l.a == nil and l.hops == nil, "no planner internals leak out")
+  local flat = 0
+  for _, leg in ipairs(res.legs) do flat = flat + (leg.seconds or 0) end
+  t.check(abs(flat - res.seconds) < 1, "the legs add up to the total", format("%.0f vs %.0f s", flat, res.seconds))
+  local bad
+  GN.API.Trip({ map = 0 }, b, {}, function(r) bad = r end)
+  t.check(bad and bad.reason == "bad_args", "a bad point is refused")
 end)
 
 def("trip", "a trip search can be cancelled", function(t)

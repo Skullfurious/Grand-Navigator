@@ -34,21 +34,164 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 
 ## API for other addons
 
+Grand Navigator exposes a read-and-request API as the global `GrandNavigatorAPI` (also `GrandNavigator.API`). It plans routes and trips, reports the route Grand Navigator is following, and sends events. It never draws anything of yours and never touches the player's character. The two calls that change Grand Navigator's own state are `API.Go` and `API.Stop`.
+
+### Getting started
+
+Add `## OptionalDeps: GrandNavigator` (or `Dependencies:` if you need it) to your `.toc` so it loads first, then check what is there. Every function below is optional to you; test for the ones you use.
+
 ```lua
 local API = GrandNavigatorAPI
-if API and API.version == 1 and API.HasData(0) then
-  -- from = nil means the player; coordinates are world yards (x north, y west), map 0 is Eastern Kingdoms, 1 is Kalimdor
-  API.Route(nil, { map = 0, x = -8855, y = 644 }, {}, function(res)
+if not (API and API.version == 1) then return end   -- version changes only when something breaks
+if (API.revision or 1) < 2 then return end          -- revision 2 added Trip, CanWalk, Current, Go, Stop, On, ToWorld, ToMap
+if not API.HasData(0) then return end               -- whether the mesh for Eastern Kingdoms is installed (1 = Kalimdor)
+```
+
+### Coordinates
+
+Everything uses the game's **world frame**, not the 0 to 1 coordinates of the map UI.
+
+- `map` is the continent id: `0` Eastern Kingdoms, `1` Kalimdor.
+- `x` runs north and `y` runs west, in yards. Moving north raises `x`; moving west raises `y`.
+- `z` is height in yards. The client does not report the player's height, so a `z` is optional on input and Grand Navigator infers the floor.
+- `API.ToWorld(uiMapID, u, v)` turns the client's map coordinates (0 to 1 across a UI map, as `C_Map.GetPlayerMapPosition` gives them) into `map, x, y`. `API.ToMap(map, x, y [, uiMapID])` goes back and returns `u, v, uiMapID`; without `uiMapID` it uses the map the player is on. Both return nothing when the client cannot answer.
+
+### Route from one point to another
+
+```lua
+-- from = nil means the player. A point is { map = 0, x = ..., y = ..., z = optional }.
+local job = API.Route(
+  { map = 0, x = -8855, y = 644 },          -- Stormwind
+  { map = 0, x = -9464, y = 62 },           -- Goldshire (to.map may be left out: same map as from)
+  { log = false, audit = false },           -- options, see below
+  function(res)
     if res.ok then
-      for _, p in ipairs(res.points) do print(p.x, p.y, p.z, p.kind) end -- kind: nil corner, "drop" a fall starts, "land" it ends
+      print(("%.0f yd, %d points"):format(res.length, #res.points))
+      for _, p in ipairs(res.points) do print(p.x, p.y, p.z, p.kind) end
     else
-      print("no route", res.reason)
+      print("no route:", res.reason)
     end
   end)
+-- API.Cancel(job) abandons it: the callback then never runs
+```
+
+`API.Route` spreads the search over frames (a long route takes a few seconds in game) and calls you back from a normal frame. `API.RouteSync(from, to, opts)` returns the result at once and freezes the client for that long, plus the time to decode map tiles the first time; use it only in tools.
+
+A route stays on one map. A `to` on another map gives `reason = "other_map"`; use `API.Trip` for that.
+
+**Options** (`opts`, all optional):
+
+| Option | Meaning |
+|---|---|
+| `log = false` | Do not write the route to the saved record (`/gn` bad-route reports). The default is on, which is wasteful for routine calls. |
+| `audit = false` | Skip the sample-by-sample proof that every yard lies on the mesh. The default runs it and takes time on long routes. |
+| `nearest = true` | When the goal cannot be reached, route to the closest reachable spot. The result then has `partial`, the yards short of the goal. |
+| `fromZ`, `toZ` | Heights, when a spot has several floors (a bridge over a road, a city's upper levels). |
+| `roads = false` | Ignore the road preference. |
+| `cliffs`, `drops`, `swim`, `noWater`, `inset`, `steepUp` | Route-shape switches, described at the top of `GrandNavigator/Api.lua`. |
+| `limit`, `maxMs` | Cap the search by steps or by time. |
+
+**Result** (`res`):
+
+| Field | Meaning |
+|---|---|
+| `ok` | `true` when a route was found. |
+| `reason` | When not ok: `no_position` (a nil `from` while the client hides the player's position, as in combat or an instance), `bad_args`, `other_map`, `no_data` (no mesh installed), `start_off_mesh`, `goal_off_mesh`, `unreachable`, `limit` (the search ran out of steps or time, so a route may still exist; check `res.limited`), `tile_missing`, `error`. |
+| `points` | `{ { x, y, z, kind, wet }, ... }` from start to goal. `kind` is `nil` for a corner, `"drop"` where a fall starts and `"land"` where it ends (do not draw a line between those two). `wet` is true on points in water. |
+| `length`, `length3d` | Yards along the route, flat and with height. |
+| `partial` | Yards short of the goal, with `nearest = true`. |
+| `audit` | The mesh audit, unless `audit = false`. |
+
+### The route Grand Navigator is following now
+
+Grand Navigator follows a route the user starts (a map pin, a minimap click, `/gn`) or that you start with `API.Go`. You can read it at any time and react to changes.
+
+```lua
+local cur = API.Current()      -- nil when there is no destination
+if cur then
+  print(cur.state)             -- "planning", "following", "failed", "waiting", "paused"
+  print(cur.destination.map, cur.destination.x, cur.destination.y, cur.destination.src)
+  if cur.points then           -- the line still ahead: points[1] is where the player was when it was last redrawn
+    print(#cur.points, "points,", cur.left, "yd left, score", cur.score)
+  end
 end
 ```
 
-`API.RouteSync`, `API.Track`, `API.Aim`, `API.Untrack`, `API.Player`, `API.Where`, `API.Covers` and `API.HasData` are described at the top of `GrandNavigator/Api.lua`. The API never draws UI and never changes the player's state.
+`API.Current()` returns a copy, so keep it as long as you like. Fields:
+
+| Field | Meaning |
+|---|---|
+| `destination` | `{ map, x, y, z, src }`. `src` is `"pin"` (a map pin), `"click"` (a Ctrl+Shift click), `"go"` (a slash command), `"api"` (`API.Go`) or `"trip"` (one leg of a trip being followed). |
+| `state` | `"following"` has a route; `"planning"` is searching; `"failed"` found none (`reason` says why); `"waiting"` means the player is on a boat, zeppelin or flight and the route is planned once set down; `"paused"` is combat or an instance (`why` says which). |
+| `points` | The points of the line still ahead. The first one follows the player: it is redrawn every yard or so, and the part behind is dropped. |
+| `full` | The line as planned, from where the player started. |
+| `left`, `map`, `partial` | Yards along `points`, the map of the route, and the yards short of the goal when it ends at the closest reachable spot. |
+| `score` | 100 on the line, falling to 0 at 8 yd off it (at that distance Grand Navigator repairs the route). |
+| `trip` | While a trip is followed: `{ index, count, text, seconds = time left in the trip, leg }`. `leg` is the current leg in the form `API.Trip` gives. |
+
+For a steering arrow, `API.Aim()` is cheaper than rebuilding it from `points`:
+
+```lua
+local aim = API.Aim()          -- nil without a route, on another map, or while the position is hidden
+if aim then
+  -- aim.east, aim.north: yards to the next point; aim.dist its length; aim.left yards left on the route; aim.off yards off the line; aim.point the next point
+  local bearing = math.atan2(aim.east, aim.north)   -- radians clockwise from north
+end
+```
+
+`API.Aim(id)` does the same for a route of your own kept by `API.Track(id, to, opts)`: it plans from the player and plans again whenever the player leaves the line or the map changes (at most every 2.5 s). Remove it with `API.Untrack(id)`. Read the route with `API.Aim(id)`, or set `API.Track(...).onRoute = function(res) ... end` to receive each new plan.
+
+### Events
+
+```lua
+local h = API.On("route", function(snapshot) end)          -- a route was planned; snapshot is what API.Current() returns
+API.On("destination", function(dest) end)                  -- a destination was set (table) or ended (nil)
+API.On("arrived", function() end)                          -- the player reached the goal
+API.Off(h)
+```
+
+Handlers run in protected calls, so an error in yours does not stop the others or Grand Navigator. The line that follows the player is not an event; read `API.Current()` or `API.Aim()` when you need it.
+
+### Starting and stopping a route
+
+```lua
+local ok, why = API.Go({ map = 0, x = -9464, y = 62 })    -- Grand Navigator plans, draws and follows the route like a map pin; returns false, reason otherwise
+API.Stop()                                                 -- ends whatever route is active, including one the user started
+```
+
+`why` is `bad_args`, `no_data`, `combat` or `instance`. A route started this way replaces the user's current one. Do not call it on a timer; it is for the user's own action, such as a button in your addon.
+
+### Trips across maps
+
+```lua
+-- from and to are both required, with maps (Stormwind to Auberdine)
+API.Trip({ map = 0, x = -8832.8, y = 478.6 }, { map = 1, x = 6341.4, y = 557.7 }, { faction = "A" }, function(trip)
+  if not trip.ok then return print("no trip", trip.reason) end
+  print(("about %d s"):format(trip.seconds))
+  for _, leg in ipairs(trip.legs) do
+    -- leg.kind: "walk", "flight", "boat", "zeppelin", "tram", "portal", "lift"
+    print(leg.kind, leg.from.name, "->", leg.to.name, leg.seconds, leg.yards)
+  end
+end)
+```
+
+A trip uses flights from the flight masters the character has discovered (a continent whose flight map was never opened is assumed discovered, `trip.assumed` lists those), boats, zeppelins, the Deeprun Tram, lifts and portals, with the expected waits. Each leg has `kind`, `from` and `to` (`{ map, x, y, z, name }`), `seconds` (including the wait), `wait` and `ride` for timed rides, and `yards` for walks. Plan each `walk` leg with `API.Route`. `opts` accepts `faction` (`"A"` or `"H"`), `speed` (yards per second walking), `noFlight`, `noRides` and `allKnown` (treat every flight master as discovered). The trip is a plan only; Grand Navigator follows trips for the user, and you can read the progress in `API.Current().trip`.
+
+### Quick checks
+
+- `API.CanWalk(from, to)` returns `true`, or `false` plus `"disconnected"` or `"off_graph"`, or `nil` plus `"no_data"` / `"other_map"` / `"bad_args"`. It reads a coarse tile graph and costs almost nothing, so use it to rule out a hopeless `API.Route` (islands, closed areas). `false` is nearly always right; `true` does not promise a route.
+- `API.Covers(map, x, y)` is true when a mesh tile exists at that point, and `API.HasData(map)` when the map's mesh is installed.
+- `API.Player()` gives the player's map, position and floor estimate: `{ map, x, y, known, layers, z, how, hyp }`. `known` is true when the floor is certain; `layers` counts the floors under the player; `z` is the best guess. It returns nil off the mesh.
+- `API.Where(map, x, y, z)` lists the floors under a point, lowest first: `{ { z, gids }, ... }`.
+- `API.Restricted()` returns `true, "combat"` or `true, "instance"` while the client hides the player's position from addons. Grand Navigator plans nothing then, and `API.Route` with no `from` returns `no_position`.
+
+### Behaviour to rely on
+
+- A route starting at the player is planned from the floor Grand Navigator believes the player is on; pass `fromZ` if you know better.
+- Every point of a successful route lies on the baked mesh. The baked mesh is a snapshot of the world, so a route can cross terrain the game has since changed; walk checks (`audit`) prove consistency with the mesh and not with the live world.
+- Searches run a few milliseconds per frame and take turns when several are queued, so a long search does not block a short one.
+- Memory is shared: at most 14 decoded tiles stay resident across all callers, so asking for routes all over both continents pays the decode time again for each region.
+- The API is part of `GrandNavigator`, and `GrandNavigator/Api.lua` lists every call with its arguments at the top of the file.
 
 ## Documentation
 

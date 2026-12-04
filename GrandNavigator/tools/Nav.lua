@@ -179,6 +179,7 @@ local function plan(first)
   if dist <= Nav.ARRIVE then
     P("autopath: arrived")
     GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
+    GN.API.Fire("arrived")
     return Nav.Stop(true)
   end
   -- A far destination: a trip (flights, boats, tram, portals) may beat walking; if it does, follow it instead of drawing a walk.
@@ -275,6 +276,7 @@ local function plan(first)
       Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 1.2, plain = true })
       res.base = res.points -- the planned line as searched; the drawn line (res.points) follows the player, the score is measured against this one
       GN.lastRoute = res
+      GN.API.Fire("route", GN.API.Current())
       if first then
         P("route: %.0f yd, %d points%s", res.length, #res.points, res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
       end
@@ -309,6 +311,7 @@ local function plan(first)
               d.nearest = true
               r3.base, r3.goalKey = r3.points, d.map .. ":" .. d.x .. ":" .. d.y
               Overlay.Set("route", r3.points, { map = r3.map, dots = "ends", thick = 1.2, plain = true })
+              GN.API.Fire("route", GN.API.Current())
               Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", r3.partial))
               say("%s - routing to the closest walkable spot instead, %.0f yd short of the pin", base, r3.partial)
             else
@@ -346,12 +349,14 @@ function Nav.GoTo(map, x, y, z, src)
   Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
   if status.state == "calc" then Nav.Status(nil) end
+  GN.API.Fire("destination", GN.API.Current() and GN.API.Current().destination)
   plan(true)
   Nav.Install()
 end
 
 function Nav.Stop(quiet)
   if not quiet and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
+  local had = Nav.dest ~= nil
   if Nav.dest and not quiet then P("autopath stopped") end
   Nav.dest = nil
   GN.DB().dest = nil
@@ -361,6 +366,7 @@ function Nav.Stop(quiet)
   Nav.calcSince = nil
   if status.state == "calc" then Nav.Status(nil) end -- the orange "calculating" line must not outlive the search it showed
   Overlay.Clear("route")
+  if had then GN.API.Fire("destination", nil) end
 end
 
 -- Route score: 100 while you stand on the planned line, falling to 0 at Nav.OFF yards away from it. The drawn line follows you every tenth of a second
@@ -493,7 +499,7 @@ function Nav.Install()
     if not combat then offTicks = 0 end
     if left <= Nav.ARRIVE then
       if combat then return end
-      if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); return Nav.Stop(true) end
+      if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); GN.API.Fire("arrived"); return Nav.Stop(true) end
       return plan(false)
     end
     if not lastDrawX or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then

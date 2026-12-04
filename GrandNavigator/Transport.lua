@@ -666,7 +666,25 @@ function T.Trip(from, to, opts, callback)
   end)
 end
 
-if GN.API then GN.API.Trip = T.Trip; GN.API.TripPlan = T.Plan end
+-- The plain form of a leg and of a whole trip, for other addons: no references into the planner's graph.
+local function cleanStop(v) return { map = v.map, x = v.x, y = v.y, z = v.z, name = (v.kind ~= "start" and v.kind ~= "goal") and v.name or nil } end
+function T.CleanLeg(l)
+  return { kind = l.kind, from = cleanStop(l.a), to = cleanStop(l.b), seconds = l.seconds, yards = l.yards, wait = l.wait, ride = l.ride }
+end
+function T.CleanTrip(res)
+  if not res or not res.ok then return { ok = false, reason = res and res.reason, error = res and res.error } end
+  local legs = {}
+  for i, l in ipairs(res.legs) do legs[i] = T.CleanLeg(l) end
+  return { ok = true, seconds = res.seconds, legs = legs, assumed = res.assumed, speed = res.speed }
+end
+-- kind: "walk" (walk it with API.Route), "flight", "boat", "zeppelin", "tram", "portal", "lift". seconds include the wait.
+function GN.API.Trip(from, to, opts, callback)
+  if type(from) ~= "table" or type(to) ~= "table" or not (from.map and to.map and from.x and from.y and to.x and to.y) then
+    if callback then callback({ ok = false, reason = "bad_args" }) end
+    return
+  end
+  return T.Trip(from, to, opts, function(res) if callback then callback(T.CleanTrip(res)) end end)
+end
 
 -- Learn the discovered flight masters whenever the client shows them.
 if CreateFrame then
