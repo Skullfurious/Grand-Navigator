@@ -603,7 +603,7 @@ function Overlay.Refresh()
       if elapsed < 0.033 then return end
       local step = elapsed
       elapsed = 0
-      if failed or not Active() then Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); return end
+      if failed or not Active() or GN.Restricted() then Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); return end
       local ok, err = pcall(Draw, step)
       if not ok then note("ERROR", "draw", tostring(err)); failed = true; Clear(mini); Clear(world); Clear(meshMini); Clear(meshWorld); GN.Print("overlay stopped: %s (/gn overlay to retry)", tostring(err)) end
     end)

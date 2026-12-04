@@ -95,6 +95,7 @@ if recFrame then
     recAcc = recAcc + dt
     if recAcc < 0.5 then return end
     recAcc = 0
+    if GN.Restricted() then return end
     local map, x, y = GN.PlayerWorld()
     if not map then return end
     local s = Floor.state
@@ -152,6 +153,7 @@ if dbgFrame then
     posAcc = posAcc + dt
     if posAcc < 1 then return end
     posAcc = 0
+    if GN.Restricted() then return end
     pcall(samplePos)
   end)
 end

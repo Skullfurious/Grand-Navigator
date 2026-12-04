@@ -240,6 +240,7 @@ function Floor.Tick(dt)
   acc = acc + dt
   if acc < 0.25 or not Floor.want or GN.Busy() then return end
   acc = 0
+  if GN.Restricted() then return end
   local map, x, y = GN.PlayerWorld()
   if not map or not GN.Mesh.Has(map) then return end
   GN.Run(function() Floor.Update(map, x, y) end)

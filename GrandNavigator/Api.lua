@@ -188,6 +188,7 @@ local function tick(dt)
   elapsed = elapsed + dt
   if elapsed < 0.5 or not next(tracked) then return end
   elapsed = 0
+  if GN.Restricted() then return end
   local map, px, py = GN.PlayerWorld()
   if not map then return end
   local now = GetTime()

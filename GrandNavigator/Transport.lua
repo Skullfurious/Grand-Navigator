@@ -593,6 +593,7 @@ if CreateFrame then
     acc = acc + dt
     if acc < 1 then return end
     acc = 0
+    if GN.Restricted() then return end
     local l = follow.legs[follow.i]
     if l and playerDist(l.b) <= (l.kind == "walk" and 25 or 120) then advance() end
   end)

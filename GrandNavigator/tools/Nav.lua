@@ -431,6 +431,7 @@ function Nav.Install()
   local acc, lastDrawX, lastDrawY = 0, nil, nil
   local sacc = 0
   Nav.frame:SetScript("OnUpdate", function(_, dt)
+    if GN.Restricted() then return end -- combat or an instance: the client hides the player's position and speed
     sacc = sacc + dt
     if sacc >= 0.5 then sacc = 0; sampleCarried() end
     local d = Nav.dest

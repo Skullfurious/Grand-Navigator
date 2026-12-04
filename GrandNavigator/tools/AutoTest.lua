@@ -314,6 +314,24 @@ def("nav", "the repair target is 45 yd along the line", function(t)
   t.check(N.repairTarget(steps, 8, steps[8]) == nil, "with less than 45 yd of line left there is no target (the whole route is planned again)")
 end)
 
+def("nav", "combat, instances and hidden values pause Grand Navigator", function(t)
+  local saved = { c = InCombatLockdown, a = UnitAffectingCombat, i = IsInInstance, s = issecretvalue }
+  t.cleanup(function() InCombatLockdown, UnitAffectingCombat, IsInInstance, issecretvalue = saved.c, saved.a, saved.i, saved.s end)
+  local function state(label, expect, expectWhy, combat, inst, kind, secretFn)
+    InCombatLockdown = function() return combat end
+    UnitAffectingCombat = function() return combat end
+    IsInInstance = function() return inst, kind end
+    issecretvalue = secretFn or function() return false end
+    local r, why = GN.Restricted()
+    t.check((r and true or false) == expect and (not expect or why == expectWhy), label, tostring(r) .. " " .. tostring(why))
+  end
+  state("open world, not fighting", false, nil, false, false, "none")
+  state("in combat in the open world", true, "combat", true, false, "none")
+  state("in a dungeon", true, "instance", false, true, "party")
+  state("in a battleground", true, "instance", false, true, "pvp")
+  state("a hidden instance type counts as restricted", true, "instance", false, true, "none", function(v) return v == "none" end)
+end)
+
 def("nav", "being carried is told from walking", function(t)
   local N = navPure()
   if not N then return t.skip("the autopath is not loaded") end
@@ -745,6 +763,8 @@ end
 -- Auto.Run(selection, done): selection is nil or "quick" (everything but the slow tests), "full", or a group name. done(text, counts) is called at the end.
 function Auto.Run(selection, done)
   if running then return P("automatic tests are already running") end
+  local blocked, why = GN.Restricted()
+  if blocked then return P("automatic tests cannot run in %s: the client hides the player's position there", why == "combat" and "combat" or "an instance") end
   selection = (selection and selection ~= "") and selection:lower() or "quick"
   local isGroup = false
   for _, g in ipairs(Auto.groups) do if g == selection then isGroup = true end end

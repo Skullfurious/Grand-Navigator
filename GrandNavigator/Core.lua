@@ -137,6 +137,26 @@ local function readable(v)
   return v
 end
 
+-- Restricted: the client hides positions, speeds and more from addons in combat and inside dungeons, raids, battlegrounds and arenas (secret values), and
+-- any comparison on them raises an error. Grand Navigator pauses everything that reads the player there: no planning, no tracking, nothing drawn. It
+-- picks up again by itself, and the destination and the route are kept. Returns true and a short reason ("combat" / "instance").
+function GN.Restricted()
+  if InCombatLockdown then
+    local c = InCombatLockdown()
+    if c == true or (c ~= nil and issecretvalue and issecretvalue(c)) then return true, "combat" end
+  end
+  if UnitAffectingCombat then
+    local c = UnitAffectingCombat("player")
+    if c == true or (c ~= nil and issecretvalue and issecretvalue(c)) then return true, "combat" end
+  end
+  if IsInInstance then
+    local inst, kind = IsInInstance()
+    if issecretvalue and (issecretvalue(inst) or issecretvalue(kind)) then return true, "instance" end
+    if inst and kind and kind ~= "none" then return true, "instance" end
+  end
+  return false
+end
+
 -- World point (instance map id, x, y) of a position on a UI map, or nil.
 function GN.World(uiMap, u, v)
   if not (uiMap and u and v and C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
