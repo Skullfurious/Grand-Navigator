@@ -380,6 +380,8 @@ end
 -- route is searched again. The destination or map changing, or the line being used up, also start a full search.
 Nav.score = nil
 Nav.REPAIR = 45
+Nav.DRIFT = 100        -- yards a repaired line may be longer than the line was at the first repair
+Nav.BACK = 25          -- yards a repair target may lie further from the pin than the player does
 local offTicks = 0
 -- The point `Nav.REPAIR` yards along the line from q, the nearest point of segment bi to the player (inside a long segment when need be; a corner 300 yd
 -- ahead made a 45 yd repair a 430 yd search). Returns the point and the index of the last line point before it, or nil when less than that is left.
@@ -398,11 +400,47 @@ local function repairTarget(base, bi, q)
   end
 end
 
+-- True when the line comes back to a spot it has already passed: within its first 300 yd, a point 60 yd or more further along lies within 10 yd (and 5 yd
+-- of height) of an earlier one. A real line never does that (switchbacks are further apart or at another height); a line joined to a point behind the
+-- player does, because the way back and the old line meet again. Returns the arc length where it closes, or nil.
+local function wraps(points)
+  local samples, acc, n = {}, 0, #points
+  if n < 2 then return nil end
+  samples[1] = { x = points[1].x, y = points[1].y, z = points[1].z or 0, s = 0 }
+  local carry = 0
+  for i = 1, n - 1 do
+    local a, b = points[i], points[i + 1]
+    local seg = sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
+    local pos = 5 - carry
+    while pos <= seg do
+      local u = seg > 0 and pos / seg or 0
+      samples[#samples + 1] = { x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u, z = (a.z or 0) + ((b.z or 0) - (a.z or 0)) * u, s = acc + pos }
+      pos = pos + 5
+    end
+    carry = seg - (pos - 5)
+    acc = acc + seg
+    if acc > 300 then break end
+  end
+  for i = 1, #samples do
+    local p = samples[i]
+    for j = i + 12, #samples do -- 12 samples = 60 yd of line between the two
+      local q = samples[j]
+      if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 < 100 and abs(p.z - q.z) < 5 then return q.s end
+    end
+  end
+end
+
 local function repair(route, bi, px, py, q)
   local d = Nav.dest
   local base = route.base
   local target, tj = repairTarget(base, bi, q)
   if not target then return plan(false) end -- less than REPAIR yards of line left
+  -- The old line is only worth joining when it leads on. A player who took another way (the road beside a line that goes down a hill) is soon past the
+  -- stretch of line the repair was made for, and its point 45 yd along lies behind him: the join then runs back to it and the line grows a loop round the
+  -- spot. A point further from the pin than the player is by more than BACK yards is not joined; the whole route is searched from where he stands.
+  local dx, dy = d.x - px, d.y - py
+  local tx, ty = d.x - target.x, d.y - target.y
+  if sqrt(tx * tx + ty * ty) > sqrt(dx * dx + dy * dy) + Nav.BACK then return plan(false) end
   planning = true
   planSince, planKind, planCpu, planAlive = GetTime(), "repair", 0, 0
   Nav.calcSince, Nav.calcDest = GetTime(), { map = d.map, x = target.x, y = target.y }
@@ -420,8 +458,13 @@ local function repair(route, bi, px, py, q)
     local new = {}
     for _, p in ipairs(res.points) do new[#new + 1] = p end
     for i = tj + 1, #base do new[#new + 1] = base[i] end
+    if wraps(new) then return plan(false) end -- the join comes back to a spot the line has passed: search the whole route instead
     local left = 0
     for i = 1, #new - 1 do left = left + sqrt((new[i + 1].x - new[i].x) ^ 2 + (new[i + 1].y - new[i].y) ^ 2) end
+    -- Repairs only ever shorten a line (the player moves on) or swap a stretch of it for a similar one. A line longer than the one the first repair found,
+    -- by more than a stretch of detour, has drifted (a report once showed 1900 yd of line for a pin 110 yd away): search the whole route.
+    route.cap = route.cap or (route.length or left) + Nav.DRIFT
+    if left > route.cap then return plan(false) end
     route.base, route.points, route.length, route.bi = new, new, left, 1
     Overlay.Set("route", new, { map = route.map, dots = "ends", thick = 1.2, plain = true })
   end)
@@ -429,7 +472,7 @@ end
 
 -- Internals the automatic tests call (tools/AutoTest.lua).
 Nav.Test = {
-  along = along, repairTarget = repairTarget,
+  along = along, repairTarget = repairTarget, wraps = wraps,
   sample = sampleCarriedWith, isCarried = isCarried,
   resetCarried = function() carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil end,
   planInfo = function() return planning, planKind, planSince end,

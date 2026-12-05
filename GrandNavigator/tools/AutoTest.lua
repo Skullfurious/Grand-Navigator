@@ -561,6 +561,63 @@ def("nav", "simulated walk: leaving the line starts a bounded repair", function(
   t.check(back, "the line is back under you afterwards", "score " .. tostring(GN.Nav.score))
 end)
 
+-- The line a first search drew in Silverpine (it goes down the hill beside the road: the road costs more to reach from further back); the player takes the road.
+-- Repairs joined the walker to a point 45 yd along that line, which lay behind him, so the line grew a loop round the spot and kept growing.
+Auto.silverLine = { { 25.71, 573.68, 83.70 }, { 26.69, 556.55, 74.20 }, { 27.92, 554.40, 70.15 }, { 41.40, 546.06, 60.73 }, { 48.14, 542.99, 60.32 }, { 42.31, 533.32, 51.31 },
+  { 2.73, 487.09, 46.01 }, { -36.96, 458.18, 58.98 }, { -41.88, 451.82, 58.98 }, { -64.00, 404.98, 72.47 }, { -75.47, 397.03, 68.94 }, { -79.69, 390.67, 67.53 },
+  { -99.93, 352.82, 75.05 }, { -118.73, 323.09, 84.18 }, { -127.65, 298.67, 90.79 }, { -136.79, 282.91, 94.01 }, { -154.37, 243.55, 90.49 }, { -170.67, 212.98, 87.88 },
+  { -184.29, 211.27, 88.52 }, { -192.00, 213.68, 89.99 }, { -209.85, 209.85, 90.49 }, { -234.94, 192.22, 89.12 }, { -252.35, 161.03, 79.88 }, { -309.80, 103.56, 70.95 },
+  { -320.44, 96.73, 69.40 }, { -358.40, 81.56, 54.49 }, { -419.19, -49.37, 56.42 }, { -426.32, -85.33, 54.49 }, { -434.89, -115.28, 54.99 }, { -536.88, -215.69, 51.00 },
+  { -661.14, -341.62, 41.59 }, { -746.65, -427.02, 23.50 }, { -767.38, -427.70, 21.89 }, { -774.16, -432.72, 22.43 }, { -775.12, -438.40, 22.17 }, { -855.23, -509.86, 11.56 },
+  { -917.12, -544.21, 5.75 } }
+
+def("nav", "simulated walk: taking another way than the line never wraps the line round you", function(t)
+  local N = GN.Nav
+  local line = {}
+  for i, p in ipairs(Auto.silverLine) do line[i] = { x = p[1], y = p[2], z = p[3] } end
+  local ok, why = simStart(t, 0, line[1].x, line[1].y)
+  if not ok then return t.skip(why) end
+  local goal = line[#line]
+  local route = goAndWait(t, goal.x, goal.y)
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local road = {}
+  for i, p in ipairs(route.base) do road[i] = { x = p.x, y = p.y, z = p.z, kind = p.kind } end -- the way the search finds from here: this is what the walker takes
+  -- the drawn line is replaced by the older one, which leaves the road
+  route.base, route.points, route.bi, route.length = line, line, 1, lineLength(line)
+  t.check(not N.Test.wraps(line), "the older line itself does not wrap")
+  local walkTo = min(300, lineLength(road) * 0.5)
+  local n0 = perfCount()
+  local s, last, wrapped, firstWrap, worstBehind = 0, GetTime(), 0, nil, 0
+  sim.speed = 7
+  while s < walkTo do
+    coroutine.yield()
+    local now = GetTime()
+    s = min(walkTo, s + 7 * (now - last))
+    last = now
+    local x, y = pointAt(road, s)
+    simPlace(x, y)
+    local r = GN.lastRoute
+    if r and r.points and #r.points > 1 then
+      local w = N.Test.wraps(r.points)
+      if w then wrapped = wrapped + 1; firstWrap = firstWrap or s end
+    end
+  end
+  sim.speed = 0
+  t.wait(function() return not N.Planning() end, 20)
+  local r = GN.lastRoute
+  t.info("%d searches ran while the walker covered %d yd", perfCount() - n0, walkTo)
+  t.check(wrapped == 0, "the line never doubled back on itself while the walker took the road", wrapped > 0 and (wrapped .. " frames, first after " .. floor(firstWrap or 0) .. " yd of walking") or nil)
+  if r and r.points and #r.points > 1 then
+    local gx, gy = N.dest and N.dest.x or goal.x, N.dest and N.dest.y or goal.y
+    local a, b = r.points[1], r.points[2]
+    local px, py = a.x, a.y
+    local straight = sqrt((px - gx) ^ 2 + (py - gy) ^ 2)
+    t.check(r.length <= 1.25 * straight + 100, "the line left is about as long as the way to the pin", format("%d yd of line for %d yd straight", r.length, straight))
+    local nearer = sqrt((b.x - gx) ^ 2 + (b.y - gy) ^ 2) <= straight + 25
+    t.check(nearer, "the line's first point is not further from the pin than you are", format("%d vs %d yd", sqrt((b.x - gx) ^ 2 + (b.y - gy) ^ 2), straight))
+  end
+end)
+
 def("nav", "simulated boat ride: nothing is planned until you are set down", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end
