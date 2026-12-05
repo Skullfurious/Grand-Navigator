@@ -237,7 +237,7 @@ local function plan(first)
   GN.Floor.want = true
   local o1 = opts(first)
   if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
-  if d.boosted then o1.limit, o1.maxMs = 600000, 40000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
+  if d.boosted then o1.limit, o1.maxMs = 300000, 20000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
   Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o1, function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
     planning = false

@@ -261,7 +261,7 @@ def("engine", "a search that hits its step limit ends at the closest spot it rea
 end)
 
 def("engine", "step limits and deadlines the caller names are kept", function(t)
-  -- SaneOpts once dropped every number over the coordinate range (40000), so limit = 300000 and the boost's 600000 became the default 150000
+  -- SaneOpts once dropped every number over the coordinate range (40000), so limit = 300000 and the retry's 300000 became the default 150000
   local o = GN.Search.SaneOpts({ limit = 300000, maxMs = 40000, deadline = 123456 })
   t.check(o.limit == 300000, "a limit of 300000 stays", tostring(o.limit))
   t.check(o.maxMs == 40000, "a time limit of 40000 ms stays", tostring(o.maxMs))
@@ -299,7 +299,7 @@ def("engine", "a route that needs more than the default step limit is not called
   if not t.check(r.ok, "the default-sized search comes back with a route", (not r.ok) and tostring(r.reason) or nil) then return end
   if r.partial and r.partial > 3 then
     t.check(r.limited, "a partial route from it says the limit ended it", tostring(r.limited))
-    t.info("limit %d ended the search %.0f yd short; Nav runs it again with 600000", lim, r.partial)
+    t.info("limit %d ended the search %.0f yd short; Nav runs it again with 300000", lim, r.partial)
   else
     t.pass("the limit of %d steps a stage was enough (%d steps in all stages)", lim, r.expansions or -1)
   end
