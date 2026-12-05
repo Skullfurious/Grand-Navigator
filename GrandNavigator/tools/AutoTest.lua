@@ -1835,6 +1835,62 @@ def("options", "key bindings: every binding in Bindings.xml has a name and a com
   end
 end)
 
+def("options", "arrow: bearing, aim point, easing and what is shown", function(t)
+  local A = GN.Arrow
+  local pi = math.pi
+  local function near(a, b) return a and b and math.abs(a - b) < 1e-6 end
+  local rel, dist = A.Angle(0, 0, 0, 10, 0)
+  t.check(near(rel, 0) and near(dist, 10), "a goal due north while facing north is straight ahead", tostring(rel))
+  rel = A.Angle(0, 0, 0, 0, 10)
+  t.check(near(rel, pi / 2), "a goal to the west is a quarter turn to the left", tostring(rel))
+  rel = A.Angle(0, 0, 0, 0, -10)
+  t.check(near(rel, -pi / 2), "a goal to the east is a quarter turn to the right", tostring(rel))
+  rel = A.Angle(0, 0, 0, -10, 0)
+  t.check(near(math.abs(rel), pi), "a goal to the south is behind", tostring(rel))
+  rel = A.Angle(0, 0, pi / 2, 10, 0)
+  t.check(near(rel, -pi / 2), "facing west with the goal north is a quarter turn to the right", tostring(rel))
+  rel = A.Angle(0, 0, 7, 10, 0)
+  t.check(rel and rel > -pi and rel <= pi, "a facing past a full turn is brought into range", tostring(rel))
+  local r0, d0 = A.Angle(5, 5, 1, 5, 5)
+  t.check(r0 == 0 and d0 == 0, "standing on the goal gives no turn and no distance")
+  t.check(A.Angle(0, 0, 0, 0 / 0, 1) == nil and A.Angle(0, 0, 0, 1, 1 / 0) == nil and A.Angle(0, 0, nil, 1, 1) == nil and A.Angle("a", 0, 0, 1, 1) == nil, "NaN, infinity, nil and text give nothing")
+  local line = { { x = 0, y = 0 }, { x = 10, y = 0 }, { x = 10, y = 30 } }
+  local ax, ay = A.Aim(line, 15)
+  t.check(near(ax, 10) and near(ay, 5), "15 yards along a bent line", tostring(ax) .. " " .. tostring(ay))
+  ax, ay = A.Aim(line, 500)
+  t.check(near(ax, 10) and near(ay, 30), "a line shorter than that aims at its end")
+  t.check(A.Aim({ { x = 0, y = 0 } }, 15) == nil and A.Aim(nil, 15) == nil and A.Aim({}, 15) == nil, "no line, no aim")
+  t.check(A.Aim({ { x = 0, y = 0 }, { x = 0 / 0, y = 1 } }, 15) == nil and A.Aim({ { x = 0, y = 0 }, "x" }, 15) == nil, "a damaged line gives no aim")
+  t.check(near(A.Ease(0, 1, 0.05), 0.6), "the arrow turns part of the way each frame", tostring(A.Ease(0, 1, 0.05)))
+  t.check(near(A.Ease(0, 1, 1), 1), "a long frame reaches the bearing and does not pass it")
+  local e = A.Ease(3.0, -3.0, 0.05)
+  t.check(e > 3.0, "it turns the short way round through behind, not back through ahead", tostring(e))
+  t.check(A.Ease(nil, 0.5, 0.05) == 0.5 and A.Ease(0 / 0, 0.5, 0.05) == 0.5, "with nothing shown yet it starts at the bearing")
+  local route = { ok = true, map = 0, length = 40, points = { { x = 0, y = 0 }, { x = 40, y = 0 } } }
+  local dest = { map = 0, x = 40, y = 0 }
+  local s = A.Compute(dest, route, 0, 0, 0, 0)
+  t.check(s and s.mode == "route" and near(s.rel, 0) and s.dist == 40 and not s.dim, "on the line facing the goal: route, straight ahead, 40 yd, bright")
+  s = A.Compute(dest, route, 0, 0, 0, pi)
+  t.check(s and s.dim and s.mode == "route", "facing away dims it")
+  s = A.Compute(dest, nil, 0, 0, 0, 0)
+  t.check(s and s.mode == "straight" and near(s.dist, 40), "no line yet: straight at the goal")
+  s = A.Compute(dest, { ok = true, map = 1, length = 5, points = route.points }, 0, 0, 0, 0)
+  t.check(s and s.mode == "straight", "a line on another map is not followed")
+  t.check(A.Compute(dest, route, 1, 0, 0, 0) == nil, "a player on another map than the goal sees nothing")
+  t.check(A.Compute(dest, route, 0, 0, 0, nil) == nil and A.Compute(nil, route, 0, 0, 0, 0) == nil, "no facing or no goal shows nothing")
+  local db = GN.DB()
+  local saved, savedAt = db.opts.arrow, db.opts.arrowAt
+  t.cleanup(function() db.opts.arrow, db.opts.arrowAt = saved, savedAt end)
+  A.SetOn(false)
+  t.check(not A.On() and db.opts.arrow == false, "off is saved")
+  A.SetOn(true)
+  t.check(A.On() and db.opts.arrow == nil, "on is the default and is not saved")
+  t.check(A.ValidPlace({ "TOP", "TOP", 0, -150 }) and A.ValidPlace({ "CENTER", "BOTTOMLEFT", -300.5, 12 }), "a place with game point names is kept")
+  for _, bad in ipairs({ "x", { "NOWHERE", "TOP", 0, 0 }, { "TOP", "TOP", 0 / 0, 0 }, { "TOP", "TOP", "a", 0 }, { "TOP", "TOP", 99999, 0 }, { "TOP", "TOP", 0, 1 / 0 }, {} }) do
+    t.check(not A.ValidPlace(bad), "a damaged place is refused: " .. (type(bad) == "table" and (tostring(bad[1]) .. " " .. tostring(bad[3])) or tostring(bad)))
+  end
+end)
+
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
   local c = CASES[1] -- Stormwind to Goldshire, with road on the way
   local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }

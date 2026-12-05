@@ -26,6 +26,7 @@ Tools\Overlay.lua
 Tools\Test.lua
 Tools\Nav.lua
 Tools\Goals.lua
+Tools\Arrow.lua
 Tools\Debug.lua
 Tools\Commands.lua
 Tools\Suite.lua
