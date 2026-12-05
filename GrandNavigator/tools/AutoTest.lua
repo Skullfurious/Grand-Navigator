@@ -376,13 +376,14 @@ def("nav", "the repair target is 45 yd along the line", function(t)
 end)
 
 def("nav", "combat, instances and hidden values pause Grand Navigator", function(t)
-  local saved = { c = InCombatLockdown, a = UnitAffectingCombat, i = IsInInstance, s = issecretvalue }
-  t.cleanup(function() InCombatLockdown, UnitAffectingCombat, IsInInstance, issecretvalue = saved.c, saved.a, saved.i, saved.s end)
+  local E = GN.Env -- the add-on's own wrappers: the client's globals are never assigned to (that would taint them for the client's own code)
+  local saved = { c = E.inCombat, a = E.affecting, i = E.inInstance, s = E.secret }
+  t.cleanup(function() E.inCombat, E.affecting, E.inInstance, E.secret = saved.c, saved.a, saved.i, saved.s end)
   local function state(label, expect, expectWhy, combat, inst, kind, secretFn)
-    InCombatLockdown = function() return combat end
-    UnitAffectingCombat = function() return combat end
-    IsInInstance = function() return inst, kind end
-    issecretvalue = secretFn or function() return false end
+    E.inCombat = function() return combat end
+    E.affecting = function() return combat end
+    E.inInstance = function() return inst, kind end
+    E.secret = secretFn or function() return false end
     local r, why = GN.Restricted()
     t.check((r and true or false) == expect and (not expect or why == expectWhy), label, tostring(r) .. " " .. tostring(why))
   end
@@ -424,20 +425,20 @@ local function simStart(t, map, x, y)
   if GN.Transport and GN.Transport.Following and GN.Transport.Following() then return false, "a trip is being followed" end
   local saved = {
     dest = N.dest and { map = N.dest.map, x = N.dest.x, y = N.dest.y, z = N.dest.z, src = N.dest.src },
-    route = GN.lastRoute, playerWorld = GN.PlayerWorld, unitSpeed = GetUnitSpeed, onTaxi = UnitOnTaxi, falling = IsFalling,
+    route = GN.lastRoute, playerWorld = GN.PlayerWorld, unitSpeed = GN.Env.speed, onTaxi = GN.Env.onTaxi, falling = GN.Env.falling,
     has = GN.Transport and GN.Transport.Has, apiRoute = GN.API.Route,
   }
   sim = { map = map, x = x, y = y, speed = 0 }
   GN.PlayerWorld = function() return sim.map, sim.x, sim.y end
-  GetUnitSpeed = function() return sim.speed end
-  UnitOnTaxi = function() return false end
-  IsFalling = function() return false end
+  GN.Env.speed = function() return sim.speed end
+  GN.Env.onTaxi = function() return false end
+  GN.Env.falling = function() return false end
   if GN.Transport then GN.Transport.Has = function() return false end end -- a far pin is walked here, not checked against trips
   N.Stop(true)
   GN.lastRoute = nil
   N.Test.resetCarried()
   t.cleanup(function()
-    GN.PlayerWorld, GetUnitSpeed, UnitOnTaxi, IsFalling = saved.playerWorld, saved.unitSpeed, saved.onTaxi, saved.falling
+    GN.PlayerWorld, GN.Env.speed, GN.Env.onTaxi, GN.Env.falling = saved.playerWorld, saved.unitSpeed, saved.onTaxi, saved.falling
     if GN.Transport then GN.Transport.Has = saved.has end
     GN.API.Route = saved.apiRoute
     N.Stop(true)
@@ -515,9 +516,9 @@ def("nav", "simulated combat: the line keeps following you and nothing is planne
   local route = goAndWait(t, ARATHI[4], ARATHI[5])
   if not t.check(route, "a route is planned", "within 60 s") then return end
   local base = route.base
-  local savedCombat = InCombatLockdown
-  t.cleanup(function() InCombatLockdown = savedCombat end)
-  InCombatLockdown = function() return true end
+  local savedCombat = GN.Env.inCombat
+  t.cleanup(function() GN.Env.inCombat = savedCombat end)
+  GN.Env.inCombat = function() return true end
   local n0 = perfCount()
   walk(t, base, 0, 150, 25)
   local head = GN.lastRoute and GN.lastRoute.points and GN.lastRoute.points[1]
@@ -532,7 +533,7 @@ def("nav", "simulated combat: the line keeps following you and nothing is planne
   t.check(perfCount() == n0, "no search runs in combat", (perfCount() - n0) .. " searches")
   t.check(GN.Nav.dest ~= nil, "the destination is kept")
   -- out of combat the usual repair resumes
-  InCombatLockdown = savedCombat
+  GN.Env.inCombat = savedCombat
   if sx then
     local repaired = t.wait(function() return perfCount() > n0 end, 12)
     t.check(repaired, "after combat the repair starts")
@@ -699,9 +700,9 @@ def("api", "Current, Aim, Go, Stop and the events", function(t)
 end)
 
 def("api", "Go is refused in combat", function(t)
-  local saved = InCombatLockdown
-  t.cleanup(function() InCombatLockdown = saved end)
-  InCombatLockdown = function() return true end
+  local saved = GN.Env.inCombat
+  t.cleanup(function() GN.Env.inCombat = saved end)
+  GN.Env.inCombat = function() return true end
   local ok, why = GN.API.Go({ map = 0, x = -9464, y = 62 })
   t.check(not ok and why == "combat", "Go says 'combat'", tostring(ok) .. " " .. tostring(why))
   t.check(select(2, GN.API.Restricted()) == "combat", "Restricted says 'combat'")
@@ -856,6 +857,11 @@ end)
 -- Helpers live in the table X: a file may hold only 200 locals, and this one is close.
 local X = {}
 X.NAN, X.INF = 0 / 0, 1 / 0
+-- The client's own functions as they were when this file loaded: a test that assigned to one would taint it for the client's secure code (the nameplate
+-- aura layout once failed with "Lua Taint: GrandNavigator" after a run); the env group checks they are still the same objects.
+X.clientNames = { "InCombatLockdown", "UnitAffectingCombat", "IsInInstance", "issecretvalue", "GetUnitSpeed", "UnitOnTaxi", "IsFalling", "GetTime", "UnitPosition", "tostring", "pcall" }
+X.clientFns = {}
+for _, n in ipairs(X.clientNames) do X.clientFns[n] = _G[n] end
 X.A, X.B = { x = -8855, y = 644 }, { x = -9464, y = 62 } -- Stormwind to Goldshire, 897 yd (CASES[1])
 
 -- Calls fn the way a job may (fn can yield); an error fails the test. Returns true and fn's first two results, or false.
@@ -1576,6 +1582,12 @@ def("env", "frame time while Grand Navigator works", function(t)
   local hand = 0
   for _, e in ipairs(hs) do if e[2].max > 8 then hand = hand + 1 end end
   if hand > 0 then t.warn("%d per-frame handlers had a call over 8 ms", hand) else t.pass("no per-frame handler call took over 8 ms") end
+end)
+
+def("env", "the client's own functions are untouched", function(t)
+  local changed = {}
+  for _, n in ipairs(X.clientNames) do if _G[n] ~= X.clientFns[n] then changed[#changed + 1] = n end end
+  t.check(#changed == 0, "none of the client functions Grand Navigator reads has been replaced by this run", #changed > 0 and ("replaced: " .. table.concat(changed, ", ")) or nil)
 end)
 
 def("env", "memory, tiles and frame rate", function(t)

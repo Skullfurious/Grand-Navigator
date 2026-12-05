@@ -35,14 +35,13 @@ end
 -- The client hides some values from addons (secret values: speed in combat or instances, for one) and any comparison on them raises an error.
 -- A hidden value reads as nil, which sampleCarriedWith treats as "unknown".
 local function open(v)
-  if issecretvalue and issecretvalue(v) then return nil end
+  if GN.Env.secret(v) then return nil end
   return v
 end
 local function sampleCarried()
+  local E = GN.Env
   local map, px, py = GN.PlayerWorld()
-  local own = 0
-  if GetUnitSpeed then own = open(GetUnitSpeed("player")) end
-  sampleCarriedWith(GetTime(), map, px, py, own, UnitOnTaxi and open(UnitOnTaxi("player")), IsFalling and open(IsFalling()))
+  sampleCarriedWith(GetTime(), map, px, py, open(E.speed()), open(E.onTaxi()), open(E.falling()))
 end
 local function isCarried(now) return (now or GetTime()) < carriedUntil end
 function Nav.IsCarried() return isCarried() end

@@ -257,6 +257,19 @@ function GN.RunSync(fn, ...)
   return unpack(r)
 end
 
+-- The client's player state, read through GN.Env. The automatic tests replace these wrappers to simulate combat, instances and a flight; they must never
+-- assign to the client's own globals (InCombatLockdown, issecretvalue, GetUnitSpeed...): a global written by an add-on is tainted for the rest of the
+-- session, and the client's own secure code (nameplates, the action bars) that reads it afterwards runs tainted and fails.
+GN.Env = {
+  inCombat = function() if InCombatLockdown then return InCombatLockdown() end end,
+  affecting = function() if UnitAffectingCombat then return UnitAffectingCombat("player") end end,
+  inInstance = function() if IsInInstance then return IsInInstance() end end,
+  secret = function(v) return issecretvalue ~= nil and issecretvalue(v) or false end,
+  speed = function() if GetUnitSpeed then return (GetUnitSpeed("player")) end return 0 end,
+  onTaxi = function() if UnitOnTaxi then return UnitOnTaxi("player") end end,
+  falling = function() if IsFalling then return IsFalling() end end,
+}
+
 -- Positions -------------------------------------------------------------------------------------------------------
 -- The client gives no player height (UnitPosition's third value is 0), so a position is x, y; the floor is Floor's job.
 local function readable(v)
@@ -282,19 +295,14 @@ function GN.GoodXY(x, y) return GN.GoodNumber(x) and GN.GoodNumber(y) end
 -- any comparison on them raises an error. Grand Navigator pauses everything that reads the player there: no planning, no tracking, nothing drawn. It
 -- picks up again by itself, and the destination and the route are kept. Returns true and a short reason ("combat" / "instance").
 function GN.Restricted()
-  if InCombatLockdown then
-    local c = InCombatLockdown()
-    if c == true or (c ~= nil and issecretvalue and issecretvalue(c)) then return true, "combat" end
-  end
-  if UnitAffectingCombat then
-    local c = UnitAffectingCombat("player")
-    if c == true or (c ~= nil and issecretvalue and issecretvalue(c)) then return true, "combat" end
-  end
-  if IsInInstance then
-    local inst, kind = IsInInstance()
-    if issecretvalue and (issecretvalue(inst) or issecretvalue(kind)) then return true, "instance" end
-    if inst and kind and kind ~= "none" then return true, "instance" end
-  end
+  local E = GN.Env
+  local c = E.inCombat()
+  if c == true or (c ~= nil and E.secret(c)) then return true, "combat" end
+  c = E.affecting()
+  if c == true or (c ~= nil and E.secret(c)) then return true, "combat" end
+  local inst, kind = E.inInstance()
+  if E.secret(inst) or E.secret(kind) then return true, "instance" end
+  if inst and kind and kind ~= "none" then return true, "instance" end
   return false
 end
 
