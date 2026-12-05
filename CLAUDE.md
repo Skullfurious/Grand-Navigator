@@ -75,8 +75,9 @@ The offline harness cannot judge drawing, click handling or the client's API beh
 
 ## Current state (2026-12-05)
 
-- Both continents have mesh, gate and tile-graph data. Road data exists for both. Offline suite: 351 checks, 0 failures; route gate: 50 routes.
+- Both continents have mesh, gate and tile-graph data. Road data exists for both. Offline suite: 479 checks, 0 failures (run group by group); route gate: 50 routes.
 - Known gaps (details in the project docs `grand_navigator_STATUS_REVIEW_2026-12-05` and `grand_navigator_BENCHMARK_2026-12-05`): mesh seams where neighbouring polygons share a boundary without a link; goals that other engines reach over steep ground or down a cliff, which GN refuses by design; Horde docks and zeppelins; comfort changes (forward-only progress, tolerance, route-line style); the 311 ms "other" slice and the logging slice.
+- Goals, corpse route, tracker line, key bindings and the floor memory live in `GrandNavigator/tools/Goals.lua` and `Floor.lua` (parity batch, see `grand_navigator_PARITY_2026-12-05`). Only offline-tested so far; the in-game checklist is in that doc.
 - The tooling repository (`gn-tools`) is separate and local, with the benchmark and the route gate under `harness/bench`. Publishing the addon without it leaves the data unreproducible; decide whether to publish it too.
 
 ## Release checklist
