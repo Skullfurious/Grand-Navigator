@@ -670,6 +670,44 @@ def("nav", "simulated walk: off the line you are eased back onto it, without a s
   t.info("%d searches during the whole walk back", perfCount() - n0)
 end)
 
+-- The Maclure Vineyards report (2026-12-05 06:33): a pin 100 yd away and a drawn line of 175 yd. The line was made for a start further back; it runs to a corner
+-- NNW of the walker before it turns east. He walked the straight way, and every easing back or repair joined him to that corner again.
+Auto.maclureLine = { { -9962.2, 36.4, 33.0 }, { -9909.28, 64.53, 32.63 }, { -9881.59, 79.22, 31.93 }, { -9880.78, 79.20, 31.94 }, { -9876.98, 64.00, 32.44 },
+  { -9863.76, -32.55, 28.00 }, { -9864.49, -34.07, 27.69 } }
+
+def("nav", "simulated walk: a line made for another start is replaced by a short one", function(t)
+  local N = GN.Nav
+  local line = {}
+  for i, p in ipairs(Auto.maclureLine) do line[i] = { x = p[1], y = p[2], z = p[3] } end
+  local ok, why = simStart(t, 0, -9925.4, 47.6)
+  if not ok then return t.skip(why) end
+  local goal = line[#line]
+  local route = goAndWait(t, goal.x, goal.y)
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local road = {}
+  for i, p in ipairs(route.base) do road[i] = { x = p.x, y = p.y, z = p.z, kind = p.kind } end -- the straight way a search finds from here: the walker takes it
+  local roadLen = lineLength(road)
+  t.check(roadLen < 125, "a search from the spot is short", format("%d yd", roadLen))
+  -- the old line replaces the drawn one
+  route.base, route.points, route.bi, route.length = line, line, 1, lineLength(line)
+  local n0 = perfCount()
+  local s, last, worst, t0 = 0, GetTime(), 0, GetTime()
+  sim.speed = 7
+  while s < roadLen - 15 do
+    coroutine.yield()
+    local now = GetTime()
+    s = min(roadLen - 15, s + 7 * (now - last))
+    last = now
+    local x, y = pointAt(road, s)
+    simPlace(x, y)
+    local r = GN.lastRoute
+    if r and r.points and now - t0 > 2 then worst = math.max(worst, lineLength(r.points) - (roadLen - s)) end
+  end
+  sim.speed = 0
+  t.check(worst <= 30, "after 2 s the drawn line is never much longer than the way left", format("at most %d yd longer", worst))
+  t.info("%d searches during the walk", perfCount() - n0)
+end)
+
 def("nav", "simulated walk: a plan that fails keeps your line and is tried again", function(t)
   local N = GN.Nav
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])

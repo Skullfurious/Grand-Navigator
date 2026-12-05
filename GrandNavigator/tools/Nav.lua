@@ -397,6 +397,14 @@ Nav.score = nil
 Nav.REPAIR = 45
 Nav.DRIFT = 100        -- yards a repaired line may be longer than the line was at the first repair
 Nav.BACK = 25          -- yards a repair target may lie further from the pin than the player does
+-- A line can outlive the start it was made for. Easing back and repairs join the walker to the stretch of line ahead of him; a walker who takes the
+-- straight way (he cut the corner the line goes round) is joined to that old corner again and again. The Maclure Vineyards report (2026-12-05) showed 175 yd
+-- of line for a pin 100 yd away, where a search from the spot gives 108. While the walker is off the line, the pin is near and the line is much longer
+-- than the straight way, the whole route is searched again (tens of milliseconds at that range) instead of eased back or repaired, at most every
+-- FRESH_EVERY seconds. Longer routes keep the repair, because a whole search there takes seconds.
+Nav.FRESH_MAX = 500                    -- straight yards to the pin up to which the whole route is searched again
+Nav.STALE_RATIO, Nav.STALE_YD = 1.25, 15 -- the line is stale when it is longer than STALE_RATIO times the straight way plus STALE_YD
+Nav.FRESH_EVERY = 4
 local offTicks = 0
 -- The point `Nav.REPAIR` yards along the line from q, the nearest point of segment bi to the player (inside a long segment when need be; a corner 300 yd
 -- ahead made a 45 yd repair a 430 yd search). Returns the point and the index of the last line point before it, or nil when less than that is left.
@@ -611,6 +619,14 @@ function Nav.Install()
     if not off or map ~= d.map then Nav.score = 0; if combat then return end return plan(false) end
     route.bi = bi
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
+    if off > Nav.BLEND and not combat then
+      local straight = sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
+      if straight <= Nav.FRESH_MAX and left + off > Nav.STALE_RATIO * straight + Nav.STALE_YD and GetTime() >= (d.freshAt or 0) then
+        d.freshAt = GetTime() + Nav.FRESH_EVERY
+        GN.Log("nav", { event = "fresh", line = floor(left + off), straight = floor(straight), off = floor(off) })
+        return plan(false)
+      end
+    end
     local blendT, blendJ
     if off > Nav.BLEND then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
     if off > Nav.OFF and not combat and not blendT then
