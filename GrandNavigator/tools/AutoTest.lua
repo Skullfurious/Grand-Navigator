@@ -960,6 +960,7 @@ end)
 
 def("edge", "every public call survives garbage arguments", function(t)
   local A, NAN, INF = GN.API, X.NAN, X.INF
+  t.cleanup(function() GN.API.Untrack("auto test") end) -- a tracker given a usable target must not outlive the test
   local noop = function() end
   local here = { map = 0, x = -8855, y = 644 }
   local there = { map = 0, x = -9464, y = 62 }
@@ -1089,6 +1090,14 @@ def("edge", "simulated: a destination that is not a point is refused and the old
   -- a damaged save is dropped, not replayed: the check at login uses the same rule
   t.check(not (GN.GoodNumber(X.NAN) or GN.GoodXY(1, X.INF) or GN.GoodXY("1", 1) or GN.GoodXY(nil, 1)), "GoodXY rejects NaN, infinity, text and nil")
   t.check(GN.GoodXY(-8855, 644) and GN.GoodXY(0, 0) and GN.GoodNumber(-1500), "GoodXY accepts real coordinates")
+  -- the saved file: NaN and infinity are removed from every depth, real numbers stay
+  local sample = { a = 1, b = X.NAN, c = { d = X.INF, e = -X.INF, f = 2.5, g = { h = X.NAN, i = 0 } }, 7, X.NAN, 9 }
+  local removed = GN.Scrub(sample)
+  t.check(removed == 5 and sample.a == 1 and sample.b == nil and sample.c.d == nil and sample.c.e == nil and sample.c.f == 2.5 and sample.c.g.h == nil and sample.c.g.i == 0
+    and sample[1] == 7 and sample[2] == nil and sample[3] == 9, "Scrub removes NaN and infinity at every depth and keeps real numbers", "removed " .. removed)
+  local loop = { v = 1 }
+  loop.self = loop
+  t.check(GN.Scrub(loop) == 0, "Scrub copes with a table that contains itself")
 end)
 
 def("edge", "simulated: a pin in the sea ends with a reason and no route", function(t)
@@ -1539,7 +1548,7 @@ def("env", "frame time while Grand Navigator works", function(t)
   for name, l in pairs(p.labels) do list[#list + 1] = { name, l } end
   table.sort(list, function(a, b) return a[2].ms > b[2].ms end)
   local rows = {}
-  for _, e in ipairs(list) do rows[#rows + 1] = format("%s %.0f ms in %d slices (longest %.1f)", e[1], e[2].ms, e[2].n, e[2].max) end
+  for _, e in ipairs(list) do rows[#rows + 1] = format("%s %.0f ms in %d slices (longest %.1f%s)", e[1], e[2].ms, e[2].n, e[2].max, e[2].slow and (", " .. e[2].slow .. " of 33 ms or more") or "") end
   t.info("where the slices ended: %s", table.concat(rows, "; "))
   local worst = {}
   for _, w in ipairs(p.worst) do worst[#worst + 1] = format("%.1f ms in %s", w.ms, w.label) end
@@ -1553,8 +1562,17 @@ def("env", "frame time while Grand Navigator works", function(t)
   local lrows = {}
   for _, l in ipairs(p.loads) do lrows[#lrows + 1] = format("%s %.0f ms", (l.name:gsub("^GrandNavigator_?", "")), l.ms) end
   if #lrows > 0 then t.info("data addons loaded (each load is one frame-long hitch): %s", table.concat(lrows, ", ")) end
-  local slow = p.slices[#p.slices] + p.slices[#p.slices - 1] + p.slices[#p.slices - 2]
-  if slow > 0 then t.warn("%d slices ran 33 ms or longer (longest %.0f ms in %s): those are visible hitches", slow, p.worst[1] and p.worst[1].ms or 0, p.worst[1] and p.worst[1].label or "?") else t.pass("no slice ran 33 ms or longer") end
+  -- the test runner's own code ("test") is left out of the verdict: it does set-up and checks in one go, which no player ever sees
+  local slow, slowTest, wmax, wlabel = 0, 0, 0, "?"
+  for name, l in pairs(p.labels) do
+    if name == "test" then slowTest = slowTest + (l.slow or 0)
+    elseif l.slow then
+      slow = slow + l.slow
+      if l.max > wmax then wmax, wlabel = l.max, name end
+    end
+  end
+  if slowTest > 0 then t.info("%d slices of 33 ms or more were the test code itself (not counted)", slowTest) end
+  if slow > 0 then t.warn("%d slices ran 33 ms or longer (longest %.0f ms in %s): those are visible hitches", slow, wmax, wlabel) else t.pass("no slice of the add-on's own work ran 33 ms or longer") end
   local hand = 0
   for _, e in ipairs(hs) do if e[2].max > 8 then hand = hand + 1 end end
   if hand > 0 then t.warn("%d per-frame handlers had a call over 8 ms", hand) else t.pass("no per-frame handler call took over 8 ms") end
@@ -1680,6 +1698,7 @@ function Auto.Run(selection, done)
       local first = true
       while true do
         local ok, err
+        GN.Mark("test") -- the test's own code (checks, waits, set-up) is named, so a long slice is not blamed on the log or the router
         if first then ok, err = coroutine.resume(co, ctx); first = false else ok, err = coroutine.resume(co) end
         if not ok then ctx.fail("the test crashed: %s", tostring(err)) break end
         if coroutine.status(co) == "dead" then break end

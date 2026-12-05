@@ -92,6 +92,7 @@ local function noteSlice(ms)
   if not l then l = { n = 0, ms = 0, max = 0 }; p.labels[markName] = l end
   l.n, l.ms = l.n + 1, l.ms + ms
   if ms > l.max then l.max = ms end
+  if ms >= 33 then l.slow = (l.slow or 0) + 1 end -- a slice this long is a dropped frame or more
   local w = p.worst
   if #w < 6 or ms > w[#w].ms then
     w[#w + 1] = { ms = ms, label = markName }
@@ -178,8 +179,10 @@ local function step(dt)
       current = job
       sliceBudget = GN.FrameBudget(frameBase)
       resumeAt = clock()
+      markName = job.mark or "other" -- each job carries its own phase from slice to slice, so one job's label is never put on another's
       local ok, a, b, c, d = coroutine.resume(job.co)
       local used = clock() - resumeAt
+      job.mark = markName
       job.cpu, job.frames = (job.cpu or 0) + used, (job.frames or 0) + 1 -- what the job used of the frames it was given (the tests report it)
       if used > (job.maxSlice or 0) then job.maxSlice = used end
       lastJobMs = lastJobMs + used
@@ -220,7 +223,7 @@ function GN.Run(fn, done)
     runner:SetScript("OnUpdate", function(_, dt)
       if dt and dt > 0 and dt < 5 then
         local ms = dt * 1000
-        noteFrame(ms, ranLast) -- the length of the frame just drawn, by whether a job ran in it
+        noteFrame(ms, lastJobMs >= 1) -- the length of the frame just drawn, by whether jobs used at least a millisecond of it (a waiting test is not busy)
         local own = ms - (ranLast and lastJobMs or 0)  -- what the frame cost without the jobs
         if own < 1 then own = 1 end
         if own < 1000 then -- a loading screen or a long pause says nothing about how the game runs
@@ -263,8 +266,16 @@ end
 
 -- A usable coordinate: a finite number inside the world (the 64 x 64 tile grid is about 34000 yd across). nil, text, NaN and infinity are not. A start at
 -- minus infinity once sent Mesh.Candidates round a tile loop that never ends, and a saved destination like that would have done it again after every /reload.
+-- The game client does not compare NaN the way plain Lua does (v - v == 0 and range checks let it through, and it prints as "-nan(ind)"), so the test is the
+-- text of the number: a real one is digits, sign, point and exponent only; nan, -nan(ind), inf and the like all hold one of n, N, i, I.
 local WORLD_EDGE = 40000
-function GN.GoodNumber(v) return type(v) == "number" and v - v == 0 and v > -WORLD_EDGE and v < WORLD_EDGE end
+local function finite(v)
+  if type(v) ~= "number" then return false end
+  if issecretvalue and issecretvalue(v) then return false end
+  return not tostring(v):find("[nNiI]")
+end
+GN.Finite = finite
+function GN.GoodNumber(v) return finite(v) and v > -WORLD_EDGE and v < WORLD_EDGE end
 function GN.GoodXY(x, y) return GN.GoodNumber(x) and GN.GoodNumber(y) end
 
 -- Restricted: the client hides positions, speeds and more from addons in combat and inside dungeons, raids, battlegrounds and arenas (secret values), and
@@ -392,4 +403,26 @@ if ef then
     for _, fn in ipairs(GN.events[event] or {}) do fn(event, ...) end
   end)
 end
-GN.On("ADDON_LOADED", function(_, name) if name == "GrandNavigator" then GN.DB() end end)
+-- Removes every NaN and infinite number (as a value or a key) from a saved table. The client writes them out as text the file cannot read back, and a
+-- single one would cost the whole saved-variables file; this runs when the add-on loads and again before the character logs out. Returns how many.
+function GN.Scrub(t, seen)
+  seen = seen or {}
+  if seen[t] then return 0 end
+  seen[t] = true
+  local n, bad = 0, nil
+  for k, v in pairs(t) do
+    if type(k) == "number" and not finite(k) then bad = bad or {}; bad[#bad + 1] = k
+    elseif type(v) == "number" and not finite(v) then bad = bad or {}; bad[#bad + 1] = k
+    elseif type(v) == "table" then n = n + GN.Scrub(v, seen) end
+  end
+  if bad then for i = 1, #bad do t[bad[i]] = nil; n = n + 1 end end
+  return n
+end
+local function scrubSaved()
+  if type(GrandNavigatorDB) ~= "table" then return end
+  local n = GN.Scrub(GrandNavigatorDB)
+  if n > 0 then GN.scrubbed = (GN.scrubbed or 0) + n end
+end
+GN.ScrubSaved = scrubSaved
+GN.On("ADDON_LOADED", function(_, name) if name == "GrandNavigator" then scrubSaved(); GN.DB() end end)
+GN.On("PLAYER_LOGOUT", scrubSaved)

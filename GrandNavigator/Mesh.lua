@@ -53,6 +53,7 @@ local function ensure(map, r, c)
 end
 
 function Mesh.Has(map)
+  if not GN.GoodNumber(map) then return false end -- NaN as a table key misbehaves in the client
   if Mesh.regions[map] then
     -- the base addon (floor anchors) loads with the map; tiles load by region as they are needed
     local name = Mesh.addons[map]
@@ -82,6 +83,7 @@ function Mesh.Gid(r, c, p) return (r * 64 + c) * GID + p end
 function Mesh.SplitGid(gid) local idx = floor(gid / GID); return floor(idx / 64), idx % 64, gid - idx * GID end
 
 function Mesh.HasTile(map, r, c)
+  if not (GN.GoodNumber(map) and GN.GoodNumber(r) and GN.GoodNumber(c)) then return false end
   if Mesh.Has(map) then ensure(map, r, c) end
   local m = maps[map]
   return m and m.tiles[r .. "_" .. c] ~= nil or false
