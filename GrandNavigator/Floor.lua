@@ -73,6 +73,33 @@ local function record()
   end
 end
 
+-- A /reload or a login puts the player back where he stood, but the client still cannot say on which floor. The floor known at the last sample is
+-- kept in the saved variables (GrandNavigatorDB.floorMemo) and used as an anchor when the first position of the new session is within RECALL_YD of
+-- it, on the same map, and the memo is not older than RECALL_SECONDS. A teleport, a long absence or a damaged memo leaves the floor ambiguous as before.
+Floor.RECALL_YD, Floor.RECALL_SECONDS = 12, 900
+local function wall() return time and time() or 0 end
+local lastMemoAt, lastMemoX, lastMemoY = -1e9, nil, nil
+function Floor.Remember(force)
+  if not (state.known and type(state.z) == "number" and state.map and state.x and state.y) then return false end
+  local now = GetTime and GetTime() or 0
+  local moved = lastMemoX and sqrt((state.x - lastMemoX) ^ 2 + (state.y - lastMemoY) ^ 2) or huge
+  if not force and now - lastMemoAt < 5 and moved < 3 then return false end
+  lastMemoAt, lastMemoX, lastMemoY = now, state.x, state.y
+  GN.DB().floorMemo = { map = state.map, x = floor(state.x * 10) / 10, y = floor(state.y * 10) / 10, z = floor(state.z * 10) / 10, at = wall() }
+  return true
+end
+-- Returns true when the memo narrowed the floor.
+function Floor.Recall(map, x, y)
+  local m = GN.DB().floorMemo
+  if type(m) ~= "table" or m.map ~= map then return false end
+  if not (GN.Finite(m.x) and GN.Finite(m.y) and GN.Finite(m.z) and GN.Finite(m.at)) then return false end
+  if wall() - m.at > Floor.RECALL_SECONDS or wall() < m.at then return false end
+  if (m.x - x) ^ 2 + (m.y - y) ^ 2 > Floor.RECALL_YD ^ 2 then return false end
+  local rec = Floor.Anchor(map, x, y, m.z, 2.5, "memory")
+  return rec.kept > 0 and state.how == "memory"
+end
+GN.On("PLAYER_LOGOUT", function() Floor.Remember(true) end)
+
 -- Feeds a position. Must run where yielding is allowed (a GN.Run job) or accept a decode hitch.
 function Floor.Update(map, x, y)
   local prevX, prevY, prevMap = state.x, state.y, state.map
@@ -88,6 +115,7 @@ function Floor.Update(map, x, y)
   local moved = prevX and sqrt((x - prevX) ^ 2 + (y - prevY) ^ 2) or huge
   if prevMap ~= map or #state.hyp == 0 or moved > Floor.JUMP then
     setHyp(map, cands, #layers == 1 and "single" or "reset")
+    if prevX == nil and #layers > 1 then Floor.Recall(map, x, y) end -- the first sample after a /reload or login: where the last session left the player
     record()
     return state
   end
@@ -243,7 +271,7 @@ function Floor.Tick(dt)
   if GN.Restricted() then return end
   local map, x, y = GN.PlayerWorld()
   if not map or not GN.Mesh.Has(map) then return end
-  GN.Run(function() Floor.Update(map, x, y) end)
+  GN.Run(function() Floor.Update(map, x, y); Floor.Remember() end)
 end
 if CreateFrame then
   local f = CreateFrame("Frame")

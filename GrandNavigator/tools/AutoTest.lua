@@ -1750,6 +1750,63 @@ def("options", "goals: a title and an arrival distance survive a reload, a damag
   t.check(true, "nothing, text and an empty table are ignored")
 end)
 
+def("options", "floor memory: the floor of the last session is used after a reload, and only then", function(t)
+  local Floor, db = GN.Floor, GN.DB()
+  if not (GN.Mesh.Has(0) and GN.Mesh.Candidates) then return t.skip("no map 0 data") end
+  local S = Floor.state
+  local saved = { hyp = S.hyp, known = S.known, how = S.how, layers = S.layers, z = S.z, map = S.map, x = S.x, y = S.y, t = S.t, off = S.off, wasOff = S.wasOff }
+  local memo = db.floorMemo
+  t.cleanup(function() for k, v in pairs(saved) do S[k] = v end; S.hyp = saved.hyp; db.floorMemo = memo end)
+  local function fresh() S.hyp, S.known, S.how, S.layers, S.z, S.map, S.x, S.y, S.wasOff = {}, false, "none", nil, nil, nil, nil, nil, nil end
+  local now = time and time() or 0
+  local SX, SY = -8855, 644 -- Stormwind, two floors: ground at about 60 and a bridge or roof at about 97
+  fresh()
+  Floor.Update(0, SX, SY)
+  t.check(not S.known and (S.layers or 0) >= 2, "with no memory the spot has several floors and none is chosen", tostring(S.layers))
+  local zs = {}
+  for _, l in ipairs(Floor.Layers()) do zs[#zs + 1] = l.z end
+  table.sort(zs)
+  t.check(#zs >= 2, "the layers are read", #zs .. " layers")
+  local low, high = zs[1], zs[#zs]
+  for _, c in ipairs({ { "the lower floor", low }, { "the upper floor", high } }) do
+    fresh()
+    db.floorMemo = { map = 0, x = SX + 3, y = SY, z = c[2], at = now - 60 }
+    Floor.Update(0, SX, SY)
+    t.check(S.known and S.how == "memory" and math.abs(S.z - c[2]) < 3, c[1] .. " remembered a minute ago is used", format("known %s how %s z %s", tostring(S.known), tostring(S.how), tostring(S.z)))
+  end
+  local refused = {
+    { "a memo older than 15 minutes", { map = 0, x = SX, y = SY, z = low, at = now - 5000 } },
+    { "a memo from the future", { map = 0, x = SX, y = SY, z = low, at = now + 5000 } },
+    { "a memo 100 yards away", { map = 0, x = SX + 100, y = SY, z = low, at = now } },
+    { "a memo from the other continent", { map = 1, x = SX, y = SY, z = low, at = now } },
+    { "a memo with NaN in it", { map = 0, x = SX, y = SY, z = 0 / 0, at = now } },
+    { "a memo with text in it", { map = 0, x = "a", y = SY, z = low, at = now } },
+    { "a memo that is not a table", "low" },
+  }
+  for _, c in ipairs(refused) do
+    fresh()
+    db.floorMemo = c[2]
+    local ok = X.safely(t, c[1], Floor.Update, 0, SX, SY)
+    t.check(ok and not S.known and S.how ~= "memory", c[1] .. " leaves the floor open", tostring(S.how))
+  end
+  -- only the first sample of a session reads the memo: a player who has walked since is followed, not reset
+  fresh()
+  Floor.Update(0, SX, SY)
+  db.floorMemo = { map = 0, x = SX, y = SY, z = high, at = now }
+  Floor.Update(0, SX + 1, SY)
+  t.check(S.how ~= "memory", "a later sample does not read the memo", tostring(S.how))
+  -- remembering: only a known floor is written, and not more than every 5 seconds
+  db.floorMemo = nil
+  fresh()
+  Floor.Update(0, SX, SY)
+  t.check(not Floor.Remember(true) and db.floorMemo == nil, "an open floor writes nothing")
+  Floor.Force(1)
+  t.check(Floor.Remember(true) and db.floorMemo and db.floorMemo.map == 0 and math.abs(db.floorMemo.z - low) < 3, "a forced floor is remembered")
+  local first = db.floorMemo
+  t.check(not Floor.Remember(), "asking again at once writes nothing new")
+  t.check(db.floorMemo == first, "the saved memo is untouched")
+end)
+
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
   local c = CASES[1] -- Stormwind to Goldshire, with road on the way
   local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
