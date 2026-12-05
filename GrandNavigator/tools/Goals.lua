@@ -314,3 +314,19 @@ GN.On("PLAYER_LOGIN", function()
     end
   end
 end)
+
+-- Key bindings --------------------------------------------------------------------------------------------------------------------------
+-- Key Bindings > AddOns > Grand Navigator (Bindings.xml calls GrandNavigator_Binding with one of these words).
+BINDING_NAME_GRANDNAVIGATOR_STOP = "Grand Navigator: stop the route"
+BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
+BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
+BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
+BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
+Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
+function GrandNavigator_Binding(word)
+  if word == "tracker" then
+    GN.Cmd("tracker " .. (Goals.TrackerOn() and "off" or "on"))
+  elseif Goals.BINDINGS[word] then
+    GN.Cmd(Goals.BINDINGS[word])
+  end
+end

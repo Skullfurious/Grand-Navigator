@@ -1807,6 +1807,34 @@ def("options", "floor memory: the floor of the last session is used after a relo
   t.check(db.floorMemo == first, "the saved memo is untouched")
 end)
 
+def("options", "key bindings: every binding in Bindings.xml has a name and a command", function(t)
+  local words = { stop = true, pin = true, corpse = true, style = true, tracker = true }
+  for word in pairs(words) do
+    local label = _G["BINDING_NAME_GRANDNAVIGATOR_" .. word:upper()]
+    t.check(type(label) == "string" and label ~= "", word .. " has a name in the key bindings window", tostring(label))
+  end
+  t.check(type(GrandNavigator_Binding) == "function", "the function the bindings call exists")
+  local G, db = GN.Goals, GN.DB()
+  local saved = db.opts.tracker
+  t.cleanup(function() db.opts.tracker = saved end)
+  G.SetTracker(true)
+  GrandNavigator_Binding("tracker")
+  t.check(not G.TrackerOn(), "the tracker binding hides the line")
+  GrandNavigator_Binding("tracker")
+  t.check(G.TrackerOn(), "and shows it again")
+  local n = 0
+  local old = GN.Cmd
+  GN.Cmd = function(line) n = n + 1 end
+  t.cleanup(function() GN.Cmd = old end)
+  GrandNavigator_Binding("stop"); GrandNavigator_Binding("pin"); GrandNavigator_Binding("corpse"); GrandNavigator_Binding("style")
+  t.check(n == 4, "stop, pin, corpse and style each run one command", tostring(n))
+  GrandNavigator_Binding("rm -rf"); GrandNavigator_Binding(nil); GrandNavigator_Binding(7)
+  t.check(n == 4, "any other word does nothing")
+  for word, cmd in pairs(G.BINDINGS) do
+    t.check(type(cmd) == "string" and cmd ~= "", word .. " maps to a command", tostring(cmd))
+  end
+end)
+
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
   local c = CASES[1] -- Stormwind to Goldshire, with road on the way
   local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
