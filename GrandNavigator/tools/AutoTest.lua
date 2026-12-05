@@ -690,7 +690,9 @@ def("nav", "simulated walk: a line made for another start is replaced by a short
   t.check(roadLen < 125, "a search from the spot is short", format("%d yd", roadLen))
   -- the old line replaces the drawn one
   route.base, route.points, route.bi, route.length = line, line, 1, lineLength(line)
-  local n0 = perfCount()
+  local real, calls = GN.API.Route, 0
+  GN.API.Route = function(...) calls = calls + 1; return real(...) end -- GN.perf keeps 30 entries: its count stops moving once it is full
+  t.cleanup(function() GN.API.Route = real end)
   local s, last, worst, t0 = 0, GetTime(), 0, GetTime()
   sim.speed = 7
   while s < roadLen - 15 do
@@ -704,8 +706,9 @@ def("nav", "simulated walk: a line made for another start is replaced by a short
     if r and r.points and now - t0 > 2 then worst = math.max(worst, lineLength(r.points) - (roadLen - s)) end
   end
   sim.speed = 0
+  GN.API.Route = real
   t.check(worst <= 30, "after 2 s the drawn line is never much longer than the way left", format("at most %d yd longer", worst))
-  t.info("%d searches during the walk", perfCount() - n0)
+  t.check(calls >= 1 and calls <= 3, "by searching the whole route again, not again and again", calls .. " searches")
 end)
 
 def("nav", "simulated walk: a plan that fails keeps your line and is tried again", function(t)
@@ -1302,10 +1305,12 @@ end)
 def("edge", "simulated: a pin on another map is stopped, not searched", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end
+  local jobs0 = GN.JobInfo() -- this test is one; a job of the test before (a tile decode, a coarse patch) may still be finishing, so the count is compared with this
   GN.Nav.GoTo(1, 1678, -4316, nil, "go") -- Orgrimmar: the trip planner is switched off by the simulation, so only the walk could answer
   t.check(t.wait(function() return GN.Nav.dest == nil end, 5), "the route is stopped", "within 5 s")
   t.check(GN.API.Current() == nil and not GN.Nav.Planning(), "nothing is left planning")
-  t.check(GN.JobInfo() <= 1, "no search is running", GN.JobInfo() .. " jobs (this test is one)")
+  local jobs1, _, names = GN.JobInfo()
+  t.check(jobs1 <= jobs0, "no search is started", jobs1 .. " jobs against " .. jobs0 .. " before: " .. tostring(names))
 end)
 
 def("edge", "simulated: pins set in quick succession end with the last one planned", function(t)

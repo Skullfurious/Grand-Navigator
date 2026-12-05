@@ -243,9 +243,13 @@ function GN.FrameBase() return frameBase end
 
 -- For reports: how many jobs run and how long the oldest has run (seconds).
 function GN.JobInfo()
-  local oldest = 0
-  for _, j in ipairs(jobs) do if j.t0 and clock() - j.t0 > oldest then oldest = clock() - j.t0 end end
-  return #jobs, oldest / 1000
+  local oldest, names = 0, {}
+  for _, j in ipairs(jobs) do
+    local age = j.t0 and clock() - j.t0 or 0
+    if age > oldest then oldest = age end
+    names[#names + 1] = string.format("%s %.1f s", j.mark or "other", age / 1000)
+  end
+  return #jobs, oldest / 1000, table.concat(names, ", ") -- the third value: each job's phase and age
 end
 
 -- Runs fn to completion at once (tests, tools): no yielding.
