@@ -128,6 +128,30 @@ local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in al
 -- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
 -- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
 local HARD_COST = 1.6
+-- Route styles (the player's choice, /gn style): how much more bare ground costs than road (detour: a road is taken up to 1 + detour times longer)
+-- and what hard ground (40 degrees and steeper) costs. Balanced is what the search always did and the default: nothing is saved for it.
+-- Fastest ignores roads and keeps only a small premium on hard ground; Roads takes a road up to twice as long and goes round hills.
+local STYLES = {
+  fastest = { hard = 1.2, detour = 0 },
+  balanced = { hard = HARD_COST }, -- detour: Roads.DETOUR
+  roads = { hard = 2.5, detour = 1.0 },
+}
+Search.STYLES = STYLES
+Search.STYLE_ORDER = { "fastest", "balanced", "roads" }
+-- The style name in use: the one asked for, else the saved choice; anything unknown is balanced.
+function Search.StyleName(name)
+  if name == nil then
+    local db = GrandNavigatorDB
+    name = db and db.opts and db.opts.style
+  end
+  return STYLES[name] and name or "balanced"
+end
+function Search.SetStyle(name)
+  local db = GrandNavigatorDB
+  if not (STYLES[name] and db and db.opts) then return false end
+  db.opts.style = name ~= "balanced" and name or nil
+  return true
+end
 local MAX_CLIMB_SLOPE = math.tan(math.rad(50)) -- rise over run of the steepest climb that is walked
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
@@ -193,9 +217,12 @@ local function findOnce(map, from, to, opts)
   local function H(x, y) if hf then return hf(x, y) end return sqrt((x - gx) ^ 2 + (y - gy) ^ 2) * hw end
   local allow = opts.allow -- optional set of tile indices the search may enter (Coarse.Corridor)
   local Roads = GN.Roads
-  local roadOn = Roads and opts.roads ~= false and Roads.Has(map) -- bare ground costs a little more than road: a route prefers the road when it is not much longer
+  local style = STYLES[Search.StyleName(opts.style)]
+  local detour = style.detour or (Roads and Roads.DETOUR) or 0
+  local hardCost = opts.comfort or style.hard
+  local roadOn = Roads and opts.roads ~= false and detour > 0 and Roads.Has(map) -- bare ground costs a little more than road: a route prefers the road when it is not much longer
   -- bare ground costs up to 25% more than road, which makes the straight-line estimate too low: a little weight on it keeps the search from fanning out
-  if not hw then hw = roadOn and Roads.HW or 1 end
+  if not hw then hw = roadOn and Roads.HW or 1 end -- (a larger weight for the Roads style was tried: it made the search greedy and the route skipped the roads)
 
   -- States are numbered as they are met: idOf maps the (polygon, height) key to a small integer and every per-state fact lives in an array under it
   -- (a table keyed by the big key numbers is a hash with a node of 40 bytes per entry and a hash lookup per access; an array slot is 16 bytes).
@@ -240,7 +267,7 @@ local function findOnce(map, from, to, opts)
       if opts.nearest then local dn = (kx - gx) ^ 2 + (ky - gy) ^ 2; if dn < nearD then nearD, nearKey = dn, key end end
       local water = Mesh.Water(t, p)
       local wf = water and swim or 1
-      if not water and Mesh.Hard(t, p) then wf = wf * (opts.comfort or HARD_COST) end
+      if not water and Mesh.Hard(t, p) then wf = wf * hardCost end
       local goal = goalSet[gid]
       -- a goal on a steep polygon is only reachable from above: walking up inside it is the slope the client refuses
       if goal and Mesh.Steep(t, p) then
@@ -318,7 +345,7 @@ local function findOnce(map, from, to, opts)
               local z = steepW and (zW or Mesh.Height(tw, pw, mx, my)) or nil
               local wl = wf
               if climb and steepU and (zEdge or Mesh.Height(t, p, mx, my)) > Mesh.Height(t, p, kx, ky) + 0.05 then wl = wf * climb end
-              if roadOn and not water then wl = wl * Roads.Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5) end
+              if roadOn and not water then wl = wl * Roads.Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5, detour) end
               local nd = gv + sqrt((kx - mx) ^ 2 + (ky - my) ^ 2) * wl
               local wk = stateKey(w, z, steepW)
               local wkey = idOf[wk]

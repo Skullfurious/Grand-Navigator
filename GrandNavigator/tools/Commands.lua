@@ -126,6 +126,7 @@ function C.help()
   P("  a [x y] | b [x y|pin]   set the first / last waypoint (your spot, coordinates, or your map pin)")
   P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
   P("  Ctrl+Shift+Left-click the minimap / world map / OpenMap: autopath from you to that spot (stop: /gn stop)")
+  P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram and portals (no numbers: your map pin)")
@@ -134,6 +135,31 @@ function C.help()
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
   P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | auto | quick")
   P("  /diag   run every check and open the report;   /debug   start recording, again to stop and open the log")
+end
+
+-- Route styles: what each says to the player (the same sentences are the tooltip of the Style button).
+local STYLE_TEXT = {
+  fastest = { "Fastest", "The shortest walk. Cuts across fields and goes straight over hills." },
+  balanced = { "Balanced", "Takes roads when they aren't much longer, and goes round steep hills. The default." },
+  roads = { "Roads", "Stays on roads, even when it's longer. Slower, but easy to follow." },
+}
+GN.STYLE_TEXT = STYLE_TEXT
+-- /gn style [fastest | balanced | roads | next]: shows or sets the route style; a route being followed is planned again in the new one.
+function C.style(args)
+  local S = GN.Search
+  local want = (args or ""):lower():match("^%s*(%S*)")
+  if want == "next" then
+    local cur = S.StyleName()
+    for i, name in ipairs(S.STYLE_ORDER) do if name == cur then want = S.STYLE_ORDER[i % #S.STYLE_ORDER + 1] break end end
+  end
+  if want and want ~= "" then
+    if not S.SetStyle(want) then return P("unknown style '%s': fastest, balanced or roads", want) end
+    local d = GN.Nav and GN.Nav.dest
+    if d then GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end
+  end
+  local cur = S.StyleName()
+  P("route style: %s. %s%s", STYLE_TEXT[cur][1], STYLE_TEXT[cur][2], (want and want ~= "") and "" or "  (/gn style fastest | balanced | roads)")
+  if want and want ~= "" and GN.Nav and GN.Nav.dest then P("the route is planned again in this style") end
 end
 
 function C.suite() if GN.Suite then GN.Suite.Open() end end

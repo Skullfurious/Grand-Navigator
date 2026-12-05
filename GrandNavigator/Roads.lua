@@ -1,6 +1,6 @@
 -- Grand Navigator roads: how much of a spot is painted road, read from RoadData.lua (the terrain's own road textures, baked by gn-tools/roads).
 --   Roads.At(map, x, y) -> coverage 0..63 (0 off the road), or nil for a map without road data
---   Roads.Factor(map, x, y) -> cost per yard for Search: 1 on a road, 1 + Roads.DETOUR on bare ground, 1 where the map has no road data
+--   Roads.Factor(map, x, y [, detour]) -> cost per yard for Search: 1 on a road, 1 + detour (default Roads.DETOUR) on bare ground, 1 where the map has no road data
 -- A tile's runs are decoded to one string of 16384 level bytes the first time it is asked for, and kept (a tile with paint is 16 KB).
 local GN = GrandNavigator
 local floor, byte, char, rep = math.floor, string.byte, string.char, string.rep
@@ -57,8 +57,8 @@ function Roads.At(map, x, y)
   return byte(cells, a * 128 + b + 1)
 end
 
-function Roads.Factor(map, x, y)
+function Roads.Factor(map, x, y, detour)
   local cov = Roads.At(map, x, y)
   if not cov then return 1 end
-  return 1 + Roads.DETOUR * (1 - cov / 63)
+  return 1 + (detour or Roads.DETOUR) * (1 - cov / 63)
 end

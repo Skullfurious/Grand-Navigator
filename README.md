@@ -30,6 +30,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 - **Pin.** Place a pin on the World Map. Remove it to stop.
 - **Click.** Ctrl+Shift+Left-click the minimap, the World Map or OpenMap to route from where you stand to that spot. `/gn stop` cancels.
 - **Trips.** `/gn trip x y` lists the legs of a trip to world coordinates, or to your pin when no numbers are given.
+- **Route style.** `/gn style fastest|balanced|roads` chooses how routes trade length for roads and hills: Fastest cuts across fields and goes straight over hills, Balanced (the default) takes roads when they aren't much longer and goes round steep hills, Roads stays on roads even when longer. The Style button on the bar cycles them.
 - **Help.** `/gn help` lists every command. The action bar at the top of the screen has a button for each, with a tooltip.
 
 ## API for other addons

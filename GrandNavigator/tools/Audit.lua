@@ -73,6 +73,50 @@ function Audit.Path(map, points, step)
   return { samples = n, off = off, offPct = n > 0 and off * 100 / n or 0, longestOff = longest, maxGap = maxStep, cornerGap = cornerGap, first = first, segments = segs }
 end
 
+-- The shape of a route as a walker feels it: bends over 30 degrees, heading change per 100 yd, the share of the line steeper than 20 and 35 degrees,
+-- the share on painted road, the climb in yards. Drops are falls, not walks, and are left out. Used by the Bad route report and the tests.
+function Audit.Shape(map, points)
+  local len, bends, turn, s20, s35, climb, roadN, samples = 0, 0, 0, 0, 0, 0, 0, 0
+  local pdx, pdy
+  local Roads = GN.Roads
+  local roads = Roads and Roads.Has(map)
+  for i = 1, #points - 1 do
+    local a, b = points[i], points[i + 1]
+    if not (a.kind == "drop" and b.kind == "land") then
+      local dx, dy, dz = b.x - a.x, b.y - a.y, (b.z or 0) - (a.z or 0)
+      local d = sqrt(dx * dx + dy * dy)
+      if d > 0.5 then
+        len = len + d
+        local grade = math.deg(math.atan2(abs(dz), d))
+        if grade > 20 then s20 = s20 + d end
+        if grade > 35 then s35 = s35 + d end
+        if dz > 0 then climb = climb + dz end
+        if d > 3 then
+          if pdx then
+            local ang = abs(math.deg(math.atan2(pdx * dy - pdy * dx, pdx * dx + pdy * dy)))
+            turn = turn + ang
+            if ang > 30 then bends = bends + 1 end
+          end
+          pdx, pdy = dx, dy
+        end
+        if roads then
+          for k = 0, floor(d / 3) do
+            local u = k * 3 / d
+            samples = samples + 1
+            if (Roads.At(map, a.x + dx * u, a.y + dy * u) or 0) >= 20 then roadN = roadN + 1 end
+          end
+        end
+      end
+    end
+  end
+  return { length = len, bends = bends, bendPer100 = len > 0 and turn / (len / 100) or 0, steep20 = len > 0 and s20 / len or 0, steep35 = len > 0 and s35 / len or 0,
+    road = samples > 0 and roadN / samples or nil, climb = climb }
+end
+function Audit.ShapeText(s)
+  return format("%d bends over 30 deg, heading change %.0f deg per 100 yd, %.0f%% over a 20 deg grade, %.0f%% over 35 deg, road %s, climb %.0f yd",
+    s.bends, s.bendPer100, s.steep20 * 100, s.steep35 * 100, s.road and format("%.0f%%", s.road * 100) or "no road data", s.climb)
+end
+
 function Audit.Summary(a)
   return format("%d samples, %d off the mesh (%.1f%%), longest run %d yd, corner height gap %.1f yd", a.samples, a.off, a.offPct, a.longestOff, a.cornerGap)
 end

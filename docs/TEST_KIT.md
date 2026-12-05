@@ -8,7 +8,7 @@ Every button has a tooltip saying what it does and which slash command it is. Dr
 | Group | Buttons |
 |---|---|
 | Path (blue) | Test, A, B, Here, Undo, Check, Save, Load, Clear |
-| Route options (amber) | Cliffs, Drops, Dry, Go, Route, Reset |
+| Route options (amber) | Cliffs, Drops, Dry, Go, Route, Style, Reset |
 | View (green) | Mesh, Nums |
 | Floor (purple) | Floor, Anchor, Track |
 | Debug (red) | Walk, Debug, Diag, Bad route, Status, Test suite, Log, Export, ?, and four switches that remove a ride kind from trip planning: No flights, No zeppelins, No boats, No tram |
@@ -40,7 +40,7 @@ Checks that need nobody to judge them, next to the manual Test suite. `/gn auto`
 | api | an XY to XY route, `CanWalk`, `Current`/`Aim`/`Go`/`Stop` and the events, `Go` refused in combat |
 | trip | a boat trip for Alliance, no Horde rides for Alliance, the switches, the per-continent flight assumption, repeatable plans, dock walk points, plain legs from `API.Trip`, cancel |
 | edge | input nobody should send: NaN, infinity, text, nil, 1e12 and far-outside-the-world points; wrong options (limit, maxMs, snap 1e9, hweight 0...); maps without data; garbage into every public API call (42 calls, each must answer as documented and not throw); pins 0 to 12 yd away; Teldrassil and Darkshore (no walk exists, both ways, slow test); simulated: a pin where you stand, six kinds of bad destination, pins in the sea, a pin on another map, three pins in quick succession, stopping twice; odd trip questions (speed 0, -5, NaN, an unknown faction) |
-| options | fifteen route option sets on two recorded routes (cliffs, drops off, avoid water, no roads, no comfort cost, no tile graph, no shortcuts, inset, snap, weight, nearest, no climbing); the four ride switches in all 16 combinations over 8 trips; flight masters flown to only once known; 146 town-to-town trips (legs join, times add up, both directions); waypoint mode (place, re-route under each switch, reject the sea / infinity / NaN / another map, undo, save, load); the bar's switch buttons |
+| options | fifteen route option sets on two recorded routes (cliffs, drops off, avoid water, no roads, no comfort cost, no tile graph, no shortcuts, inset, snap, weight, nearest, no climbing); the four ride switches in all 16 combinations over 8 trips; flight masters flown to only once known; 146 town-to-town trips (legs join, times add up, both directions); waypoint mode (place, re-route under each switch, reject the sea / infinity / NaN / another map, undo, save, load); the bar's switch buttons; route styles (names, the default, what is saved; fastest, balanced and roads each give a sound route and Roads keeps to the road more); `Audit.Shape` on a hand-made line |
 | report | the status lines and the bad-route report (the test's own report is removed from the saved ones) |
 | env | Lua memory, tile cache size, frame rate; a frame-time profile (frames with and without a job, slice lengths and 33 ms-or-longer slices by phase, per-frame handlers, data addon load times); the test runner's own slices are listed but do not count as hitches; a check that no test replaced one of the client's own functions (that would taint it) |
 

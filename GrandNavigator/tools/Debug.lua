@@ -660,9 +660,9 @@ function Debug.BadRoute(note)
     -- destination, options, waypoints
     local nav = GN.Nav and GN.Nav.dest
     if nav then L("destination (autopath): map %s (world %.1f, %.1f)  %s", GN.Zone(map, nav.x, nav.y) or "?", nav.x, nav.y, nav.failed and "(last plan FAILED: " .. tostring(nav.reason) .. (nav.cliffRoute and format("; a route of %.0f yd exists with cliffs allowed", nav.cliffRoute) or "") .. ")" or "") rec.dest = { x = r1(nav.x), y = r1(nav.y), reason = nav.reason, cliffRoute = nav.cliffRoute } end
-    L("route options: cliffs allowed %s, drops %s, avoid water %s; mesh view %s %s", tostring(GN.Test.opts.cliffs), tostring(GN.Test.opts.drops), tostring(GN.Test.opts.noWater),
+    L("route options: style %s, cliffs allowed %s, drops %s, avoid water %s; mesh view %s %s", GN.Search.StyleName(), tostring(GN.Test.opts.cliffs), tostring(GN.Test.opts.drops), tostring(GN.Test.opts.noWater),
       tostring(Overlay.mesh), tostring(Overlay.meshStyle))
-    rec.opts = { cliffs = GN.Test.opts.cliffs, drops = GN.Test.opts.drops, noWater = GN.Test.opts.noWater }
+    rec.opts = { style = GN.Search.StyleName(), cliffs = GN.Test.opts.cliffs, drops = GN.Test.opts.drops, noWater = GN.Test.opts.noWater }
     if #GN.Test.wps > 0 then
       local w = {}
       for i, q in ipairs(GN.Test.wps) do w[i] = format("%d: %.1f,%.1f z %.1f L%s/%s", i, q.x, q.y, q.z, tostring(q.layer), tostring(q.layers)) end
@@ -673,6 +673,11 @@ function Debug.BadRoute(note)
     if route and route.points and #route.points > 0 then
       local pts = route.points
       L("route on screen: %.0f yd, %d points%s", route.length or 0, #pts, route.audit and (", audit " .. GN.Audit.Summary(route.audit)) or "")
+      local okShape, shape = GN.PCall(GN.Audit.Shape, map, pts)
+      if okShape and shape then
+        L("route shape: %s", GN.Audit.ShapeText(shape))
+        rec.shape = { bends = shape.bends, bendPer100 = r1(shape.bendPer100), steep20 = r1(shape.steep20 * 100), steep35 = r1(shape.steep35 * 100), road = shape.road and r1(shape.road * 100) or nil, climb = r1(shape.climb) }
+      end
       local cp = {}
       -- nearest segment
       local bestI, bestD, bestT = 1, math.huge, 0

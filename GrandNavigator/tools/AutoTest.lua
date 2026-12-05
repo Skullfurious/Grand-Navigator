@@ -1388,6 +1388,68 @@ def("options", "every route option still gives a sound route", function(t)
   end
 end)
 
+def("options", "route styles: names, the default and what is saved", function(t)
+  local S, db = GN.Search, GN.DB()
+  local before = db.opts.style
+  t.cleanup(function() db.opts.style = before end)
+  db.opts.style = nil
+  t.check(S.StyleName() == "balanced", "no saved choice is balanced")
+  t.check(S.StyleName("nonsense") == "balanced" and S.StyleName("Roads") == "balanced", "an unknown name is balanced")
+  t.check(S.StyleName("fastest") == "fastest", "a name asked for wins")
+  t.check(not S.SetStyle("bogus") and db.opts.style == nil, "an unknown style is refused and saves nothing")
+  t.check(S.SetStyle("roads") and db.opts.style == "roads" and S.StyleName() == "roads", "roads is saved and read back")
+  t.check(S.StyleName("fastest") == "fastest", "a style asked for beats the saved one")
+  t.check(S.SetStyle("balanced") and db.opts.style == nil, "balanced is the default: nothing is saved for it")
+  t.check(S.STYLES.balanced.hard == 1.6 and S.STYLES.balanced.detour == nil, "balanced is the cost the search always used (hard ground 1.6, the road premium of GN.Roads)")
+  local order = S.STYLE_ORDER
+  t.check(#order == 3 and order[1] == "fastest" and order[2] == "balanced" and order[3] == "roads", "the styles go fastest, balanced, roads")
+  for _, name in ipairs(order) do t.check(GN.STYLE_TEXT[name] and GN.STYLE_TEXT[name][2] ~= "", name .. " has its sentence for the player") end
+end)
+
+def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
+  local c = CASES[1] -- Stormwind to Goldshire, with road on the way
+  local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
+  local db = GN.DB()
+  local before = db.opts.style
+  t.cleanup(function() db.opts.style = before end)
+  db.opts.style = "roads" -- a saved choice must not change what a style asked for gives
+  local got, line = {}, {}
+  for _, name in ipairs(GN.Search.STYLE_ORDER) do
+    local ok, res = X.safely(t, name, GN.Search.Find, c[2], from, to, { style = name })
+    if ok and t.check(res.ok, name .. " finds the route", tostring(res.reason)) then
+      local p = X.soundRoute(res, from, to, 36)
+      t.check(p == nil, name .. " is a sound route", p)
+      local shape = GN.Audit.Shape(c[2], res.points)
+      got[name] = { length = res.length, road = shape.road or 0 }
+      line[#line + 1] = format("%s %.0f yd, road %.0f%%, %d bends", name, res.length, (shape.road or 0) * 100, shape.bends)
+    end
+  end
+  t.info("%s", table.concat(line, "; "))
+  if got.fastest and got.balanced and got.roads then
+    t.check(got.roads.road >= got.balanced.road + 0.08, "Roads is on the road clearly more than Balanced", format("%.2f against %.2f", got.roads.road, got.balanced.road))
+    t.check(got.roads.length <= got.balanced.length * 1.15, "Roads is at most 15% longer than Balanced", format("%.0f against %.0f", got.roads.length, got.balanced.length))
+    t.check(got.fastest.length <= got.balanced.length * 1.03, "Fastest is no longer than Balanced", format("%.0f against %.0f", got.fastest.length, got.balanced.length))
+    t.check(abs(got.balanced.length - c[7]) <= c[7] * 0.05, "Balanced is the recorded route", format("%.0f against %d", got.balanced.length, c[7]))
+  end
+end)
+
+def("options", "Audit.Shape measures bends, grade, road and climb of a line", function(t)
+  local pts = { { x = 0, y = 0, z = 0 }, { x = 100, y = 0, z = 0 }, { x = 100, y = 100, z = 0 }, { x = 200, y = 100, z = 50 } }
+  local s = GN.Audit.Shape(99, pts) -- a map without road data
+  t.check(abs(s.length - 300) < 0.01, "length 300", tostring(s.length))
+  t.check(s.bends == 2, "two bends over 30 degrees", tostring(s.bends))
+  t.check(abs(s.bendPer100 - 60) < 0.5, "180 degrees of turning in 300 yd is 60 per 100 yd", tostring(s.bendPer100))
+  t.check(abs(s.steep20 - 1 / 3) < 0.01 and s.steep35 == 0, "a third of the line is over 20 degrees, none over 35", tostring(s.steep20))
+  t.check(abs(s.climb - 50) < 0.01, "50 yd of climb", tostring(s.climb))
+  t.check(s.road == nil, "no road figure without road data")
+  local withFall = { pts[1], pts[2], { x = 100, y = 0, z = 0, kind = "drop" }, { x = 100, y = 1, z = -30, kind = "land" }, pts[3] }
+  local f = GN.Audit.Shape(99, withFall)
+  t.check(f.steep35 == 0, "a fall is not walked: it does not count as steep ground", tostring(f.steep35))
+  t.check(GN.Audit.ShapeText(s):find("2 bends", 1, true), "the text says how many bends")
+  local flat = GN.Audit.Shape(99, { { x = 0, y = 0, z = 0 } })
+  t.check(flat.length == 0 and flat.bends == 0, "one point has no shape")
+end)
+
 def("options", "the ride switches in every combination", function(t)
   local T = GN.Transport
   if not (T and T.Has()) then return t.skip("no transport data") end
@@ -1664,6 +1726,7 @@ def("report", "the bad-route report builds and is saved", function(t)
   t.check(shown:find("note: automatic test", 1, true), "it carries the note")
   t.check(shown:find("position:", 1, true), "it has the position")
   t.check(shown:find("flight paths unlocked", 1, true), "it lists the unlocked flight paths")
+  t.check(shown:find("route options: style ", 1, true), "it names the route style")
   t.check(db.bad and #db.bad > 0 and db.bad[#db.bad].note == "automatic test", "it is saved in GrandNavigatorDB.bad (as the newest entry)")
   t.info("the report is %d lines", select(2, shown:gsub("\n", "\n")) + 1)
 end)
