@@ -400,14 +400,15 @@ Nav.BACK = 25          -- yards a repair target may lie further from the pin tha
 local offTicks = 0
 -- The point `Nav.REPAIR` yards along the line from q, the nearest point of segment bi to the player (inside a long segment when need be; a corner 300 yd
 -- ahead made a 45 yd repair a 430 yd search). Returns the point and the index of the last line point before it, or nil when less than that is left.
-local function repairTarget(base, bi, q)
+local function repairTarget(base, bi, q, dist)
+  dist = dist or Nav.REPAIR
   local from = q or base[bi]
   local cx, cy, cz, acc = from.x, from.y, from.z or 0, 0
   for j = bi + 1, #base do
     local b = base[j]
     local seg = sqrt((b.x - cx) ^ 2 + (b.y - cy) ^ 2)
-    if acc + seg >= Nav.REPAIR then
-      local u = seg > 0 and (Nav.REPAIR - acc) / seg or 0
+    if acc + seg >= dist then
+      local u = seg > 0 and (dist - acc) / seg or 0
       return { x = cx + (b.x - cx) * u, y = cy + (b.y - cy) * u, z = cz + ((b.z or 0) - cz) * u }, j - 1
     end
     acc = acc + seg
@@ -443,6 +444,57 @@ local function wraps(points)
       if (p.x - q.x) ^ 2 + (p.y - q.y) ^ 2 < 100 and abs(p.z - q.z) < 5 then return q.s end
     end
   end
+end
+
+-- Easing back onto the line. A player who is off the planned line is not sent to its nearest corner (that can be behind him, or off to a side, and in open
+-- ground it is slower than walking towards a point of the line further on): the drawn line runs from him to a point of the planned line ahead, 2.5 times
+-- as far along as he is off it (14 to 90 yd), then follows the planned line. That needs no search. It is used when the straight way to that point is
+-- walkable (ground followed sample by sample, no slope over about 40 degrees, no tile that is not loaded); otherwise the repair search below runs.
+Nav.BLEND = 3                          -- yards off the line from which it eases back in
+Nav.BLEND_MIN, Nav.BLEND_MAX = 14, 90  -- how far along the line the easing aims
+local function straightWalk(map, x0, y0, z0, target)
+  local Mesh, Audit = GN.Mesh, GN.Audit
+  if not (Mesh and Audit and Mesh.Peek) then return false end
+  local dx, dy = target.x - x0, target.y - y0
+  local len = sqrt(dx * dx + dy * dy)
+  local n = math.max(1, floor(len / 3))
+  local zNow = z0
+  for k = 0, n do
+    local x, y = x0 + dx * k / n, y0 + dy * k / n
+    local r, c = Mesh.TileOf(x, y)
+    if not Mesh.Peek(map, r, c) then return false, "tile " .. k end -- never decode a tile from the frame loop
+    local z
+    if k == 0 then
+      -- where the walker stands: the surface under him nearest the height the line has there (the ground may be well above or below the line)
+      local gap = math.huge
+      for _, cand in ipairs(Mesh.Candidates(map, x, y, z0, 0)) do
+        if abs(cand.z - z0) < gap then z, gap = cand.z, abs(cand.z - z0) end
+      end
+    else
+      z = Audit.Surface(map, x, y, zNow, 1.3) -- reach of 3.2 yd per 3 yd: about 46 degrees with the margin
+    end
+    if not z then return false, "surface " .. k .. " of " .. n end
+    zNow = z
+  end
+  -- the line's height at the target is interpolated between its corners, so rolling ground differs from it by a few yards; another layer (a bridge, a cave) by 10 or more
+  return abs(zNow - (target.z or zNow)) <= 7, "end gap " .. floor(abs(zNow - (target.z or zNow)))
+end
+local function blendTarget(route, base, bi, q, off, px, py, map)
+  local A = min(Nav.BLEND_MAX, max(Nav.BLEND_MIN, off * 2.5))
+  local target, tj = repairTarget(base, bi, q, A)
+  if not target then
+    local last = base[#base]
+    target, tj = { x = last.x, y = last.y, z = last.z or 0 }, #base - 1
+  end
+  local now = GetTime()
+  local c = route.blend
+  if not (c and now - c.t < 0.5 and (c.px - px) ^ 2 + (c.py - py) ^ 2 < 36 and (c.tx - target.x) ^ 2 + (c.ty - target.y) ^ 2 < 36) then
+    local st = GN.Floor and GN.Floor.state
+    local z0 = st and st.known and st.z or q.z
+    c = { t = now, px = px, py = py, tx = target.x, ty = target.y, ok = straightWalk(map, px, py, z0, target) }
+    route.blend = c
+  end
+  if c.ok then return target, tj end
 end
 
 local function repair(route, bi, px, py, q)
@@ -489,7 +541,7 @@ end
 
 -- Internals the automatic tests call (tools/AutoTest.lua).
 Nav.Test = {
-  along = along, repairTarget = repairTarget, wraps = wraps,
+  along = along, repairTarget = repairTarget, wraps = wraps, straightWalk = straightWalk,
   sample = sampleCarriedWith, isCarried = isCarried,
   resetCarried = function() carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil end,
   planInfo = function() return planning, planKind, planSince end,
@@ -559,7 +611,9 @@ function Nav.Install()
     if not off or map ~= d.map then Nav.score = 0; if combat then return end return plan(false) end
     route.bi = bi
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
-    if off > Nav.OFF and not combat then
+    local blendT, blendJ
+    if off > Nav.BLEND then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
+    if off > Nav.OFF and not combat and not blendT then
       offTicks = offTicks + 1
       if offTicks >= 3 then offTicks = 0; return repair(route, bi, px, py, q) end
       return
@@ -573,7 +627,12 @@ function Nav.Install()
     if not lastDrawX or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then
       lastDrawX, lastDrawY = px, py
       local kept = { { x = px, y = py, z = q.z, wet = q.wet } }
-      for i = bi + 1, #base do kept[#kept + 1] = base[i] end
+      local from = bi + 1
+      if blendT then
+        kept[2] = { x = blendT.x, y = blendT.y, z = blendT.z, wet = q.wet }
+        from = blendJ + 1
+      end
+      for i = from, #base do kept[#kept + 1] = base[i] end
       route.points, route.length = kept, left + off
       Overlay.Set("route", kept, { map = route.map, dots = "ends", thick = 1.2, plain = true })
     end

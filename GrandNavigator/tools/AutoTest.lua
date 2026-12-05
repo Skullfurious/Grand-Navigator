@@ -543,6 +543,9 @@ end)
 def("nav", "simulated walk: leaving the line starts a bounded repair", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end
+  local blendWas = GN.Nav.BLEND
+  GN.Nav.BLEND = 1e9 -- easing back is off in this test: it is about the repair search, used when the straight way back is blocked
+  t.cleanup(function() GN.Nav.BLEND = blendWas end)
   local route = goAndWait(t, ARATHI[4], ARATHI[5])
   if not t.check(route, "a route is planned", "within 60 s") then return end
   local base = route.base
@@ -618,10 +621,62 @@ def("nav", "simulated walk: taking another way than the line never wraps the lin
   end
 end)
 
+def("nav", "simulated walk: off the line you are eased back onto it, without a search", function(t)
+  local N = GN.Nav
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local route = goAndWait(t, ARATHI[4], ARATHI[5])
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local base = route.base
+  walk(t, base, 0, 120, 25)
+  local x, y = pointAt(base, 120)
+  local sx, sy = spotBeside(x, y)
+  if not t.check(sx, "a walkable spot beside the line was found") then return end
+  local n0 = perfCount()
+  simPlace(sx, sy)
+  t.sleep(1.5)
+  local r = GN.lastRoute
+  local off = sqrt((sx - x) ^ 2 + (sy - y) ^ 2)
+  if not t.check(r and r.points and #r.points > 2, "a line is drawn from where you stand") then return end
+  local p2 = r.points[2]
+  local lead = sqrt((p2.x - sx) ^ 2 + (p2.y - sy) ^ 2)
+  t.check(perfCount() == n0, "no search was started", (perfCount() - n0) .. " searches")
+  t.check(lead >= 18, "the first leg aims at a point of the line well ahead, not at its nearest corner", format("%d yd to it, you are %d yd off the line", lead, off))
+  -- the leg must lead on: it may not point back against the way the line runs (the line's own direction there: from 5 yd before to 5 yd after the nearest point)
+  local ax, ay = pointAt(base, 115)
+  local bx, by = pointAt(base, 125)
+  local dot = (p2.x - sx) * (bx - ax) + (p2.y - sy) * (by - ay)
+  t.check(dot > 0, "and it leads on along the line", "dot " .. floor(dot))
+  t.check(not N.Test.wraps(r.points), "the line does not wrap")
+  -- walking along it, the walker is back on the line without a search
+  local mx, my = sx, sy
+  local s = 0
+  sim.speed = 7
+  local last = GetTime()
+  while s < 80 do
+    coroutine.yield()
+    local now = GetTime()
+    local step = 7 * (now - last)
+    last = now
+    local q = GN.lastRoute and GN.lastRoute.points and GN.lastRoute.points[2]
+    if not q then break end
+    local dx, dy = q.x - mx, q.y - my
+    local dd = sqrt(dx * dx + dy * dy)
+    if dd > 0.5 then mx, my = mx + dx / dd * min(step, dd), my + dy / dd * min(step, dd); simPlace(mx, my) end
+    s = s + step
+  end
+  sim.speed = 0
+  t.check(N.score and N.score >= 60, "following the drawn line for 80 yd brings you back to within about 4 yd of the planned one", "score " .. tostring(N.score))
+  t.info("%d searches during the whole walk back", perfCount() - n0)
+end)
+
 def("nav", "simulated walk: a plan that fails keeps your line and is tried again", function(t)
   local N = GN.Nav
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end
+  local blendWas = GN.Nav.BLEND
+  GN.Nav.BLEND = 1e9 -- easing back is off in this test: it is about the repair search, used when the straight way back is blocked
+  t.cleanup(function() GN.Nav.BLEND = blendWas end)
   local route = goAndWait(t, ARATHI[4], ARATHI[5])
   if not t.check(route, "a route is planned", "within 60 s") then return end
   local base = route.base
@@ -688,6 +743,9 @@ end, true)
 def("nav", "simulated: a repair that never answers is stopped by the watchdog", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end
+  local blendWas = GN.Nav.BLEND
+  GN.Nav.BLEND = 1e9 -- easing back is off in this test: it is about the repair search, used when the straight way back is blocked
+  t.cleanup(function() GN.Nav.BLEND = blendWas end)
   local route = goAndWait(t, ARATHI[4], ARATHI[5])
   if not t.check(route, "a route is planned", "within 60 s") then return end
   local base = route.base
