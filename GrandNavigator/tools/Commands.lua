@@ -129,6 +129,7 @@ function C.help()
   P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
   P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset]   the direction arrow")
   P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
+  P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
@@ -274,6 +275,17 @@ function C.quest(args)
   local ok, res = Q.Go(id, true)
   if not ok then return P("quest: %s", tostring(res)) end
   P("quest: routing to %s (%s; /gn stop to cancel)", res.title, res.how)
+end
+
+-- /gn near <kind> [word]: the nearest repair vendor, inn, flight master... and a route to it (tools/Services.lua)
+function C.near(args)
+  local S = GN.Services
+  local text = (args or ""):match("^%s*(.-)%s*$")
+  if text == "" then
+    return P("near: %s, or a word from a name (for example /gn near trainer mining)", table.concat(S.ORDER, ", "))
+  end
+  if not S.Ready() then P("near: reading the service NPCs from QuestieDB (first time only)") end
+  S.Go(text)
 end
 
 -- /gn tracker [on|off]: the line under the bar with the yards and time left (on by default)

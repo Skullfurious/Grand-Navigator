@@ -28,6 +28,7 @@ Tools\Nav.lua
 Tools\Goals.lua
 Tools\QuestieData.lua
 Tools\Quest.lua
+Tools\Services.lua
 Tools\Arrow.lua
 Tools\Debug.lua
 Tools\Commands.lua

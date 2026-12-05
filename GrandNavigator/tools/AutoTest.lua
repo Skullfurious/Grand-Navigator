@@ -1928,6 +1928,7 @@ local function questEnv(t)
     for k in pairs(Q.state) do Q.state[k] = nil end
     for k, v in pairs(savedState) do Q.state[k] = v end
     GN.QDB.Forget()
+    if GN.Services then GN.Services.Forget() end
   end)
   env.reset = reset
   return env
@@ -2249,6 +2250,162 @@ def("options", "quest: a route restored after /reload is taken over, not started
   N.dest = nil
   Q.Step()
   t.check(#calls == 0, "and its end is an end")
+end)
+
+-- Services: the nearest repair, inn, flight master... from QuestieDB ---------------------------------------------------------------------------
+local function servicesEnv(t, extra)
+  local env = questEnv(t)
+  local S = GN.Services
+  S.Forget()
+  t.cleanup(function() S.Forget() end)
+  swap(t, "UnitFactionGroup", function() return env.faction or "Alliance" end)
+  swap(t, "UnitClass", function() return "Warrior", "WARRIOR" end)
+  local api, oldWalk = GN.API, GN.API.CanWalk
+  env.walk = function() return true end
+  api.CanWalk = function(a, b) return env.walk(a, b) end
+  t.cleanup(function() api.CanWalk = oldWalk end)
+  local def = { reads = 0, npcs = {}, npcInfo = {} }
+  local function add(id, flags, name, sub, fac, area, x, y)
+    def.npcInfo[id] = { flags = flags, name = name, sub = sub, fac = fac }
+    if area then def.npcs[id] = { [area] = { { x, y } } } end
+  end
+  -- flags: repair 4096, flight 8192, inn 65536, vendor 128, trainer 16 (see fakeQuestieDB)
+  add(1, 4096, "Smith Near", nil, "A", 12, 10, 10)             -- (100, 100)
+  add(2, 4096 + 128, "Smith Far", nil, nil, 12, 90, 90)         -- (900, 900), neutral
+  add(3, 4096, "Horde Smith", nil, "H", 12, 5, 5)               -- (50, 50), Horde only
+  add(4, 4096, "Other Smith", nil, nil, 40, 1, 1)               -- on the other continent
+  add(5, 65536, "Innkeeper Ann", "Innkeeper", "AH", 12, 20, 20)
+  add(6, 16, "Grunn", "Warrior Trainer", "A", 12, 60, 60)
+  add(7, 16, "Mira", "Mage Trainer", "A", 12, 30, 30)
+  add(8, 16, "Thrain", "Mining Trainer", "A", 12, 40, 40)
+  add(9, 8192, "Gryphon Master", nil, "A", 40, 50, 50)           -- flight master on the other continent only
+  add(10, 128, "Roamer", nil, nil, nil)                         -- no known place
+  add(11, 0, "Nobody", nil, nil, 12, 1, 1)                      -- no service
+  if extra then extra(def) end
+  local lib = fakeQuestieDB(t, def)
+  lib.Enum.npcFlags = { REPAIR = 4096, FLIGHT_MASTER = 8192, INNKEEPER = 65536, VENDOR = 128, TRAINER = 16, SPIRIT_HEALER = 32,
+    BANKER = 131072, BATTLEMASTER = 1048576, AUCTIONEER = 2097152, STABLEMASTER = 4194304 }
+  lib.Npc.GetAllIds = function() local ids = {} for id in pairs(def.npcInfo) do ids[#ids + 1] = id end table.sort(ids) return ids end
+  lib.Npc.npcFlags = function(id) def.reads = def.reads + 1; local i = def.npcInfo[id]; return i and i.flags end
+  lib.Npc.name = function(id) local i = def.npcInfo[id]; return i and i.name end
+  lib.Npc.subName = function(id) local i = def.npcInfo[id]; return i and i.sub end
+  lib.Npc.friendlyToFaction = function(id) local i = def.npcInfo[id]; return i and i.fac end
+  GN.QDB.Forget()
+  env.def = def
+  return env
+end
+
+local function find(t, query)
+  local res
+  GN.Services.Find(query, function(r) res = r end)
+  t.wait(function() return res ~= nil end, 10)
+  return res
+end
+
+def("options", "services: queries are read as a kind and a word", function(t)
+  local S = GN.Services
+  local k, f = S.Parse("repair")
+  t.check(k == "repair" and f == nil, "a kind alone", tostring(k))
+  k, f = S.Parse("  Trainer  Mining ")
+  t.check(k == "trainer" and f == "mining", "a kind and a word, any case", tostring(k) .. "/" .. tostring(f))
+  k, f = S.Parse("fp")
+  t.check(k == "flight" and f == nil, "an alias", tostring(k))
+  k, f = S.Parse("blacksmithing")
+  t.check(k == nil and f == "blacksmithing", "a word that is no kind is a filter over every service")
+  k, f = S.Parse("")
+  t.check(k == nil and f == nil, "nothing")
+  t.check(S.Kind("AH") == "auction" and S.Kind("bogus") == nil and S.Kind(5) == nil, "kind words")
+  t.check(S.HasBit(4096 + 128, 4096) and not S.HasBit(4096, 128) and S.HasBit(8192, 8192) and not S.HasBit(5, 0), "a flag is one bit of the mask")
+end)
+
+def("options", "services: the nearest of a kind for your faction, on your continent", function(t)
+  local env = servicesEnv(t)
+  local res = find(t, "repair")
+  t.check(res and res.ok and res.best.id == 1 and res.best.x == 100 and res.best.y == 100, "the nearest repair vendor", res and (res.ok and res.best.name or res.reason))
+  t.check(res and res.ok and #res.others == 1 and res.others[1].id == 2, "the next one is listed; a Horde smith and another continent are not", res and res.others and #res.others)
+  t.check(GN.Services.Ready(), "the index is kept")
+  local reads = env.def.reads
+  find(t, "inn")
+  t.check(env.def.reads == reads, "a second look does not read the database again", env.def.reads - reads)
+  env.faction = "Horde"
+  res = find(t, "repair")
+  t.check(res.ok and res.best.id == 3, "a Horde player gets the Horde smith, nearest first", res.ok and res.best.name)
+  env.faction = "Alliance"
+  res = find(t, "inn")
+  t.check(res.ok and res.best.name == "Innkeeper Ann", "an NPC friendly to both counts")
+  res = find(t, "flight")
+  t.check(not res.ok and res.reason == "none_here", "a service only on the other continent says so", res and res.reason)
+  res = find(t, "auction")
+  t.check(not res.ok and res.reason == "none", "no NPC of that kind", res and res.reason)
+  res = find(t, "vendor")
+  t.check(res.ok and res.best.id == 2, "an NPC with no known place is skipped", res.ok and res.best.name)
+  env.px, env.py = 880, 880
+  res = find(t, "repair")
+  t.check(res.ok and res.best.id == 2, "from elsewhere another one is the nearest", res.ok and res.best.name)
+end)
+
+def("options", "services: a spot the tile graph says is cut off is passed over", function(t)
+  local env = servicesEnv(t)
+  env.walk = function(a, b) return not (b.x == 100 and b.y == 100) end
+  local res = find(t, "repair")
+  t.check(res.ok and res.best.id == 2, "the nearest is unreachable, the next is chosen", res.ok and res.best.name)
+  env.walk = function() return false end
+  res = find(t, "repair")
+  t.check(res.ok and res.best.id == 1, "when none can be reached the nearest is still offered", res.ok and res.best.name)
+  env.walk = function() error("boom") end
+  res = find(t, "repair")
+  t.check(res.ok and res.best.id == 1, "a failing reachability check does not stop the search")
+end)
+
+def("options", "services: trainers - your class first, a word narrows", function(t)
+  servicesEnv(t)
+  local res = find(t, "trainer")
+  t.check(res.ok and res.best.id == 6, "your class's trainer, though a mage's is nearer", res.ok and res.best.name)
+  res = find(t, "trainer mining")
+  t.check(res.ok and res.best.id == 8, "a word after the kind", res.ok and res.best.name)
+  res = find(t, "mining")
+  t.check(res.ok and res.best.id == 8, "a word alone searches every service", res.ok and res.best.name)
+  res = find(t, "Mira")
+  t.check(res.ok and res.best.id == 7, "a name matches too")
+  res = find(t, "zzz")
+  t.check(not res.ok and res.reason == "none", "a word nothing has")
+  swap(t, "UnitClass", function() return "Paladin", "PALADIN" end)
+  res = find(t, "trainer")
+  t.check(res.ok and res.best.id == 7, "no trainer of your class: every trainer, nearest first", res.ok and res.best.name)
+end)
+
+def("options", "services: QuestieDB missing or not ready gives a reason", function(t)
+  local env = servicesEnv(t)
+  swap(t, "LibQuestieDB", nil)
+  GN.QDB.Forget(); GN.Services.Forget()
+  local res = find(t, "repair")
+  t.check(not res.ok and res.reason == "missing", "not installed", res and res.reason)
+  t.check(GN.Services.Reason("missing"):find("QuestieDB", 1, true) ~= nil, "and says what to install")
+  res = find(t, "")
+  t.check(not res.ok and res.reason == "bad_query", "an empty query", res and res.reason)
+  local lib = fakeQuestieDB(t, {})
+  lib.Npc.GetAllIds = function() error("boom") end
+  GN.QDB.Forget(); GN.Services.Forget()
+  res = find(t, "repair")
+  t.check(not res.ok, "an error inside QuestieDB is an answer, not a crash", res and res.reason)
+end)
+
+def("options", "services: /gn near routes to the nearest and says what it is", function(t)
+  local env = servicesEnv(t)
+  local N = GN.Nav
+  local calls = fakeGoTo(t)
+  N.dest = nil
+  GN.Cmd("near")
+  t.check(#calls == 0, "no words: the kinds are listed, nothing is routed")
+  GN.Cmd("near repair")
+  t.check(t.wait(function() return #calls > 0 end, 10), "a route is started")
+  t.check(calls[1].src == "near" and calls[1].x == 100 and calls[1].y == 100, "to the nearest, from source 'near'")
+  t.check(N.dest and N.dest.arrive == GN.Services.ARRIVE and N.dest.title == "Smith Near", "arriving at 10 yards, titled with the name")
+  GN.Cmd("near trainer mining")
+  t.check(t.wait(function() return #calls > 1 end, 10) and N.dest.title == "Thrain <Mining Trainer>", "a title carries the NPC's own title", N.dest and N.dest.title)
+  GN.Cmd("near flight")
+  t.sleep(0.5)
+  t.check(#calls == 2, "nothing found: no route")
 end)
 
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
