@@ -159,6 +159,7 @@ local planCpu, planAlive = 0, 0 -- the work the planning job had done when last 
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
+  if not first and d.retryAt and GetTime() < d.retryAt then return end -- the last plan failed and the line was kept: wait before asking again
   if isCarried() and d.src ~= "trip" then
     if first then
       d.waitLand = true -- planned as soon as the player is set down
@@ -250,13 +251,27 @@ local function plan(first)
       return plan(first)
     end
     local took = GetTime() - planT0
+    -- A later plan that fails (the player stood for a moment on a sliver of mesh the rest does not join, or a tile was not there) must not take away the
+    -- line the player is following: it is kept, and the plan is tried again after a few seconds, a little longer each time (six tries).
+    local kept = not first and not res.ok and GN.lastRoute and GN.lastRoute.ok and GN.lastRoute.points and #GN.lastRoute.points > 1
+      and GN.lastRoute.goalKey == d.map .. ":" .. d.x .. ":" .. d.y and (d.misses or 0) < 6
     if res.ok then
       if first or took > 0.5 then Nav.Status("done", format("Route ready: %.0f yd (%.1f s)", res.length, took)) else Nav.Status(nil) end
-    else
+    elseif not kept then
       Nav.Status("fail", format("No walking route (%s) after %.1f s", tostring(res.reason), took))
     end
+    if not res.ok then
+      local fx, fy = select(2, GN.PlayerWorld())
+      GN.Log("nav", { event = "plan_failed", reason = tostring(res.reason), steps = res.expansions and floor(res.expansions), kept = kept and true or false, misses = d.misses or 0,
+        x = fx and floor(fx), y = fy and floor(fy), gx = floor(d.x), gy = floor(d.y), tiles = GN.Mesh.Loaded and GN.Mesh.Loaded(d.map) })
+    end
+    if kept then
+      d.misses = (d.misses or 0) + 1
+      d.retryAt = GetTime() + 3 * d.misses
+      return
+    end
     if res.ok then
-      d.failed = nil
+      d.failed, d.misses, d.retryAt = nil, nil, nil
       -- Keep the line already drawn while it is still about as short as the new one: a new plan from a slightly different spot reshapes
       -- the first corners every few yards, which looks like jitter. The drawn line is only trimmed to where the player now stands.
       local old = not first and GN.lastRoute
@@ -433,6 +448,7 @@ end
 local function repair(route, bi, px, py, q)
   local d = Nav.dest
   local base = route.base
+  if d.retryAt and GetTime() < d.retryAt then return end
   local target, tj = repairTarget(base, bi, q)
   if not target then return plan(false) end -- less than REPAIR yards of line left
   -- The old line is only worth joining when it leads on. A player who took another way (the road beside a line that goes down a hill) is soon past the
@@ -466,6 +482,7 @@ local function repair(route, bi, px, py, q)
     route.cap = route.cap or (route.length or left) + Nav.DRIFT
     if left > route.cap then return plan(false) end
     route.base, route.points, route.length, route.bi = new, new, left, 1
+    d.misses, d.retryAt = nil, nil -- a repair that worked: the next failed plan starts counting again
     Overlay.Set("route", new, { map = route.map, dots = "ends", thick = 1.2, plain = true })
   end)
 end

@@ -302,6 +302,10 @@ local function evict()
   end
 end
 
+-- Drops tiles over the cap once nothing pins them: a long route pins every tile it crossed (33 were held after a 1300 yd route, 500 MB), and without this they stay
+-- until the next tile is decoded. Called when a route search is finished, not between the walk-only and climbing attempts of one search (those reuse the tiles).
+function Mesh.Trim() evict() end
+
 Mesh.stats = { decodes = 0, ms = 0 } -- tiles decoded so far and the wall time they took (reports and the automatic tests read it)
 
 -- The decoded tile (r, c) of a map, or nil when the map has no data there. Inside a job it yields while decoding.

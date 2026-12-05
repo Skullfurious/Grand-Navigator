@@ -113,6 +113,7 @@ local function plan(from, to, opts)
   -- into dead-end valleys: Elwynn to the Redridge hills took 265000 steps at 1.27 and 86000 at 1.0, Morgan's Vigil to Thorium Point 957000 at 1.6 and 85000 at 1.0.
   local memBefore = collectgarbage("count")
   local res = GN.Search.Find(map, f, t, o)
+  GN.Mesh.Trim()
   local perf = GN.perf or {}
   GN.perf = perf
   perf[#perf + 1] = { at = date and date("%H:%M:%S") or "?", ok = res.ok, reason = res.reason, ms = res.ms and math.floor(res.ms) or 0, exp = res.expansions, tiles = res.tiles,

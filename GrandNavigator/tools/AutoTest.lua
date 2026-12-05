@@ -31,7 +31,7 @@ local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group 
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
 local CASES = {
-  { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 897, 529 },
+  { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 890, 529 },
   { "Duskwood ore on a hill", 0, -10960, -192, -10935, -128, 98, 289 },
   { "Log case 4", 0, -10314, 531, -10323, 488, 44, 3 },
   { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 198, 1119 },
@@ -618,6 +618,31 @@ def("nav", "simulated walk: taking another way than the line never wraps the lin
   end
 end)
 
+def("nav", "simulated walk: a plan that fails keeps your line and is tried again", function(t)
+  local N = GN.Nav
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local route = goAndWait(t, ARATHI[4], ARATHI[5])
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local base = route.base
+  walk(t, base, 0, 120, 25)
+  local x, y = pointAt(base, 120)
+  local sx, sy = spotBeside(x, y)
+  if not t.check(sx, "a walkable spot beside the line was found") then return end
+  local real, calls = GN.API.Route, 0
+  GN.API.Route = function(_, _, _, cb) calls = calls + 1; cb({ ok = false, reason = "unreachable", expansions = 1 }); return {} end -- every search says "unreachable"
+  t.cleanup(function() GN.API.Route = real end)
+  simPlace(sx, sy)
+  t.sleep(4)
+  local r = GN.lastRoute
+  t.check(r and r.ok and r.points and #r.points > 1, "the line is still there after the plans failed")
+  t.check(N.dest and (N.dest.misses or 0) >= 1, "the failure was counted", "misses " .. tostring(N.dest and N.dest.misses))
+  t.check(calls <= 4, "failed plans are not repeated every few tenths of a second", calls .. " searches in 4 s")
+  GN.API.Route = real
+  local back = t.wait(function() return not N.Planning() and N.score and N.score >= 50 and N.dest and not N.dest.retryAt end, 40)
+  t.check(back, "once searches work again the line is back under you", "score " .. tostring(N.score))
+end)
+
 def("nav", "simulated boat ride: nothing is planned until you are set down", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end
@@ -700,7 +725,7 @@ def("api", "an XY to XY route on one map", function(t)
   A.Route(from, to, { log = false }, function(r) res = r end)
   if not t.check(t.wait(function() return res end, 60), "the callback runs", "within 60 s") then return end
   t.check(res.ok, "the route is found", (not res.ok) and tostring(res.reason) or nil)
-  t.near(res.length, 897, 0.05, "length (yd)")
+  t.near(res.length, 890, 0.05, "length (yd)")
   t.check(res.points and #res.points >= 2 and res.points[1].x and res.points[1].z, "points carry x, y and z")
   local sync = A.RouteSync(from, { x = to.x, y = to.y }, { log = false }) -- a destination without a map means the same map
   t.check(sync.ok and abs(sync.length - res.length) < 1, "RouteSync agrees, and a missing map means the same map", sync.ok and format("%.0f yd", sync.length) or tostring(sync.reason))
@@ -919,7 +944,7 @@ X.NAN, X.INF = 0 / 0, 1 / 0
 X.clientNames = { "InCombatLockdown", "UnitAffectingCombat", "IsInInstance", "issecretvalue", "GetUnitSpeed", "UnitOnTaxi", "IsFalling", "GetTime", "UnitPosition", "tostring", "pcall" }
 X.clientFns = {}
 for _, n in ipairs(X.clientNames) do X.clientFns[n] = _G[n] end
-X.A, X.B = { x = -8855, y = 644 }, { x = -9464, y = 62 } -- Stormwind to Goldshire, 897 yd (CASES[1])
+X.A, X.B = { x = -8855, y = 644 }, { x = -9464, y = 62 } -- Stormwind to Goldshire, 890 yd (CASES[1])
 
 -- Calls fn the way a job may (fn can yield); an error fails the test. Returns true and fn's first two results, or false.
 function X.safely(t, label, fn, ...)

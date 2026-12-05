@@ -4,7 +4,7 @@
 -- A tile's runs are decoded to one string of 16384 level bytes the first time it is asked for, and kept (a tile with paint is 16 KB).
 local GN = GrandNavigator
 local floor, byte, char, rep = math.floor, string.byte, string.char, string.rep
-local Roads = { DETOUR = 0.2, HW = 1.2 }
+local Roads = { DETOUR = 0.5, HW = 1.5 } -- bare ground costs half as much again as road (it was a fifth): at a fifth a route only took a road that was almost on its way
 GN.Roads = Roads
 
 local T = 1600 / 3
