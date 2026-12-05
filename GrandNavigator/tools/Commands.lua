@@ -127,7 +127,7 @@ function C.help()
   P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
   P("  Ctrl+Shift+Left-click the minimap / world map / OpenMap: autopath from you to that spot (stop: /gn stop)")
   P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
-  P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route")
+  P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left")
   P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
@@ -255,6 +255,13 @@ function C.corpse(args)
   local ok, why = GN.Goals.Corpse()
   if not ok then return P("corpse: %s", why) end
   P("corpse: routing to your body (/gn stop to cancel)")
+end
+
+-- /gn tracker [on|off]: the line under the bar with the yards and time left (on by default)
+function C.tracker(args)
+  local v = (args or ""):lower():match("^%s*(%S*)")
+  if v == "on" or v == "off" then GN.Goals.SetTracker(v == "on") end
+  P("tracker: the line with the distance and time left is %s (/gn tracker on|off)", GN.Goals.TrackerOn() and "on" or "off")
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

@@ -110,6 +110,7 @@ local function statusUpdate()
   else
     status.state = nil
     local trip = GN.Transport and GN.Transport.StatusText and GN.Transport.StatusText()
+    if not trip and GN.Goals and GN.Goals.TrackerText then trip = GN.Goals.TrackerText() end -- the route's own line: distance and time left
     if trip then
       f.text:SetText(trip)
       f.text:SetTextColor(0.5, 0.8, 1)
@@ -663,6 +664,7 @@ GN.On("PLAYER_ENTERING_WORLD", function()
   local d = GN.DB().dest
   if not d or Nav.dest then return end
   if d.src == "pin" and not (GN.MapPin and GN.MapPin()) then GN.DB().dest = nil return end
+  if d.src == "corpse" and not (UnitIsGhost and UnitIsGhost("player")) then GN.DB().dest = nil return end -- the way back to a body is over once you are alive
   Nav.Install()
   local waited = 0
   local f = CreateFrame("Frame")
@@ -677,6 +679,7 @@ GN.On("PLAYER_ENTERING_WORLD", function()
     if map and map == dd.map then
       P("autopath: carrying on to map %s", GN.Zone(dd.map, dd.x, dd.y) or "?")
       Nav.GoTo(dd.map, dd.x, dd.y, dd.z, dd.src)
+      if GN.Goals and GN.Goals.Restore then GN.Goals.Restore(dd) end
     end
   end)
 end)

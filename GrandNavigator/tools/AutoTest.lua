@@ -1496,6 +1496,7 @@ end
 local function fakeGoTo(t)
   local N = GN.Nav
   local oldGoTo, oldDest, savedDest = N.GoTo, N.dest, GN.DB().dest
+  GN.DB().dest = nil -- the real saved destination is not written to while the test runs
   local calls = {}
   N.GoTo = function(map, x, y, z, src)
     calls[#calls + 1] = { map = map, x = x, y = y, z = z, src = src }
@@ -1675,6 +1676,78 @@ def("options", "corpse: the way back is walked, never planned as a trip", functi
   N.GoTo(0, -850, -950, nil, "go")
   t.check(N.dest and N.dest.tripChecked, "the same goal from a pin is looked at as a trip")
   N.Stop(true)
+end)
+
+def("options", "tracker: the clock, the speed and the line of text", function(t)
+  local G, N = GN.Goals, GN.Nav
+  local cases = { { 0, "0:00" }, { 59, "0:59" }, { 61, "1:01" }, { 75, "1:15" }, { 599.6, "10:00" }, { 3725, "1:02:05" }, { -1, "?" }, { 0 / 0, "?" }, { 1 / 0, "?" }, { "x", "?" }, { nil, "?" } }
+  for _, c in ipairs(cases) do t.check(G.Clock(c[1]) == c[2], "Clock(" .. tostring(c[1]) .. ") is " .. c[2], G.Clock(c[1])) end
+  swap(t, "GetUnitSpeed", function() return 0, 14, 14, 4.7 end)
+  t.check(G.Speed() == 14, "a mount's run speed is used", tostring(G.Speed()))
+  swap(t, "GetUnitSpeed", function() return 0, 0, 0, 0 end)
+  t.check(G.Speed() == 7, "no speed reported is the 7 of a character on foot")
+  swap(t, "GetUnitSpeed", function() return 0, 0 / 0, 0, 0 end)
+  t.check(G.Speed() == 7, "NaN is the speed on foot")
+  swap(t, "GetUnitSpeed", function() return 0, 7, 7, 4.7 end)
+  local oldDest, oldRoute, oldTR = N.dest, GN.lastRoute, GN.Transport and GN.Transport.Following
+  local db = GN.DB()
+  local savedTracker = db.opts.tracker
+  t.cleanup(function() N.dest, GN.lastRoute = oldDest, oldRoute; if GN.Transport then GN.Transport.Following = oldTR end; db.opts.tracker = savedTracker end)
+  if GN.Transport then GN.Transport.Following = function() return nil end end
+  N.dest = { map = 0, x = 1, y = 1, title = "Goldshire" }
+  GN.lastRoute = { ok = true, map = 0, length = 140 }
+  t.sleep(0.6)
+  t.check(G.TrackerText() == "Goldshire: 140 yd, about 0:20", "title, yards and time at 7 yd/s", tostring(G.TrackerText()))
+  GN.lastRoute = { ok = true, map = 0, length = 140, partial = 35.4 }
+  t.sleep(0.6)
+  t.check(G.TrackerText() == "Goldshire: 140 yd, about 0:20 (ends 35 yd short)", "a goal that cannot be reached says how far short the line ends", tostring(G.TrackerText()))
+  N.dest.title = nil
+  t.sleep(0.6)
+  t.check(G.TrackerText() == "140 yd, about 0:20 (ends 35 yd short)", "without a title only the figures", tostring(G.TrackerText()))
+  GN.lastRoute = { ok = true, map = 1, length = 140 }
+  t.sleep(0.6)
+  t.check(G.TrackerText() == nil, "a line on another map than the goal says nothing")
+  GN.lastRoute = { ok = true, map = 0, length = 0 / 0 }
+  t.sleep(0.6)
+  t.check(G.TrackerText() == nil, "a damaged length says nothing")
+  GN.lastRoute = { ok = true, map = 0, length = 140 }
+  G.SetTracker(false)
+  t.sleep(0.6)
+  t.check(G.TrackerText() == nil and db.opts.tracker == false, "off says nothing, and is saved")
+  G.SetTracker(true)
+  t.sleep(0.6)
+  t.check(G.TrackerText() ~= nil and db.opts.tracker == nil, "on is the default and is not saved")
+  if GN.Transport then
+    GN.Transport.Following = function() return { legs = {}, i = 1 } end
+    t.sleep(0.6)
+    t.check(G.TrackerText() == nil, "a trip speaks for itself: no second line")
+  end
+  N.dest = nil
+  t.sleep(0.6)
+  t.check(G.TrackerText() == nil, "no destination, no line")
+end)
+
+def("options", "goals: a title and an arrival distance survive a reload, a damaged one does not", function(t)
+  local G, N = GN.Goals, GN.Nav
+  local calls = fakeGoTo(t)
+  local db = GN.DB()
+  G.Way("Elwynn Forest 42.1 65.8 Goldshire")
+  db.dest = { map = N.dest.map, x = N.dest.x, y = N.dest.y, src = "way" } -- what Nav.GoTo saves
+  G.Decorate("Goldshire", nil)
+  t.check(db.dest.title == "Goldshire" and N.dest.title == "Goldshire", "the title is in the goal and in the saved goal")
+  local saved = { map = 0, x = 1, y = 2, src = "corpse", title = "your corpse", arrive = 30 }
+  N.dest = { map = 0, x = 1, y = 2, src = "corpse" }
+  db.dest = { map = 0, x = 1, y = 2, src = "corpse" }
+  G.Restore(saved)
+  t.check(N.dest.title == "your corpse" and N.dest.arrive == 30 and db.dest.arrive == 30, "a saved corpse goal gets its title and 30 yards back")
+  N.dest = { map = 0, x = 1, y = 2, src = "corpse" }
+  G.Restore({ src = "corpse", title = 5, arrive = 0 / 0 })
+  t.check(N.dest.title == nil and N.dest.arrive == G.CORPSE_ARRIVE, "a damaged title is dropped; a corpse still gets its 30 yards")
+  N.dest = { map = 0, x = 1, y = 2, src = "way" }
+  G.Restore({ src = "way", title = "|cffff0000red|r", arrive = 9999 })
+  t.check(N.dest.title and not N.dest.title:find("|", 1, true) and N.dest.arrive == G.ARRIVE_MAX, "colour codes are stripped and an arrival distance is pulled into range", tostring(N.dest.title) .. " " .. tostring(N.dest.arrive))
+  G.Restore(nil); G.Restore("x"); G.Restore({})
+  t.check(true, "nothing, text and an empty table are ignored")
 end)
 
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)

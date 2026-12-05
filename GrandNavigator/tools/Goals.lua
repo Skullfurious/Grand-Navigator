@@ -150,13 +150,75 @@ function Goals.Way(text)
   local d = Nav.dest
   local label = title or (name and format("%s %.1f, %.1f", name, x, y)) or format("%.1f, %.1f", x, y)
   if d and d.src == "way" and d.map == map and (d.x - wx) ^ 2 + (d.y - wy) ^ 2 <= Goals.SAME_SPOT ^ 2 then
-    d.title = label -- the same place again: keep the route being followed
+    Goals.Decorate(label, d.arrive) -- the same place again: keep the route being followed
     return true, label, "same"
   end
   local ok, err = Nav.GoTo(map, wx, wy, nil, "way")
   if not ok then return false, "cannot route there: " .. tostring(err) end
-  if Nav.dest then Nav.dest.title = label end
+  Goals.Decorate(label, nil)
   return true, label
+end
+
+-- Tracker ----------------------------------------------------------------------------------------------------------------------------
+-- One line under the action bar while a route is followed: the title (if the goal has one), the yards of line left and the time at your speed.
+-- A trip is followed by its own line (Transport.StatusText), so this one stays quiet then.
+function Goals.TrackerOn() return GN.DB().opts.tracker ~= false end
+function Goals.SetTracker(on)
+  if on == false then GN.DB().opts.tracker = false else GN.DB().opts.tracker = nil end
+  return Goals.TrackerOn()
+end
+
+-- Yards a second: the run speed the client reports (a mount raises it), else the 7 of a character on foot.
+Goals.FOOT_SPEED = 7
+function Goals.Speed()
+  if GetUnitSpeed then
+    local ok, _, run = pcall(GetUnitSpeed, "player")
+    if ok and type(run) == "number" and GN.Finite(run) and run >= 1 and run <= 60 then return run end
+  end
+  return Goals.FOOT_SPEED
+end
+
+-- 75 seconds is "1:15", 3725 seconds "1:02:05"; anything that is not a time is "?".
+function Goals.Clock(seconds)
+  if type(seconds) ~= "number" or not GN.Finite(seconds) or seconds < 0 then return "?" end
+  seconds = floor(seconds + 0.5)
+  if seconds >= 3600 then return format("%d:%02d:%02d", floor(seconds / 3600), floor(seconds % 3600 / 60), seconds % 60) end
+  return format("%d:%02d", floor(seconds / 60), seconds % 60)
+end
+
+local trackCache, trackAt = nil, -1
+function Goals.TrackerText()
+  local now = GetTime()
+  if now - trackAt < 0.5 then return trackCache end
+  trackAt, trackCache = now, nil
+  local d = Nav.dest
+  if not (d and Goals.TrackerOn()) then return nil end
+  if GN.Transport and GN.Transport.Following and GN.Transport.Following() then return nil end
+  local r = GN.lastRoute
+  if not (r and r.ok and type(r.length) == "number" and GN.Finite(r.length) and r.map == d.map) then return nil end
+  local left = r.length
+  local text = format("%d yd, about %s", floor(left + 0.5), Goals.Clock(left / Goals.Speed()))
+  if d.title then text = d.title .. ": " .. text end
+  if type(r.partial) == "number" and r.partial >= 1 then text = text .. format(" (ends %d yd short)", floor(r.partial + 0.5)) end
+  trackCache = text
+  return text
+end
+
+-- A goal's title and arrival distance also go into the saved destination, so a /reload carries on with them.
+function Goals.Decorate(title, arrive)
+  for _, d in ipairs({ Nav.dest or false, GN.DB().dest or false }) do
+    if d then d.title, d.arrive = title, arrive end
+  end
+end
+
+-- Puts back what a saved destination carried (a title, an arrival distance) after a /reload; a damaged value is dropped, not trusted.
+function Goals.Restore(saved)
+  if type(saved) ~= "table" then return end
+  local title = type(saved.title) == "string" and saved.title:gsub("[%c|]", ""):sub(1, 60) or nil
+  if title == "" then title = nil end
+  local arrive = type(saved.arrive) == "number" and GN.Finite(saved.arrive) and clamp(saved.arrive, Goals.ARRIVE_MIN, Goals.ARRIVE_MAX + 0) or nil
+  if saved.src == "corpse" then arrive = arrive or Goals.CORPSE_ARRIVE end
+  if title or arrive then Goals.Decorate(title, arrive) end
 end
 
 -- Corpse ----------------------------------------------------------------------------------------------------------------------------
@@ -202,7 +264,7 @@ function Goals.Corpse(quiet)
   end
   local ok, err = Nav.GoTo(map, x, y, nil, "corpse")
   if not ok then return false, "cannot route there: " .. tostring(err) end
-  if Nav.dest then Nav.dest.arrive, Nav.dest.title = Goals.CORPSE_ARRIVE, "your corpse" end
+  Goals.Decorate("your corpse", Goals.CORPSE_ARRIVE)
   return true
 end
 
