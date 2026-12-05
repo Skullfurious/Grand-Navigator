@@ -128,6 +128,7 @@ function C.help()
   P("  Ctrl+Shift+Left-click the minimap / world map / OpenMap: autopath from you to that spot (stop: /gn stop)")
   P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
   P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset]   the direction arrow")
+  P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
@@ -255,6 +256,24 @@ function C.corpse(args)
   local ok, why = GN.Goals.Corpse()
   if not ok then return P("corpse: %s", why) end
   P("corpse: routing to your body (/gn stop to cancel)")
+end
+
+-- /gn quest [on|off|source auto|native|questie]: route to the focused quest now, or set how the focused quest is followed (tools/Quest.lua)
+function C.quest(args)
+  local Q = GN.Quest
+  local word, value = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
+  if word == "on" or word == "off" then
+    Q.SetOn(word == "on")
+    return P("quest: following the focused quest is %s", Q.On() and "on" or "off")
+  elseif word == "source" then
+    if value ~= "" and not Q.SetSource(value) then return P("quest: source is auto, native (the game's own pins) or questie") end
+    return P("quest: places come from %s (/gn quest source auto|native|questie)", Q.Source())
+  end
+  local id = Q.Focused()
+  if not id then return P("quest: no quest is focused (focus one in the Questie tracker or the quest log)") end
+  local ok, res = Q.Go(id, true)
+  if not ok then return P("quest: %s", tostring(res)) end
+  P("quest: routing to %s (%s; /gn stop to cancel)", res.title, res.how)
 end
 
 -- /gn tracker [on|off]: the line under the bar with the yards and time left (on by default)

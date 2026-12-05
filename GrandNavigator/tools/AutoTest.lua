@@ -1891,6 +1891,366 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   end
 end)
 
+-- Quests: focus, places from the client and from QuestieDB, following ---------------------------------------------------------------
+-- A stand-in game: the log, the client's quest pins, the player's position and a deterministic world (map 1 for ui 1436, else map 0; yards = 1000 x map fraction).
+local function questEnv(t)
+  local Q = GN.Quest
+  local env = { focus = nil, log = {}, pois = {}, ghost = false, px = 0, py = 0 }
+  local opts = GN.DB().opts
+  local savedOn, savedSource = opts.quest, opts.questSource
+  local oldWorld, oldPlayer = GN.World, GN.PlayerWorld
+  local savedState = {}
+  for k, v in pairs(Q.state) do savedState[k] = v end
+  GN.World = function(ui, u, v) return (ui == 1436) and 1 or 0, u * 1000, v * 1000 end
+  GN.PlayerWorld = function() return 0, env.px, env.py, nil end
+  swap(t, "C_SuperTrack", { GetSuperTrackedQuestID = function() return env.focus end })
+  swap(t, "C_QuestLog", {
+    GetLogIndexForQuestID = function(id) return env.log[id] and 1 or nil end,
+    IsComplete = function(id) return env.log[id] and env.log[id].complete or false end,
+    GetTitleForQuestID = function(id) return env.log[id] and env.log[id].title end,
+    GetQuestObjectives = function(id) return env.log[id] and env.log[id].objs or {} end,
+    GetNextWaypoint = function(id) local w = env.log[id] and env.log[id].waypoint; if w then return w[1], w[2], w[3] end end,
+    GetQuestsOnMap = function(ui) return env.pois[ui] or {} end,
+  })
+  swap(t, "GetQuestUiMapID", function(id) return env.log[id] and env.log[id].ui or 0 end)
+  swap(t, "UnitIsGhost", function() return env.ghost end)
+  swap(t, "Questie", nil)
+  swap(t, "LibQuestieDB", nil)
+  GN.QDB.Forget()
+  local function reset()
+    for k in pairs(Q.state) do Q.state[k] = nil end
+    Q.state.retryAt = 0
+  end
+  reset()
+  t.cleanup(function()
+    GN.World, GN.PlayerWorld = oldWorld, oldPlayer
+    opts.quest, opts.questSource = savedOn, savedSource
+    for k in pairs(Q.state) do Q.state[k] = nil end
+    for k, v in pairs(savedState) do Q.state[k] = v end
+    GN.QDB.Forget()
+  end)
+  env.reset = reset
+  return env
+end
+
+-- A QuestieDB stand-in: areas 12 (Elwynn, ui 1429, map 0) and 40 (Westfall pretend on map 1, ui 1436); NPC and object spawns by id in percent.
+local function fakeQuestieDB(t, def)
+  local lib = {
+    RequireContract = function(n) return n == 2 end,
+    Support = { Get = function() return { private = {
+      areaIdToUiMapId = "return {[12]=1429,[40]=1436}", subZoneToParentZone = "return {[800]=12}",
+      areaIdToUiMapIdOverride = "return {[900]=0}", subZoneToParentZoneOverride = "return {}" } } end },
+    Enum = { npcFlags = { REPAIR = 4096 } },
+    Quest = {
+      finishedBy = function(id) return def.finishedBy and def.finishedBy[id] end,
+      objectives = function(id) return def.objectives and def.objectives[id] end,
+      triggerEnd = function(id) return def.triggerEnd and def.triggerEnd[id] end,
+    },
+    Npc = { GetAllIds = function() return {} end, spawns = function(id) return def.npcs and def.npcs[id] end },
+    Object = { spawns = function(id) return def.objects and def.objects[id] end },
+    Item = { npcDrops = function(id) return def.npcDrops and def.npcDrops[id] end, objectDrops = function(id) return def.objectDrops and def.objectDrops[id] end },
+  }
+  swap(t, "LibQuestieDB", lib)
+  GN.QDB.Forget()
+  return lib
+end
+
+def("options", "quest: the focus is Questie's first, then the client's, and must be in the log", function(t)
+  local env = questEnv(t)
+  local Q = GN.Quest
+  env.log[100] = { title = "Boars" }
+  env.log[101] = { title = "Wolves" }
+  t.check(Q.Focused() == nil, "no focus")
+  env.focus = 100
+  local id, from = Q.Focused()
+  t.check(id == 100 and from == "client", "the client's super-tracked quest", tostring(id))
+  swap(t, "Questie", { db = { char = { TrackerFocus = 101 } } })
+  id, from = Q.Focused()
+  t.check(id == 101 and from == "questie", "Questie's focus first", tostring(id))
+  swap(t, "Questie", { db = { char = { TrackerFocus = "Wolves" } } })
+  id, from = Q.Focused()
+  t.check(id == 100 and from == "client", "a text focus (Questie's old format) is ignored", tostring(id))
+  swap(t, "Questie", { db = { char = { TrackerFocus = 555 } } })
+  id = Q.Focused()
+  t.check(id == 100, "a quest that is not in the log is no focus; the client's is used", tostring(id))
+  swap(t, "Questie", { db = { char = { TrackerFocus = 0 / 0 } } })
+  t.check(Q.Focused() == 100, "a damaged focus value is ignored")
+  env.focus = 999
+  swap(t, "Questie", nil)
+  t.check(Q.Focused() == nil, "the client's focus is dropped too when the quest is not in the log")
+end)
+
+def("options", "quest: the client's places - pin, start pin, waypoint, and no place at all", function(t)
+  local env = questEnv(t)
+  local Q = GN.Quest
+  env.log[100] = { title = "Boars", ui = 1429 }
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4, isQuestStart = false } }
+  local pt = Q.FromClient(100, false)
+  t.check(pt and pt.map == 0 and pt.x == 300 and pt.y == 400 and pt.how == "client pin", "a quest pin is a world point", pt and pt.how)
+  -- a waypoint (a door or a zone edge) leads while the quest is open, the pin once it is done
+  env.log[100].waypoint = { 1429, 0.1, 0.2 }
+  pt = Q.FromClient(100, false)
+  t.check(pt and pt.x == 100 and pt.y == 200 and pt.how == "client waypoint", "an open quest goes to its waypoint first")
+  pt = Q.FromClient(100, true)
+  t.check(pt and pt.x == 300 and pt.how == "client pin", "a finished quest goes to the turn-in pin")
+  -- only a start pin
+  env.log[100].waypoint = nil
+  env.pois[1429] = { { questID = 100, x = 0.7, y = 0.8, isQuestStart = true }, { questID = 7, x = 0.1, y = 0.1 } }
+  pt = Q.FromClient(100, false)
+  t.check(pt and pt.x == 700 and pt.y == 800, "a start pin is the last resort")
+  -- damaged or missing values
+  env.pois[1429] = { { questID = 100, x = 2, y = 0.5 }, { questID = 100, x = 0 / 0, y = 0.5 } }
+  local why
+  pt, why = Q.FromClient(100, false)
+  t.check(pt == nil and type(why) == "string", "pins off the map or not numbers give no place", tostring(why))
+  env.log[100].ui = 0
+  env.pois[1429] = nil
+  t.check(Q.FromClient(100, false) == nil, "no map for the quest gives no place")
+end)
+
+def("options", "quest: QuestieDB places - nearest objective, finished ones skipped, own continent first, turn-in", function(t)
+  local env = questEnv(t)
+  local Q = GN.Quest
+  local def = {
+    npcs = {
+      [1] = { [12] = { { 50, 50 } } },                 -- boar: (500, 500)
+      [2] = { [12] = { { 10, 10 } } },                 -- wolf: (100, 100)
+      [3] = { [12] = { { 80, 20 } } },                 -- turn-in NPC: (800, 200)
+      [5] = { [40] = { { 10, 10 } } },                 -- on the other continent, close in numbers
+      [6] = { [12] = { { 90, 90 } } },                 -- same continent, far
+    },
+    objects = { [20] = { [12] = { { 30, 30 } } } },
+    objectives = { [100] = { { { 1, "Boar" }, { 2, "Wolf" } }, { { 20, "Crate" } }, {}, nil, {} } },
+    finishedBy = { [100] = { { 3 }, {} } },
+  }
+  fakeQuestieDB(t, def)
+  env.log[100] = { title = "Hunt", objs = { { text = "Boar slain: 2/8", finished = false }, { text = "Wolf slain: 3/3", finished = true } } }
+  local pt, why = Q.FromQuestie(100, false, 0, 0, 0)
+  -- the wolf is done: the nearest of boar (707 away) and crate (424 away) is the crate
+  t.check(pt and pt.x == 300 and pt.y == 300 and pt.how == "Questie objective", "a finished objective is skipped; nearest of the rest", pt and (pt.x .. "," .. pt.y) or tostring(why))
+  env.log[100].objs = { { text = "Boar slain: 2/8", finished = false }, { text = "Wolf slain: 1/3", finished = false } }
+  pt = Q.FromQuestie(100, false, 0, 0, 0)
+  t.check(pt and pt.x == 100 and pt.y == 100, "the nearest objective", pt and pt.x)
+  pt = Q.FromQuestie(100, true, 0, 0, 0)
+  t.check(pt and pt.x == 800 and pt.y == 200 and pt.how == "Questie turn in", "a complete quest goes to the turn-in")
+  -- own continent first
+  def.finishedBy[100] = { { 5, 6 }, {} }
+  pt = Q.FromQuestie(100, true, 0, 0, 0)
+  t.check(pt and pt.map == 0 and pt.x == 900, "a place on the player's continent beats a nearer-looking one on another", pt and pt.map)
+  pt = Q.FromQuestie(100, true, 1, 0, 0)
+  t.check(pt and pt.map == 1 and pt.x == 100, "on the other continent the other place is the near one", pt and pt.map)
+  -- items: drops of an item objective
+  def.objectives[101] = { {}, {}, { { 77, "Fang" } }, nil, {} }
+  def.npcDrops = { [77] = { 2, 1 } }
+  env.log[101] = { title = "Fangs", objs = { { text = "Fang: 0/4", finished = false } } }
+  pt = Q.FromQuestie(101, false, 0, 0, 0)
+  t.check(pt and pt.x == 100, "an item objective goes to the nearest creature that drops it")
+  -- a "go there" objective
+  def.objectives[102] = nil
+  def.triggerEnd = { [102] = { "Reach the camp", { [12] = { { 60, 70 } } } } }
+  env.log[102] = { title = "Camp", objs = {} }
+  pt = Q.FromQuestie(102, false, 0, 0, 0)
+  t.check(pt and pt.x == 600 and pt.y == 700 and pt.how == "Questie area", "a trigger objective goes to its area")
+  -- nothing known; override 0 hides an area
+  def.npcs[9] = { [900] = { { 50, 50 } } }
+  def.finishedBy[103] = { { 9 }, {} }
+  env.log[103] = { title = "Hall" }
+  local p2, w2 = Q.FromQuestie(103, true, 0, 0, 0)
+  t.check(p2 == nil and type(w2) == "string", "an area that shows nowhere gives no place", tostring(w2))
+  -- a sub-zone walks up to its parent zone
+  def.npcs[10] = { [800] = { { 20, 20 } } }
+  def.finishedBy[104] = { { 10 }, {} }
+  env.log[104] = { title = "Sub" }
+  pt = Q.FromQuestie(104, true, 0, 0, 0)
+  t.check(pt and pt.x == 200 and pt.y == 200, "a sub-zone is placed on its parent zone's map")
+end)
+
+def("options", "quest: QuestieDB missing, still starting or the wrong version gives a reason, not an error", function(t)
+  local env = questEnv(t)
+  local Q, QDB = GN.Quest, GN.QDB
+  local f, why = QDB.Fit()
+  t.check(f == nil and why == "missing", "not installed", tostring(why))
+  swap(t, "LibQuestieDB", { RequireContract = function() return false end })
+  QDB.Forget()
+  f, why = QDB.Fit()
+  t.check(f == nil and why == "failed", "another contract", tostring(why))
+  swap(t, "LibQuestieDB", { RequireContract = function() error("boom") end })
+  QDB.Forget()
+  f, why = QDB.Fit()
+  t.check(f == nil and why == "failed", "an error inside the library is caught", tostring(why))
+  fakeQuestieDB(t, {})
+  swap(t, "Questie", { API = { isReady = false } })
+  QDB.Forget()
+  f, why = QDB.Fit()
+  t.check(f == nil and why == "waiting", "Questie still starting", tostring(why))
+  swap(t, "Questie", { API = { isReady = true } })
+  QDB.Forget()
+  t.check(QDB.Fit() ~= nil, "ready")
+  t.check(QDB.TableFrom("os.exit()") == nil and QDB.TableFrom("return {1}") ~= nil and QDB.TableFrom(5) == nil, "a zone table is only read as data")
+  -- source choices: auto falls back to the client, questie does not
+  swap(t, "LibQuestieDB", nil)
+  QDB.Forget()
+  env.log[100] = { title = "Boars", ui = 1429 }
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4 } }
+  local pt = Q.Resolve(100, "auto")
+  t.check(pt and pt.how == "client pin", "auto uses the client when there is no QuestieDB")
+  t.check(Q.Resolve(100, "questie") == nil, "source questie has no fallback")
+  t.check(Q.SetSource("native") and Q.Source() == "native" and Q.SetSource("auto") and Q.Source() == "auto" and not Q.SetSource("bogus"), "source setting")
+end)
+
+def("options", "quest: the focused quest is followed only when no other goal is set", function(t)
+  local env = questEnv(t)
+  local Q, N = GN.Quest, GN.Nav
+  local calls = fakeGoTo(t)
+  N.dest = nil
+  env.log[100] = { title = "Boars", ui = 1429 }
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4 } }
+  Q.Step()
+  t.check(#calls == 0, "no focus, no route")
+  env.focus = 100
+  Q.Step()
+  t.check(#calls == 1 and calls[1].src == "quest" and calls[1].x == 300 and calls[1].y == 400, "a focused quest with no goal is routed to", #calls)
+  t.check(N.dest and N.dest.questID == 100 and N.dest.arrive == Q.ARRIVE and N.dest.title == "Boars", "the goal carries the quest, a wider arrival and the title")
+  Q.Step(); Q.Step()
+  t.check(#calls == 1, "the same quest is not routed again")
+  -- a pin takes over, and the quest waits
+  N.dest = { map = 0, x = 5, y = 5, src = "pin" }
+  Q.Step()
+  t.check(#calls == 1 and N.dest.src == "pin", "a map pin is never replaced by the quest")
+  N.dest = nil -- the pin ended
+  Q.Step()
+  t.check(#calls == 2 and calls[2].src == "quest", "when the other goal is over the quest takes over again")
+  for _, src in ipairs({ "way", "corpse", "trip", "go" }) do
+    N.dest = { map = 0, x = 5, y = 5, src = src }
+    Q.Step()
+    t.check(#calls == 2 and N.dest.src == src, src .. " goal is not replaced")
+  end
+  N.dest = nil
+  -- off
+  Q.SetOn(false)
+  env.reset()
+  Q.Step()
+  t.check(#calls == 2, "off: nothing starts")
+  Q.SetOn(true)
+  -- ghost
+  env.ghost = true
+  Q.Step()
+  t.check(#calls == 2, "a ghost runs to the corpse, not to a quest")
+  env.ghost = false
+  Q.Step()
+  t.check(#calls == 3, "alive again: the quest route starts")
+end)
+
+def("options", "quest: arriving or stopping ends the route until the quest changes; a cleared focus stops it", function(t)
+  local env = questEnv(t)
+  local Q, N = GN.Quest, GN.Nav
+  local calls = fakeGoTo(t)
+  N.dest = nil
+  env.log[100] = { title = "Boars", ui = 1429, objs = { { text = "Boar: 0/8", numFulfilled = 0 } } }
+  env.log[101] = { title = "Wolves", ui = 1429 }
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4 }, { questID = 101, x = 0.8, y = 0.9 } }
+  env.focus = 100
+  Q.Step()
+  t.check(#calls == 1, "started")
+  N.dest = nil -- arrived, or /gn stop
+  Q.Step(); Q.Step()
+  t.check(#calls == 1, "after the route ends nothing restarts it")
+  env.log[100].objs[1].numFulfilled = 3
+  Q.Step()
+  t.check(#calls == 2, "progress on the quest routes again", #calls)
+  N.dest = nil
+  Q.Step()
+  env.log[100].complete = true
+  Q.Step()
+  t.check(#calls == 3 and N.dest.title == "Boars (turn in)", "a complete quest routes to the turn-in", N.dest and N.dest.title)
+  -- another focus
+  env.focus = 101
+  Q.Step()
+  t.check(#calls == 4 and calls[4].x == 800 and N.dest.questID == 101, "focusing another quest routes to it")
+  -- cleared
+  env.focus = nil
+  Q.Step()
+  t.check(N.dest == nil, "no focus any more: the quest route is stopped")
+  -- a quest with no place is tried once, then left for a while
+  env.log[102] = { title = "Nowhere", ui = 0 }
+  env.focus = 102
+  Q.Step()
+  t.check(#calls == 4 and Q.state.retryAt > GetTime(), "no place: no route, and a pause before the next look")
+  Q.Step()
+  t.check(#calls == 4, "no new try during the pause")
+end)
+
+def("options", "quest: a new place near the one being walked only renames it; standing in the area needs no route", function(t)
+  local env = questEnv(t)
+  local Q, N = GN.Quest, GN.Nav
+  local calls = fakeGoTo(t)
+  N.dest = nil
+  env.log[100] = { title = "Boars", ui = 1429, objs = { { text = "Boar: 0/8", numFulfilled = 0 } } }
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4 } }
+  env.focus = 100
+  Q.Step()
+  t.check(#calls == 1, "started")
+  -- the objective moves 20 yards: same route
+  env.pois[1429] = { { questID = 100, x = 0.31, y = 0.41 } }
+  env.log[100].objs[1].numFulfilled = 1
+  Q.Step()
+  t.check(#calls == 1, "a place within 40 yards is the same place")
+  -- 300 yards away: a new route
+  env.pois[1429] = { { questID = 100, x = 0.6, y = 0.4 } }
+  env.log[100].objs[1].numFulfilled = 2
+  Q.Step()
+  t.check(#calls == 2 and calls[2].x == 600, "a place far away is a new route")
+  -- standing in the area
+  N.dest = nil
+  env.px, env.py = 590, 395
+  env.log[100].objs[1].numFulfilled = 3
+  Q.Step()
+  t.check(#calls == 2, "no route to a place you are standing in")
+end)
+
+def("options", "quest: /gn quest routes now, on and off, and the source", function(t)
+  local env = questEnv(t)
+  local Q, N = GN.Quest, GN.Nav
+  local calls = fakeGoTo(t)
+  N.dest = nil
+  env.log[100] = { title = "Boars", ui = 1429 }
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4 } }
+  GN.Cmd("quest")
+  t.check(#calls == 0, "no focus: nothing")
+  env.focus = 100
+  N.dest = { map = 0, x = 5, y = 5, src = "pin" }
+  GN.Cmd("quest")
+  t.check(#calls == 1 and calls[1].src == "quest", "the command routes even over another goal")
+  N.dest = nil
+  Q.Step()
+  t.check(#calls == 1, "and the route it started is not started twice")
+  GN.Cmd("quest off")
+  t.check(not Q.On(), "off")
+  GN.Cmd("quest on")
+  t.check(Q.On(), "on")
+  GN.Cmd("quest source questie")
+  t.check(Q.Source() == "questie", "source set")
+  GN.Cmd("quest source nonsense")
+  t.check(Q.Source() == "questie", "a wrong source word changes nothing")
+  GN.Cmd("quest source auto")
+  t.check(Q.Source() == "auto" and GN.DB().opts.questSource == nil, "auto is the default and is not saved")
+end)
+
+def("options", "quest: a route restored after /reload is taken over, not started again", function(t)
+  local env = questEnv(t)
+  local Q, N = GN.Quest, GN.Nav
+  local calls = fakeGoTo(t)
+  env.log[100] = { title = "Boars", ui = 1429 }
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4 } }
+  env.focus = 100
+  N.dest = { map = 0, x = 300, y = 400, src = "quest" } -- what Nav restores
+  Q.Step()
+  t.check(#calls == 0 and N.dest.questID == 100 and Q.state.running, "adopted")
+  N.dest = nil
+  Q.Step()
+  t.check(#calls == 0, "and its end is an end")
+end)
+
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
   local c = CASES[1] -- Stormwind to Goldshire, with road on the way
   local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
