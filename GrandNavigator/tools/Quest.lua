@@ -242,6 +242,10 @@ function Quest.Step()
   end
   if not Quest.On() or ghost() or (GN.Restricted and GN.Restricted()) then return end
   if d and d.src ~= "quest" then return end -- a pin, a /way, a corpse run or a trip leads
+  if not d then -- a goal saved before a /reload is put back by Nav a moment after login; until then it still leads
+    local saved = GN.DB().dest
+    if type(saved) == "table" and saved.src ~= "quest" then return end
+  end
   if not id then
     if d and d.src == "quest" then P("quest: no quest is focused any more; the route is stopped"); Nav.Stop(true) end
     st.id, st.key, st.suppress, st.running = nil, nil, nil, false

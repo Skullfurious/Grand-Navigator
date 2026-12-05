@@ -2247,6 +2247,14 @@ def("options", "quest: a route restored after /reload is taken over, not started
   N.dest = { map = 0, x = 300, y = 400, src = "quest" } -- what Nav restores
   Q.Step()
   t.check(#calls == 0 and N.dest.questID == 100 and Q.state.running, "adopted")
+  -- before Nav has put a saved pin back (login), the saved goal still leads
+  N.dest, Q.state.running, Q.state.id = nil, nil, nil
+  GN.DB().dest = { map = 0, x = 1, y = 2, src = "pin" }
+  Q.Step()
+  t.check(#calls == 0, "a saved pin that is not back yet is not overtaken by the quest")
+  GN.DB().dest = nil
+  N.dest = { map = 0, x = 300, y = 400, src = "quest" }
+  Q.Step()
   N.dest = nil
   Q.Step()
   t.check(#calls == 0, "and its end is an end")
