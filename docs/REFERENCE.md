@@ -1,0 +1,115 @@
+# Grand Navigator reference
+
+Every slash command, saved variable, saved option, tunable constant and error message in one place. `README.md` is the user guide and the API guide, `docs/ARCHITECTURE.md` explains how the parts work, `docs/TEST_KIT.md` covers the test tools, and `CLAUDE.md` holds the working rules. This file is checked by `docs_check.py` in the tooling repository: a command, API function, saved option or module that is missing from the documentation is reported.
+
+## 1. Slash commands
+
+`/gn` (also `/grandnav`). `/gn help` prints the list in the game. `/diag` and `/debug` are also registered on their own. Every command accepts bad input without a Lua error: it prints a usage line or an explanation instead.
+
+### Routing
+
+| Command | What it does |
+|---|---|
+| Ctrl+Shift+Left-click on the minimap, World Map or OpenMap | Route from where you stand to that spot (test mode off). |
+| `stop` | Ends the route being followed. |
+| `way [zone] x y [title]` | Route to map coordinates in a named zone (the zone you are in when none is given). `/way` does the same when no other addon owns it. An unknown or ambiguous zone is refused with the names that fit. |
+| `corpse [auto on\|off]` | Route to your corpse. Automatic when you release as a ghost (on by default). A corpse is always walked, never planned as a trip. |
+| `go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]` | Route from you to world coordinates (no numbers: your map pin). With no flags it starts the autopath; with flags it draws one route using those options. |
+| `trip [x y] [go] [all] [noflight] [norides] [speed=N]` | Lists the legs of a trip (flights, boats, zeppelins, tram, portals). `go` follows it. |
+| `quest [on\|off\|source auto\|native\|questie]` | Route to the focused quest now; `on`/`off` turns the automatic following of the focused quest on or off; `source` chooses where the place comes from. |
+| `near <kind> [word]` | Route to the nearest repair, inn, flight, bank, auction, stable, battle, vendor, trainer or spirit service, narrowed by a word; a word alone looks through every service. Needs QuestieDB. |
+| `style [fastest\|balanced\|roads\|next]` | How routes trade length for roads and hills. |
+| `arrive [yards]` | How close counts as arrived (5 to 50, default 5). |
+| `tolerance [yards]` | How far off the line before the route is planned again (5 to 100, default 8). |
+| `tracker [on\|off]` | The line under the bar with yards and time left. |
+| `arrow [on\|off\|unlock\|lock\|reset]` | The direction arrow. |
+
+### Test and debug
+
+| Command | What it does |
+|---|---|
+| `test [on\|off]`, `a`, `b`, `draw add\|undo\|clear\|route\|check\|save N\|load N\|list` | Test mode and the hand-made waypoint path. |
+| `auto [full\|group\|list]` | Automatic tests (groups: data, engine, jobs, nav, api, trip, edge, options, report, env). |
+| `suite`, `quick` | The Suite window; the five-route printout. |
+| `diag` (`/diag`) | Runs every check and opens the report (saved in `GrandNavigatorDB.diag`). |
+| `debug` (`/debug`) | Starts recording; again to stop and open the log (saved in `GrandNavigatorDB.debug`). |
+| `bad [note]` | Bad-route report. |
+| `errors [clear]` | The Lua errors the addon caught in itself. |
+| `status`, `pos`, `log [n]`, `export`, `why [n]` | Status report; position and tile; the last log records; the last route as text; what drew or removed each overlay layer. |
+| `rec start [N]\|stop\|show N\|list` | Record and compare a walk. |
+| `floor [N]`, `anchor`, `track [on\|off]` | Floor layers under you (N forces one), store a floor anchor, floor sampling. |
+| `mesh [yards\|off]`, `labels on\|off`, `clear`, `overlay`, `bar [show\|hide\|reset]`, `cache N` | Display and memory settings. |
+| `taxi` | What the client says about flight paths right now. |
+| `noflight`, `nozeppelin`, `noboat`, `notram` | Toggle one ride kind off for the trip planner (saved). |
+
+## 2. Public API
+
+`GrandNavigatorAPI`, revision 2 additions included, is documented call by call in `README.md` ("API for other addons") and at the top of `GrandNavigator/Api.lua`. Calls: `Route`, `RouteSync`, `Cancel`, `Track`, `Untrack`, `Aim`, `Current`, `Go`, `Stop`, `Trip`, `CanWalk`, `Covers`, `HasData`, `Player`, `Where`, `Restricted`, `ToWorld`, `ToMap`, `On`, `Off`, `Fire` (internal use). Failures are answered with a `reason`, never thrown.
+
+## 3. Saved variables (`GrandNavigatorDB`)
+
+| Key | Written by | Content |
+|---|---|---|
+| `log` | `GN.Log` | Ring of the last 80 audit records (routes, floor decisions, checks). |
+| `walks` | `/gn rec` | Recorded walks: name to samples. Grows with each recording; delete by editing the file with the game closed. |
+| `paths` | `/gn draw save` | Hand-made waypoint paths by name. |
+| `anchors` | `/gn anchor` | Floor anchors the player added. |
+| `opts` | many | Settings, see section 4. |
+| `dest` | `Nav` | The destination of the route in progress, so a `/reload` carries on with it. |
+| `taxi`, `taxiSeen` | `Transport.Refresh` | Flight masters recorded when the taxi map opened; continents whose taxi map was seen. |
+| `floorMemo` | `Floor` | Last known floor, written at most every 5 s while tracking and at logout. |
+| `errors` | `GN.Fail` | The last 10 errors the addon caught (name, message, count, time). |
+| `debug`, `diag`, `bad`, `suite` | `/debug`, `/diag`, `/gn bad`, the Suite | Text of the last reports (`bad` keeps the last 20). |
+| `auto`, `autoPartial` | `/gn auto` | The last automatic test report; the results so far of a run that was cut short. |
+
+## 4. Saved options (`GrandNavigatorDB.opts`)
+
+A setting equal to its default is removed from the file.
+
+| Key | Set by | Meaning |
+|---|---|---|
+| `style` | `/gn style` | `fastest`, `balanced` (default) or `roads`. |
+| `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
+| `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved. |
+| `bar` | the bar | Position, hidden flag and layout version of the action bar. |
+| `arrive`, `tolerance` | `/gn arrive`, `/gn tolerance` | Yards. |
+| `corpseAuto` | `/gn corpse auto` | `false` when the automatic corpse route is off. |
+| `tracker` | `/gn tracker` | `false` when the tracker line is hidden. |
+| `quest`, `questSource` | `/gn quest` | `false` when quest following is off; `native` or `questie` when forced. |
+| `draft`, `test` | test mode | The waypoint draft and test-mode switches (cliffs, drops, noWater). |
+
+## 5. Messages
+
+| Message | Meaning |
+|---|---|
+| `error in <name>: <message> (/gn errors lists them)` | The addon caught a Lua error in its own code and kept going. Printed once a minute per distinct error. Send `/gn errors` output with a report. |
+| `unknown command '<x>' (/gn help)` | Not a command. |
+| `no position` / `no position from the map API` | The client hides the player's position (combat, instance, loading screen). |
+| `needs QuestieDB` style lines from `/gn near`, `/gn quest` | QuestieDB is missing, still starting or has a different contract; the reason is printed. |
+
+## 6. Tunable constants and how they were tested
+
+Change one only with a before and after on the route gate. Experiment runner: `harness/bench/bench_ab.py` in the tooling repository (`run NAME "lua snippet" [map]`, then `report`).
+
+| Constant | Value | Where | Notes |
+|---|---|---|---|
+| `Roads.DETOUR` | 0.5 | `Roads.lua` | Extra cost of bare ground against full road. |
+| `Roads.HW` | 1.5 | `Roads.lua` | Heuristic weight with roads on. |
+| `HARD_COST` (balanced) | 1.6 | `Search.lua` | Cost factor for ground of 40 degrees or more. |
+| `STEEP_UP`, `CLIMB_GAIN`, `MAX_STEEP_RUN` | 2.5, 2.5, 20 yd | `Search.lua` | Climb rules. |
+| `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 5, 45 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
+| `Quest.ARRIVE`, `Quest.SAME_SPOT`, `Quest.IN_AREA`, `Quest.RETRY` | 15, 40, 60 yd, 30 s | `tools/Quest.lua` | Quest following. |
+| `Mesh.maxTiles` | 14 | `Mesh.lua` | Decoded tile cache. |
+
+A/B run, 2026-12-05, 50 gate routes, both maps, Balanced style (A = current values; length is against A on the routes both solved; turn = degrees of heading change per 100 yd; steps = median search steps):
+
+| Variant | Solved | Length median / worst | Turn per 100 yd | Steps | Verdict |
+|---|---|---|---|---|---|
+| A (current) | 47 | 0 / 0 | 57.7 | 1563 | baseline |
+| `Roads.DETOUR` 0.3 | 47 | 0 / +1.9% | 58.6 | 876 | same length, fewer steps; milliseconds did not fall, so no change |
+| `Roads.DETOUR` 0.8 | 47 | +1.2% / +15.9% | 68.4 | 3021 | worse |
+| `Roads.HW` 1.0 | 46 | +0.6% / +17.8% | 68.7 | 3839 | worse, loses a route |
+| `HARD_COST` 1.3 | 47 | 0 / +1.5% | 60.1 | 1391 | no gain |
+| `HARD_COST` 2.2 | 47 | 0 / +2.9% | 58.5 | 1859 | no gain |
+
+In A, 3 of the 50 routes are unsolved: case 7 answers `unreachable` at once, cases 22 and 43 stop at the benchmark's 150000-step limit (about 5.6 s). The variants solve the same 47 (`Roads.HW` 1.0 loses one more). Result: the current constants stay.

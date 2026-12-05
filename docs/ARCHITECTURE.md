@@ -33,27 +33,33 @@ The TOC loads, in order:
 
 | File | Lines | Role |
 |---|---|---|
-| `Core.lua` | 230 | Namespace, job runner, positions, axis calibration, events, saved data, log |
-| `Mesh.lua` | 596 | Tile decoder, polygon geometry, candidate lookup, closed-pocket test |
+| `Core.lua` | 513 | Namespace, job runner, error guard, positions, axis calibration, events, saved data, log |
+| `Mesh.lua` | 729 | Tile decoder, polygon geometry, candidate lookup, closed-pocket test |
 | `Regions.lua` | 6 | Which region data addon holds which block of tiles (generated) |
 | `Anchors.lua` | 79 | NPC and player floor anchors |
-| `Floor.lua` | 251 | Layer detection for the player |
-| `Coarse.lua` | 297 | Per-tile patch graph: instant reachability, corridors |
+| `Floor.lua` | 274 | Layer detection for the player, floor memory across a `/reload` |
+| `Coarse.lua` | 289 | Per-tile patch graph: instant reachability, corridors |
 | `CoarseData.lua`, `CoarseVerts.lua` | data | Output of `coarse/build_coarse.py` |
 | `RoadData.lua` | data | Painted road coverage per tile (generated) |
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
 | `Gates.lua` | 242 | Baked tile-border crossings and legs for very long routes |
-| `Search.lua` | 654 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
-| `Api.lua` | 359 | Public API, tracked routes, current route, events |
-| `Transport.lua` | 610 | Trip planner (rides, flights, portals), trip following |
-| `tools/Audit.lua` | 77 | Checks a path against the mesh |
-| `tools/Overlay.lua` | 633 | Draws routes, dots, mesh, player arrow on the maps |
+| `Search.lua` | 894 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
+| `Api.lua` | 374 | Public API, tracked routes, current route, events |
+| `Transport.lua` | 722 | Trip planner (rides, flights, portals), trip following |
+| `tools/Audit.lua` | 121 | Checks a path against the mesh |
+| `tools/Overlay.lua` | 635 | Draws routes, dots, mesh, player arrow on the maps |
 | `tools/Test.lua` | 513 | Test mode: waypoints, click handling |
-| `tools/Nav.lua` | 420 | Autopath: destination, planning loop, status line, pin handling |
-| `tools/Debug.lua` | 811 | `/debug`, `/diag`, walk recorder, memory report |
-| `tools/Commands.lua` | 461 | `/gn` slash commands |
+| `tools/Nav.lua` | 728 | Autopath: destination, planning loop, status line, pin handling |
+| `tools/Goals.lua` | 332 | Goals besides the pin: `/gn way`, corpse route, arrival distance, tolerance, tracker line |
+| `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
+| `tools/Quest.lua` | 299 | Follows the focused quest when no other goal is set |
+| `tools/Services.lua` | 243 | `/gn near`: nearest repair vendor, inn, flight master and so on |
+| `tools/Arrow.lua` | 182 | Direction arrow on the screen |
+| `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
+| `tools/Commands.lua` | 607 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 429 | In-game suite of hard routes |
-| `tools/Bar.lua` | 237 | Action bar |
+| `tools/AutoTest.lua` | 3171 | Automatic tests, run in game and in the offline harness |
+| `tools/Bar.lua` | 282 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.
 
@@ -79,7 +85,16 @@ All of this is about 99 MB on disk. Every `Block.lua` records the client build a
 - `GN.PlayerWorld()` returns the player's map, x, y through `C_Map`. `GN.World(uiMap, u, v)` converts a map position. `GN.Zone` formats a world point as map coordinates.
 - `GN.Vec`, `GN.VecInv`, `GN.Calibrate`, `GN.CalibrateOn` convert between world offsets and east/north offsets. The first axis frame is the expected one; calibration compares it against the client's own map orientation and keeps the best match.
 - `GN.DB()` returns the saved table with its sub-tables created. `GN.Log(kind, record)` appends an audit record to a ring of 80.
-- `GN.On(event, fn)` registers one event frame for the whole addon.
+- `GN.On(event, fn)` registers a handler on one event frame for the whole addon. `GN.Dispatch` calls each handler in `pcall`, so a handler that raises an error does not stop the handlers after it.
+- **Error guard (section 5.1.1).** `GN.Fail(name, err)`, `GN.Guard(name, fn)`, `GN.Timed(name, fn)` and the job runner turn Lua errors into a chat line plus a record that `/gn errors` lists.
+- `GN.Finite(v)`, `GN.GoodNumber(v)` and `GN.GoodXY(x, y)` say whether a value is a real number (not NaN, not infinity, not a secret value); every public entry point checks its input with them. `GN.Restricted()` is true in combat or in an instance, where the client hides positions and returns secret values. `GN.IsGhost()` and `GN.Facing()` read the unit state through `pcall` and answer `false` / `nil` when the client hides it.
+
+#### 5.1.1 Error guard and secret values
+
+- Every function the client calls on its own (event handlers, `OnUpdate` scripts, hooks, slash commands) runs inside `pcall`: `GN.Dispatch` for events, `GN.Timed` for per-frame handlers, `GN.Guard` for hooks and callbacks, the job runner for jobs and their `done` callbacks, `GN.Cmd` for slash commands. A job cannot use `pcall` around a yield in Lua 5.1, so the runner wraps each resume and `GN.PCall` is used where a job must catch an error.
+- A caught error goes to `GN.Fail(name, err)`. It is counted (`GN.errorCount`), kept in `GN.errors` (the last 20 different ones, with the count of each), written to `GrandNavigatorDB.errors` (the last 10, so the next session can show them), and printed to chat once per minute per distinct error as `error in <name>: <message> (/gn errors lists them)`. `/gn errors` lists them, `/gn errors clear` empties the list, `/gn status` and `/gn bad` include them.
+- Public API calls (`GrandNavigatorAPI.*`) check their arguments and answer with a reason (`bad_args` and so on); the code that runs after the check is still inside the guards above, so an unexpected failure shows up in chat and the caller's callback still receives a result with `reason = "error"`.
+- Secret values: in combat and instances the client returns values that raise an error when compared, used in arithmetic or indexed. GN never reads a client number without passing it through `GN.Finite` / `GN.GoodNumber` (which test `issecretvalue` first), never compares unit state directly (`GN.IsGhost`, `GN.Facing`), and plans nothing while `GN.Restricted()` is true. The offline checks (`static_audit.py`, `fuzz.py`, the `options` group) feed NaN, infinity, text, tables, functions and far-outside-the-world values to every public call and every slash command.
 
 ### 5.2 Mesh
 
@@ -97,13 +112,13 @@ The client gives no player height. `Floor.Update` follows a set of hypotheses (o
 
 ### 5.5 Coarse
 
-One node per connected walkable patch inside a tile (up to 8 per tile), one edge per pair of patches joined across a tile border. `Coarse.Path` returns a chain of nodes or a reason (`disconnected`, `off_graph`), `Coarse.Corridor` widens a chain into a set of allowed tiles, `Coarse.NodeDist` and `Coarse.Connected` serve the trip planner. A node lookup that is not an exact hit is not cached.
+One node per connected walkable patch inside a tile (up to 8 per tile), one edge per pair of patches joined across a tile border. `Coarse.Path` returns a chain of nodes or a reason (`disconnected`, `off_graph`), `Coarse.Corridor` widens a chain into a set of allowed tiles, `Coarse.NodeDist` serves the trip planner. A node lookup that is not an exact hit is not cached.
 
 The graph is a hint. `Search.Find` double-checks a "disconnected" verdict with a bounded real search before reporting a goal as unreachable.
 
 ### 5.6 Roads
 
-`RoadData.lua` holds, per map and tile, 128 x 128 cells of road paint level (0 to 63) as run-length coded Base64. Row 0 is the north edge and column 0 the west edge. `Roads.lua` decodes a tile into a 16384-byte string the first time it is asked. `Roads.Factor(map, x, y)` returns `1 + DETOUR * (1 - coverage / 63)` with `DETOUR = 0.2`, so bare ground costs 20 percent more than a full road, and 1 for maps without road data. With roads on, `Search` raises the heuristic weight to `Roads.HW` (1.2).
+`RoadData.lua` holds, per map and tile, 128 x 128 cells of road paint level (0 to 63) as run-length coded Base64. Row 0 is the north edge and column 0 the west edge. `Roads.lua` decodes a tile into a 16384-byte string the first time it is asked. `Roads.Factor(map, x, y)` returns `1 + DETOUR * (1 - coverage / 63)` with `DETOUR = 0.5`, so bare ground costs 50 percent more than a full road, and 1 for maps without road data. With roads on, `Search` raises the heuristic weight to `Roads.HW` (1.5).
 
 The road list covers named road textures. Generic dirt tracks are not on it, so many roads in Elwynn carry no preference.
 
@@ -155,9 +170,17 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 
 `Debug` provides `/debug` (recording), `/diag` (self-check report), the walk recorder, and `GN.AddonMemory()`. `Commands` implements `/gn`. `Suite` runs a list of hard routes (walled cities, long walks, flights, boats, tram, water), draws each, times it and asks for a verdict; its log is for pasting. `Bar` is the action bar; each button has a tooltip naming its slash command.
 
+### 5.15 tools/Goals, QuestieData, Quest, Services, Arrow
+
+- `Goals` turns a place name or a corpse into a call to `Nav.GoTo`: `/gn way`, `/way` (only when no other addon has registered it), the corpse route (automatic on release as a ghost, walked and never planned as a trip), the arrival distance (`Goals.ARRIVE_DEFAULT` 5), the tolerance (`Goals.OFF_DEFAULT` 8) and the tracker line. Nothing in it searches. A setting equal to its default is not written to the saved variables.
+- `QuestieData` (`GN.QDB`) is the only code that touches QuestieDB. It reads the library `LibQuestieDB` (contract 2) when it is loaded and ready and gives `nil, reason` otherwise. Spawn areas are turned into maps with QuestieDB's own zone tables. Every field is type-checked before use.
+- `Quest` follows the focused quest. `Quest.Focused()` reads the focus (Questie's tracker, then the game's super-tracked quest), `Quest.Resolve` finds the places (objective while open, turn-in when complete; the game's own quest pins when QuestieDB is absent), and `Quest.Step` runs from a timer (`Quest.EVERY`, 1 s): it sets a goal only when there is none, never replaces a pin, `/gn way`, `/gn go` or corpse run, and looks again at a quest with no place after `Quest.RETRY` (30) seconds. Arrival is `Quest.ARRIVE` (15 yd). This is the `quest focus` driver of `Nav`.
+- `Services` answers `/gn near`: it filters NPCs by service flag (`Enum.npcFlags` masks, which differ by client flavor), faction and name, builds its list in slices over a few frames on first use, keeps it in memory only, and routes to the nearest. `Services.Find(kind, cb)` and `Services.Go` are usable by other code.
+- `Arrow` draws one texture on the screen. `Arrow.Compute` (the maths from player position, facing and the line) and `Arrow.Ease` (smooth turning) are plain functions that accept any input and return `nil` when it is unusable.
+
 ## 6. Saved variables (`GrandNavigatorDB`)
 
-`log` (80 audit records), `walks`, `paths`, `anchors`, `opts` (test options, ride switches, waypoint draft), `dest` (route in progress), `taxi` (discovered flight masters), `debug` and `diag` (last report text), `bad` (last bad-route report).
+The full table of keys, with what writes each and how large it gets, is in `docs/REFERENCE.md`. In short: `log`, `walks`, `paths`, `anchors`, `opts`, `dest`, `taxi`, `taxiSeen`, `floorMemo`, `errors`, and the text of the last `debug`, `diag`, `bad`, `auto`, `autoPartial` and `suite` reports.
 
 ## 7. Performance and memory
 
@@ -170,6 +193,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 
 - **Offline.** A lupa-based Lua harness in the tooling repository loads the real addon files against a stubbed client and runs regression routes, trip plans and the suite cases. It needs `GN_ROOT` (the `GrandNavigator` folder) and `GN_ADDONS` (the `AddOns` folder).
 - **Automatic, in game and offline.** `tools/AutoTest.lua` holds the automatic tests (`/gn auto`, the Auto tests button). A test is a function run in its own coroutine inside a job, so it can wait for frames; a crash or a failed check is recorded and the next test runs, and every test's cleanup restores what it changed. The nav tests replace `GN.PlayerWorld` and the speed functions with a simulated player, walk it along the planned line and check that the autopath follows, repairs, waits while carried, cancels and times out. The harness runs the same file (`auto_run.py`) with a simulated clock and exits 1 on any failure. See `docs/TEST_KIT.md`.
+- **Static and fuzz checks** (tooling repository, `harness/`): `static_audit.py` (syntax, unused locals, functions nobody calls, TOC files), `globals_audit.py` (global writes at load), `fuzz.py` (garbage into every public call and slash command), `memcost.py` (memory and load time per file), `docs_check.py` (every command, API call, saved option and module is documented), `bench/bench_ab.py` (A/B runs of routing constants on the 50 gate routes).
 - **In game.** `/diag` checks the client API, data, position source, projection and click hooks. The Suite window runs the hard routes and records the player's verdict.
 
 ## 9. Known gaps
@@ -179,7 +203,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 - A route near Menethil Harbor is drawn offset against OpenMap's art; the cause is not settled.
 - Horde-side docks and zeppelins have open issues.
 - The road list omits generic dirt roads.
-- Climbing and comfort constants (`STEEP_UP`, `CLIMB_GAIN`, `HARD_COST`, road detour) were tuned on a small set of routes and need more play testing.
+- Climbing and comfort constants (`STEEP_UP`, `CLIMB_GAIN`, `HARD_COST`, road detour) were tuned on a small set of routes and need more play testing. An A/B run on the 50 gate routes (2026-12-05, `harness/bench/bench_ab.py`) changed one constant at a time: road detour 0.3 and 0.8, heuristic weight 1.0, comfort cost 1.3 and 2.2. None was better than the current values on length, turns, steps and time together (section 8, `docs/REFERENCE.md` section 6).
 - Floor detection is a heuristic and is wrong when a player enters a stacked area by a route the mesh does not connect.
 - `Mesh.Tile` cannot release a decode claim when a decode errors inside a coroutine; waiters time out after 6 seconds.
 

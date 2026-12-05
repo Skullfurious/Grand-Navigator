@@ -59,7 +59,7 @@ Toggle. First call starts recording: everything the addon prints, every audit re
 7. `/reload`, then tell Claude: the saved variables hold every route, floor decision, test path and audit.
 
 ## Commands
-`/gn help` lists them. The ones the bar does not cover: `/gn pos`, `/gn status`, `/gn cache N`, `/gn overlay` (restart drawing after an error), `/gn rec show NAME`, `/gn go x y [z] [cliffs] [nodrops] [nowater] [inset=N] [swim=N]`.
+`/gn help` lists them. The ones the bar does not cover: `/gn pos`, `/gn status`, `/gn cache N`, `/gn overlay` (restart drawing after an error), `/gn rec show NAME`, `/gn go x y [z] [cliffs] [nodrops] [nowater] [inset=N] [swim=N]`, `/gn errors [clear]` (the Lua errors the addon caught in itself). Every command with its arguments is in `docs/REFERENCE.md`.
 
 ## Audit
 Every route is checked sample by sample: each yard of a route must lie on a polygon whose height is within what a step can climb of the height a step earlier. Falls are checked at their ledge and landing. Routes this engine makes are corridor-bound, so any miss on one of them is an engine fault; on a hand-made path it shows where the line leaves the mesh. `the offline audit script in the tooling repository` repeats the check offline on the saved variables.
@@ -77,3 +77,17 @@ The client gives no player height, so the layer is inferred: one layer under you
 - `/gn bad [note]` / Bad button: writes position, facing, floor state, the on-screen route (every point with the mesh layers under it), the polygons around you and the straight-line audit to the copy window and to `GrandNavigatorDB.bad`. `/reload` afterwards so the file is written.
 - `/gn mesh [yards|off] [tri|outline] [all|own]`: mesh view on the minimap, World Map and OpenMap. Outline is the default; `tri` draws every triangle.
 
+## Offline checks (tooling repository, `gn-tools/harness`)
+
+All run without the game, with Lua 5.1 through lupa, against the real addon files and data.
+
+| Script | What it does |
+|---|---|
+| `auto_run.py [quick\|full\|group]` | The automatic tests above. Run one group per command (a group takes up to about 170 s). |
+| `bench/bench_gate.py` | 50 seeded routes against the saved baseline; a lost route or one over 5% longer fails. Required after a change to Mesh, Search, Gates, Coarse, Roads, Floor or Nav. |
+| `bench/bench_ab.py run NAME "lua" [map]`, `report [NAME ...]` | A/B test of a routing constant without editing the addon: the Lua snippet runs after load (for example `GrandNavigator.Roads.DETOUR = 0.3`), results are saved per variant and compared on length, turns, steps and time. |
+| `static_audit.py` | Syntax, unused locals, functions that nothing calls, files named in the TOC and files missing from it. |
+| `globals_audit.py` | Every global the addon writes while loading; only `GrandNavigator`, `GrandNavigatorAPI`, `GrandNavigatorDB` and the slash command names are allowed. |
+| `fuzz.py` | NaN, infinity, text, tables, functions and huge values into every public API call and the slash commands; none may throw. |
+| `memcost.py` | Lua memory and load time per file, to find what costs the most. |
+| `docs_check.py` | Commands, API calls, saved options, saved variables and modules against the documentation. |

@@ -38,7 +38,8 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 - One public global (`GrandNavigator`), plus `GrandNavigatorAPI` and `GrandNavigatorDB`. Everything else is local. Check with a global-write linter after edits.
 - Every function has a comment saying what it does and what it returns. Delete stale comments; do not leave history in comments.
 - No dead code, unused locals, or settings nobody reads.
-- Wrap client calls that can fail in `pcall`. Do not compare values the client marks secret (`issecretvalue`).
+- Wrap client calls that can fail in `pcall`. Do not compare, index or do arithmetic on values the client marks secret (`issecretvalue`): read unit state through `GN.IsGhost()` / `GN.Facing()`, positions through `GN.PlayerWorld()`, and check every number from outside with `GN.Finite` / `GN.GoodNumber` / `GN.GoodXY`.
+- Anything the client calls (events, scripts, hooks, slash commands, callbacks) runs inside the guards in `Core.lua` (`GN.On`, `GN.Guard`, `GN.Timed`, `GN.Run`). A new hook uses `GN.Guard(name, fn)`. A public function answers bad input with a reason (API) or a chat line (commands), never a Lua error; `/gn errors` shows what slipped through. New public functions get a hostile-input test in the `options` group.
 - Per-frame code allocates little. Searches run inside `GN.Run` and call `GN.Slice()` in their loops.
 - Every error path in a job reports to the user or the log. A silent `pcall` needs a reason in a comment.
 - Syntax-check every file after editing. A Lua change needs `/reload`; a new file or a TOC change needs a full client restart.
@@ -55,7 +56,9 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 | Check | How | When |
 |---|---|---|
 | Syntax | Load each file with `load` under Lua 5.1 | Every edit |
-| Globals | Bytecode global-write linter | Every edit |
+| Globals | `python3 globals_audit.py` in `gn-tools/harness` (global writes at load); `static_audit.py` (unused locals, uncalled functions, TOC files) | Every edit |
+| Docs | `python3 docs_check.py`: every command, API call, saved option and module is documented | Every commit that adds one |
+| Hostile input | `python3 fuzz.py` and the `options` group: garbage into every public call and slash command | Any new public function or command |
 | Offline suite | `python3 auto_run.py full` in `gn-tools/harness`, `GN_ROOT` and `GN_ADDONS` exported; zero FAIL and the same WARN list | Every commit |
 | Route gate | `python3 bench_gate.py` in `gn-tools/harness/bench` (about a minute): 50 seeded routes against the saved baseline; a lost route or one over 5% longer fails | Any change to Mesh, Search, Gates, Coarse, Roads, Floor or Nav; save a new baseline (`--save`) only for a change you meant and put before and after in the changelog |
 | Trip plans | The `trip` group of the offline suite | Any change to Transport |
@@ -75,7 +78,7 @@ The offline harness cannot judge drawing, click handling or the client's API beh
 
 ## Current state (2026-12-05)
 
-- Both continents have mesh, gate and tile-graph data. Road data exists for both. Offline suite: 614 checks, 0 failures (run group by group); route gate: 50 routes.
+- Both continents have mesh, gate and tile-graph data. Road data exists for both. Offline suite: 10 groups (`auto_run.py <group>`), 0 failures, one known warning (5 docks whose walk point is wet or on another floor, the Horde issue); route gate: 50 routes, 0 fail.
 - Known gaps (details in the project docs `grand_navigator_STATUS_REVIEW_2026-12-05` and `grand_navigator_BENCHMARK_2026-12-05`): mesh seams where neighbouring polygons share a boundary without a link; goals that other engines reach over steep ground or down a cliff, which GN refuses by design; Horde docks and zeppelins; comfort changes (forward-only progress, tolerance, route-line style); the 311 ms "other" slice and the logging slice.
 - Goals, corpse route, tracker line, key bindings and the floor memory live in `GrandNavigator/tools/Goals.lua` and `Floor.lua` (parity batch, see `grand_navigator_PARITY_2026-12-05`). Only offline-tested so far; the in-game checklist is in that doc.
 - Quest routing lives in `GrandNavigator/tools/Quest.lua` (focus, places, following) and `tools/QuestieData.lua` (reads QuestieDB's public library, contract 2). Tested offline against stand-ins only; the real QuestieDB shapes (`Quest.finishedBy`, `Quest.objectives`, `Npc.spawns`, zone tables) need an in-game check. `tools/Services.lua` (`/gn near`) reads NPC flags and spawns through the same `GN.QDB`; same caveat.

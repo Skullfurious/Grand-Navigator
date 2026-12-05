@@ -34,6 +34,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 - **Quests.** With a quest focused (in Questie's tracker or the quest log) and no other goal set, the route goes to that quest by itself: to the objective when it is open, to the turn-in when it is complete. Places come from QuestieDB when installed and from the game's own quest pins otherwise (`/gn quest source auto|native|questie`). `/gn quest` routes now, `/gn quest off` turns the automatic following off. A pin, `/gn way` or a corpse run always comes first.
 - **Services.** `/gn near repair` (or `inn`, `flight`, `bank`, `auction`, `stable`, `battle`, `vendor`, `trainer`, `spirit`) routes to the nearest one for your faction; `/gn near trainer mining` or a word alone narrows by name or title. Needs QuestieDB for the places.
 - **Route style.** `/gn style fastest|balanced|roads` chooses how routes trade length for roads and hills: Fastest cuts across fields and goes straight over hills, Balanced (the default) takes roads when they aren't much longer and goes round steep hills, Roads stays on roads even when longer. The Style button on the bar cycles them.
+- **Problems.** If the addon hits a Lua error in its own code it prints one line (`error in <name>: ...`) at most once a minute and keeps working; `/gn errors` lists what it caught and `/gn errors clear` empties the list. `/gn status` and `/gn bad` include them, so paste either when you report a problem. `/gn diag` runs every self-check.
 - **Help.** `/gn help` lists every command. The action bar at the top of the screen has a button for each, with a tooltip.
 
 ## API for other addons
@@ -201,7 +202,8 @@ A trip uses flights from the flight masters the character has discovered (a cont
 
 | File | Content |
 |---|---|
-| `docs/ARCHITECTURE.md` | Every module, the data formats, the search rules, known gaps, review log |
+| `docs/REFERENCE.md` | Every command, saved variable, saved option, tunable constant (with the A/B results) and message |
+| `docs/ARCHITECTURE.md` | Every module, the data formats, the search rules, the error guard, known gaps, review log |
 | `docs/TEST_KIT.md` | Action bar, test mode, `/diag`, `/debug`, autopath and bad-route reports |
 | `NOTICE.md` | Data sources, third-party code and terms |
 | `CHANGELOG.txt` | Version history |
