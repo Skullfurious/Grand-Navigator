@@ -52,7 +52,8 @@ end
 
 -- Turns `cur` toward `want` (both angles) by a share of the way that grows with dt, taking the short way round.
 function Arrow.Ease(cur, want, dt)
-  if type(cur) ~= "number" or not GN.Finite(cur) then return want end
+  if not GN.Finite(want) then return GN.Finite(cur) and cur or 0 end
+  if not GN.Finite(cur) then return want end
   local diff = (want - cur + pi) % (2 * pi) - pi
   local step = diff * min(1, max(0, dt or 0) * Arrow.EASE)
   return cur + step
@@ -61,7 +62,7 @@ end
 -- What the arrow shows now: nil (hidden) or { rel, dist, mode = "route" | "straight", dim }.
 -- dest is Nav.dest, route is GN.lastRoute, (px, py, map) the player, facing the player's facing.
 function Arrow.Compute(dest, route, map, px, py, facing)
-  if not dest or map ~= dest.map or type(facing) ~= "number" then return nil end
+  if type(dest) ~= "table" or map ~= dest.map or not GN.Finite(facing) or not GN.GoodXY(px, py) or not GN.GoodXY(dest.x, dest.y) then return nil end
   local tx, ty, mode, left
   if route and route.ok and route.map == dest.map and type(route.points) == "table" and #route.points >= 2 then
     tx, ty = Arrow.Aim(route.points, Arrow.AHEAD)
@@ -141,7 +142,6 @@ function Arrow.Unlock(on)
   end
   return unlocked
 end
-function Arrow.Unlocked() return unlocked end
 function Arrow.Reset()
   GN.DB().opts.arrowAt = nil
   build()
@@ -156,7 +156,7 @@ local function update(dt)
   if unlocked then return end
   local state
   if Arrow.On() and Nav.dest and not (Nav.IsCarried and Nav.IsCarried()) and not (GN.Restricted and GN.Restricted()) then
-    local facing = GetPlayerFacing and GetPlayerFacing()
+    local facing = GN.Facing()
     local map, px, py = GN.PlayerWorld()
     if map and facing then state = Arrow.Compute(Nav.dest, GN.lastRoute, map, px, py, facing) end
   end

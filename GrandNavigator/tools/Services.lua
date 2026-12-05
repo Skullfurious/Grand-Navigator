@@ -61,7 +61,10 @@ function Services.Forget() index, building, points = nil, nil, {} end
 function Services.Ready() return index ~= nil end
 
 -- A service flag is one bit, so a flag is set when the bit above the lower bits is odd.
-local function hasBit(flags, mask) return mask > 0 and floor(flags / mask) % 2 == 1 end
+local function hasBit(flags, mask)
+  if type(flags) ~= "number" or type(mask) ~= "number" or not GN.Finite(flags) or not GN.Finite(mask) then return false end
+  return mask > 0 and floor(flags / mask) % 2 == 1
+end
 Services.HasBit = hasBit
 
 local function build()
@@ -124,6 +127,7 @@ end
 --   or { ok = false, reason = "no_data" | "waiting" | "failed" | "missing" | "bad_query" | "no_position" | "none" | "none_here" }
 function Services.Find(query, done)
   local kind, filter = Services.Parse(query)
+  if type(done) ~= "function" then done = nil end
   if not kind and not filter then if done then done({ ok = false, reason = "bad_query" }) end return end
   if building then GN.Cancel(building) end
   local job
@@ -220,7 +224,7 @@ function Services.Reason(r) return REASONS[r] or tostring(r) end
 
 -- Finds the nearest place and routes to it; say(text) gets one line for the player.
 function Services.Go(query, say)
-  say = say or function(text) P("near: %s", text) end
+  if type(say) ~= "function" then say = function(text) P("near: %s", text) end end
   return Services.Find(query, function(res)
     if not res.ok then return say(Services.Reason(res.reason)) end
     local b = res.best

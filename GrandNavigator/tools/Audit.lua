@@ -7,7 +7,6 @@ local Audit, Mesh = GN.Audit, GN.Mesh
 local sqrt, abs, floor, max = math.sqrt, math.abs, math.floor, math.max
 
 Audit.EDGE = 0.15 -- yards a sample may lie outside a polygon's edge (a fall's ledge and landing points sit exactly on edges)
-local ZTOL = 2.0 -- yards a sample may sit above or below the polygon under it
 
 -- The surface under (x, y) nearest the height the walker was at a step ago; returns its height, or nil when none is within reach.
 -- Straight lines over rolling ground do not follow a linear height, so the check follows the ground: each sample must stand on a

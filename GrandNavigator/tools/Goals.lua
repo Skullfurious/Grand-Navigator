@@ -256,7 +256,7 @@ function Goals.CorpsePoint()
 end
 
 function Goals.Corpse(quiet)
-  local dead = UnitIsGhost and UnitIsGhost("player") or (UnitIsDead and UnitIsDead("player"))
+  local dead = GN.IsGhost() or (UnitIsDead and UnitIsDead("player") == true)
   local map, x, y = Goals.CorpsePoint()
   if not map then
     if not quiet then return false, dead and "the client shows no corpse on this map" or "you are alive: there is no corpse to find" end
@@ -270,7 +270,7 @@ end
 
 -- Releasing at the graveyard makes you a ghost (PLAYER_ALIVE); the position is not always ready that moment, so the route is asked for a second
 -- later and again a few seconds after that. A route the player already has is never replaced.
-local function ghostNow() return UnitIsGhost and UnitIsGhost("player") end
+local function ghostNow() return GN.IsGhost() end
 local function autoCorpse(tries)
   if not Goals.CorpseAuto() or not ghostNow() then return end
   if Nav.dest then return end

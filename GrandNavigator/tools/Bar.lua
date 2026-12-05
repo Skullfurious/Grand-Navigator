@@ -17,9 +17,6 @@ local COLORS = {
 local P = function(...) GN.Print(...) end
 local function cmd(line) GN.Cmd(line) end
 
-local loadIdx = 0
-local meshSizes = { 25, 45, 80 }
-
 -- Button definitions: label, group, width, tip = { title, text, command, right = "what a right-click does" }, click(btn, mouse), lit() ------
 local DEFS = {
   { id = "bad", label = "Bad route", group = "debug", w = 66,
@@ -277,32 +274,6 @@ function Bar.Reset()
   frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -6)
   frame:Show()
   savePos()
-end
-
--- Save-as popup ----------------------------------------------------------------------------------------------------------------------
-function Bar.AskSave()
-  if #Test.wps == 0 then return P("nothing to save: place waypoints first") end
-  if not (StaticPopupDialogs and StaticPopup_Show) then return Test.Save("path " .. date("%H:%M:%S")) end
-  if not StaticPopupDialogs["GN_SAVEPATH"] then
-    StaticPopupDialogs["GN_SAVEPATH"] = {
-      text = "Save the path as:", button1 = ACCEPT or "Save", button2 = CANCEL or "Cancel", hasEditBox = 1, maxLetters = 40,
-      OnShow = function(self)
-        local eb = self.EditBox or self.editBox
-        if eb then eb:SetText("path " .. date("%H:%M:%S")); eb:HighlightText() end
-      end,
-      OnAccept = function(self)
-        local eb = self.EditBox or self.editBox
-        if eb then Test.Save(eb:GetText()) end
-      end,
-      EditBoxOnEnterPressed = function(self)
-        Test.Save(self:GetText())
-        self:GetParent():Hide()
-      end,
-      EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
-      timeout = 0, whileDead = 1, hideOnEscape = 1,
-    }
-  end
-  StaticPopup_Show("GN_SAVEPATH")
 end
 
 GN.On("PLAYER_LOGIN", function()

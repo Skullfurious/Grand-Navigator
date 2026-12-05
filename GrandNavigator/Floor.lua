@@ -16,7 +16,6 @@ Floor.SNAP = 3    -- yards of mesh edge tolerated under the player
 
 local state = { hyp = {}, known = false, how = "none" }
 Floor.state = state
-local trail = {} -- last states, for /gn floor and the audit log
 local lastLogged = { key = "" }
 
 -- BFS over polygons from gid, never leaving radius yards of (x, y) (centre distance, plus the polygon's own size margin).
@@ -65,8 +64,6 @@ local function record()
   local key = (state.known and "K" or "A") .. state.how .. (state.layers or 0)
   local zs = {}
   for _, h in ipairs(state.hyp) do zs[#zs + 1] = floor(h.z * 10) / 10 end
-  trail[#trail + 1] = { map = state.map, x = state.x, y = state.y, known = state.known, how = state.how, layers = state.layers, z = zs }
-  while #trail > 40 do table.remove(trail, 1) end
   if key ~= lastLogged.key then
     lastLogged.key = key
     GN.Log("floor", { map = state.map, x = state.x, y = state.y, known = state.known, how = state.how, layers = state.layers, heights = zs })
@@ -258,8 +255,6 @@ function Floor.Polys()
   for _, h in ipairs(state.hyp) do list[#list + 1] = h.gid end
   return list, state.known
 end
-
-function Floor.Trail() return trail end
 
 -- Samples the player every 0.25 s (when anything wants the floor).
 local acc = 0

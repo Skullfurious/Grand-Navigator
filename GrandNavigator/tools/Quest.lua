@@ -83,7 +83,7 @@ end
 
 -- A short text that changes when the quest does: complete or not, and how much of each objective is done. A change means a new place may be due.
 function Quest.State(id)
-  local parts = { id, complete(id) and "c" or "i" }
+  local parts = { tostring(id), complete(id) and "c" or "i" }
   for _, o in ipairs(objectives(id)) do parts[#parts + 1] = tostring(o.numFulfilled or (o.finished and 1) or 0) end
   return table.concat(parts, ":")
 end
@@ -103,11 +103,12 @@ local function distanceTo(p, map, px, py) return sqrt((p.x - px) ^ 2 + (p.y - py
 
 -- The nearest of a list of world points to the player; points on the player's continent come first. Returns the point and how many were considered.
 function Quest.Nearest(points, map, px, py)
+  if type(points) ~= "table" then return nil, 0 end
   local best, bestD
   local here = {}
-  for _, p in ipairs(points) do if p.map == map then here[#here + 1] = p end end
+  for _, p in ipairs(points) do if type(p) == "table" and p.map == map then here[#here + 1] = p end end
   for _, p in ipairs(#here > 0 and here or points) do
-    local d = (map == p.map) and distanceTo(p, map, px, py) or 1e9
+    local d = (type(p) == "table" and map == p.map and GN.GoodXY(p.x, p.y)) and distanceTo(p, map, px, py) or 1e9
     if not bestD or d < bestD then best, bestD = p, d end
   end
   return best, #points
@@ -217,7 +218,6 @@ end
 local st = { id = nil, key = nil, running = false, suppress = nil, retryAt = 0, said = nil }
 Quest.state = st
 
-local function ghost() return UnitIsGhost and UnitIsGhost("player") end
 
 -- Starts the route to the focused quest. force ignores a stop or an arrival (the command), and returns true or false and a sentence.
 function Quest.Go(id, force)
@@ -240,7 +240,7 @@ function Quest.Step()
     st.running = false
     if not d then st.suppress = { id = st.id, key = st.key } end -- ended with nothing else set: stay quiet until the quest changes
   end
-  if not Quest.On() or ghost() or (GN.Restricted and GN.Restricted()) then return end
+  if not Quest.On() or (GN.Restricted and GN.Restricted()) or GN.IsGhost() then return end
   if d and d.src ~= "quest" then return end -- a pin, a /way, a corpse run or a trip leads
   if not d then -- a goal saved before a /reload is put back by Nav a moment after login; until then it still leads
     local saved = GN.DB().dest

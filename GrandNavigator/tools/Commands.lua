@@ -119,6 +119,7 @@ end
 
 -- Commands --------------------------------------------------------------------------------------------------------------------
 local C = {}
+GN.Commands = C -- the command table, read by the offline checks that every command is in the help text and answers bad input without an error
 
 function C.help()
   P("commands (the bar at the top of the screen has a button for each):")
@@ -130,6 +131,7 @@ function C.help()
   P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset]   the direction arrow")
   P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
+  P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
@@ -137,8 +139,9 @@ function C.help()
   P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
-  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | auto | quick")
-  P("  /diag   run every check and open the report;   /debug   start recording, again to stop and open the log")
+  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | auto [group|list] | quick")
+  P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram   switch a ride type off for the trip planner;  help   this list")
+  P("  diag (also /diag)   run every check and open the report;   debug (also /debug)   start recording, again to stop and open the log")
 end
 
 -- Route styles: what each says to the player (the same sentences are the tooltip of the Style button).
@@ -286,6 +289,25 @@ function C.near(args)
   end
   if not S.Ready() then P("near: reading the service NPCs from QuestieDB (first time only)") end
   S.Go(text)
+end
+
+-- /gn errors [clear]: the Lua errors the add-on caught in itself (it keeps working after one; this is where they are listed)
+function C.errors(args)
+  local word = (args or ""):lower():match("^%s*(%S*)")
+  if word == "clear" then
+    GN.errors, GN.errorCount = {}, 0
+    GN.DB().errors = nil
+    return P("errors: cleared")
+  end
+  local list = GN.errors or {}
+  P("errors: %d caught since load (%d different)%s", GN.errorCount or 0, #list, #list == 0 and "; nothing to show" or "")
+  for _, e in ipairs(list) do P("  %s %s x%d: %s", e.at, e.name, e.count, e.msg) end
+  local saved = GN.DB().errors
+  if #list == 0 and saved and #saved > 0 then
+    P("from earlier sessions:")
+    for _, e in ipairs(saved) do P("  %s %s x%s (v%s): %s", tostring(e.at), tostring(e.name), tostring(e.count), tostring(e.v), tostring(e.msg)) end
+  end
+  if #list > 0 or (saved and #saved > 0) then P("(/gn errors clear forgets them; send them with /gn bad, which includes them)") end
 end
 
 -- /gn tracker [on|off]: the line under the bar with the yards and time left (on by default)

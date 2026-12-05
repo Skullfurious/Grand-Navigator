@@ -9,7 +9,6 @@ local sqrt, floor, abs, huge, max, min = math.sqrt, math.floor, math.abs, math.h
 
 local SWIM = 3.0 -- a yard of water costs three yards of land: bridges and shores win unless the detour is more than three times the water crossed
 local RUN, GRAVITY = 7.0, 19.2911 -- a fall costs the time it takes at the client's gravity, run at the player's speed
-local GID = 65536
 -- Steep ground (50 to 61.6 degrees) is left only below where the route entered it (down-only), so mountains are cut into pieces you can
 -- leave but not enter. Search.Find (the wrapper at the end of this file) tries climbing steep ground at STEEP_UP times the cost of flat
 -- ground, and keeps the climbing route only when the down-only rule has no route or one at least CLIMB_GAIN times longer. opts.steepUp = false

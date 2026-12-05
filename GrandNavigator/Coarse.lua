@@ -220,8 +220,6 @@ function Coarse.NodeDist(map, a, b, load)
   return dist[e] or false
 end
 
-function Coarse.NodeOf(map, p, load) local m = Coarse.maps[map]; return m and nodeFor(m, map, p, load) end
-
 function Coarse.Has(map) return Coarse.maps[map] ~= nil end
 
 function Coarse.Path(map, from, to, load)
@@ -282,18 +280,6 @@ function Coarse.Corridor(path, ring)
     end
   end
   return set
-end
-
--- true/false: do the two points share a component of the tile graph (nil when the map has no coarse data or a point is off the graph)
-function Coarse.Connected(map, a, b)
-  local m = Coarse.maps[map]
-  if not m then return nil end
-  local s, sx = nodeFor(m, map, a)
-  local e, ex = nodeFor(m, map, b)
-  if not s or not e then return nil end
-  if sx then a.cn = s end
-  if ex then b.cn = e end
-  return m.comp[s] == m.comp[e]
 end
 
 -- true when some tile with walkable ground lies within two tiles of the point

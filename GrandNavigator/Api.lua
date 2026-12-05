@@ -201,7 +201,7 @@ function API.Track(id, to, opts)
   GN.Floor.want = true
   return tracked[id]
 end
-function API.Untrack(id) if id ~= nil then tracked[id] = nil end end
+function API.Untrack(id) if id ~= nil and id == id then tracked[id] = nil end end
 
 -- East/north offset, distance and bearing to the tracked route's next vertex, plus the distance left along it.
 function API.Aim(id)
@@ -299,7 +299,7 @@ function API.On(event, fn)
   return h
 end
 function API.Off(h)
-  local list = h and handlers[h.event]
+  local list = type(h) == "table" and handlers[h.event]
   if not list then return false end
   for i, x in ipairs(list) do if x == h then table.remove(list, i) return true end end
   return false

@@ -664,7 +664,7 @@ GN.On("PLAYER_ENTERING_WORLD", function()
   local d = GN.DB().dest
   if not d or Nav.dest then return end
   if d.src == "pin" and not (GN.MapPin and GN.MapPin()) then GN.DB().dest = nil return end
-  if d.src == "corpse" and not (UnitIsGhost and UnitIsGhost("player")) then GN.DB().dest = nil return end -- the way back to a body is over once you are alive
+  if d.src == "corpse" and not GN.IsGhost() then GN.DB().dest = nil return end -- the way back to a body is over once you are alive
   Nav.Install()
   local waited = 0
   local f = CreateFrame("Frame")

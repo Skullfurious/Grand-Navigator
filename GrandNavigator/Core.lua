@@ -45,6 +45,55 @@ function GN.Log(kind, record)
   return record
 end
 
+-- Errors ----------------------------------------------------------------------------------------------------------
+-- Code that runs on its own (a per-frame driver, an event handler, the callback of a finished job) is wrapped, so that a Lua error does not stop the
+-- frame, the handlers after it or the client's error window. The error goes to chat (each different one at most once a minute, with a count), to GN.errors
+-- (/gn errors) and into the saved file (GrandNavigatorDB.errors, the last ten, which /gn bad adds to a report), and the add-on carries on.
+GN.errors = {}           -- newest last: { key, name, msg, count, first, last, at }
+GN.errorCount = 0        -- every error since the add-on loaded, shown or not
+local ERR_MAX, ERR_QUIET, ERR_SAVED = 20, 60, 10
+local errShown = {}      -- key -> when it was last put in chat
+local function errNow() return GetTime and GetTime() or 0 end
+
+-- Reports an error that something else caught (a pcall that failed, a wrapped handler). name says what was running. Never raises.
+function GN.Fail(name, err)
+  local ok = pcall(function()
+    local msg = tostring(err)
+    msg = msg:gsub("|", "||"):gsub("%c", " ")
+    if #msg > 300 then msg = msg:sub(1, 300) .. "..." end
+    name = tostring(name or "?")
+    local now, key = errNow(), name .. "\n" .. msg
+    local rec
+    for _, e in ipairs(GN.errors) do if e.key == key then rec = e break end end
+    if rec then
+      rec.count, rec.last = rec.count + 1, now
+    else
+      rec = { key = key, name = name, msg = msg, count = 1, first = now, last = now, at = date and date("%H:%M:%S") or "?" }
+      GN.errors[#GN.errors + 1] = rec
+      while #GN.errors > ERR_MAX do errShown[GN.errors[1].key] = nil; table.remove(GN.errors, 1) end
+    end
+    GN.errorCount = GN.errorCount + 1
+    if not errShown[key] or now - errShown[key] >= ERR_QUIET then
+      errShown[key] = now
+      GN.Print("error in %s: %s%s (/gn errors lists them)", name, msg, rec.count > 1 and format(" [x%d]", rec.count) or "")
+      local saved = GN.DB().errors or {}
+      GN.DB().errors = saved
+      saved[#saved + 1] = { at = rec.at, name = name, msg = msg, count = rec.count, v = GN.version }
+      while #saved > ERR_SAVED do table.remove(saved, 1) end
+    end
+  end)
+  return ok
+end
+
+-- fn wrapped so that an error in it is reported with GN.Fail(name, ...) and the caller gets nothing back instead of an error. Results (up to four) pass through.
+function GN.Guard(name, fn)
+  return function(...)
+    local ok, a, b, c, d = pcall(fn, ...)
+    if ok then return a, b, c, d end
+    GN.Fail(name, a)
+  end
+end
+
 -- Jobs ------------------------------------------------------------------------------------------------------------
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
@@ -117,8 +166,9 @@ end
 function GN.Timed(name, fn)
   return function(...)
     local t0 = clock()
-    fn(...)
+    local ok, err = pcall(fn, ...)
     GN.Tally(name, clock() - t0)
+    if not ok then GN.Fail(name, err) end
   end
 end
 -- Loads a data addon and records how long the client took (a load cannot be split over frames, so it is one hitch); same results as pcall(LoadAddOn).
@@ -191,13 +241,18 @@ local function step(dt)
       if not ok then
         job.dead = true
         table.remove(jobs, rr)
-        if job.done then job.done(false, a) else GN.Print("job error: %s", tostring(a)) end
+        GN.Fail("job", a)
+        if job.done then
+          local okDone, errDone = pcall(job.done, false, a)
+          if not okDone then GN.Fail("job callback", errDone) end
+        end
       elseif coroutine.status(job.co) == "dead" then
         table.remove(jobs, rr)
         if job.done then
           local t1 = clock()
-          job.done(true, a, b, c, d)
+          local okDone, errDone = pcall(job.done, true, a, b, c, d)
           GN.Tally("job callback", clock() - t1) -- what the caller does with the result (drawing a route, saving a record) is part of the frame too
+          if not okDone then GN.Fail("job callback", errDone) end
         end
       else
         rr = rr + 1
@@ -239,7 +294,6 @@ function GN.Run(fn, done)
 end
 
 function GN.Busy() return #jobs > 0 end
-function GN.FrameBase() return frameBase end
 
 -- For reports: how many jobs run and how long the oldest has run (seconds).
 function GN.JobInfo()
@@ -344,6 +398,22 @@ function GN.PlayerWorld()
   return GN.World(pm, u, v)
 end
 
+-- Whether the player is a ghost: a boolean, false when the client does not say or hides the answer.
+function GN.IsGhost()
+  if not UnitIsGhost then return false end
+  local ok, v = pcall(UnitIsGhost, "player")
+  if not ok or (issecretvalue and issecretvalue(v)) then return false end
+  return v == true or v == 1
+end
+
+-- The way the player faces, in radians (0 to 2 pi); nil when the client does not give it or hides it (a secret value).
+function GN.Facing()
+  if not GetPlayerFacing then return nil end
+  local ok, f = pcall(GetPlayerFacing)
+  if not ok or type(f) ~= "number" or not finite(f) then return nil end
+  return f
+end
+
 -- UnitPosition's own answer, kept for comparison in /gn pos (the two sources have disagreed on axis order before).
 function GN.UnitPositionRaw()
   if not UnitPosition then return nil end
@@ -410,11 +480,14 @@ function GN.On(event, fn)
   table.insert(GN.events[event], fn)
   if ef then pcall(ef.RegisterEvent, ef, event) end
 end
-if ef then
-  ef:SetScript("OnEvent", function(_, event, ...)
-    for _, fn in ipairs(GN.events[event] or {}) do fn(event, ...) end
-  end)
+-- Calls every handler registered for an event. One handler's error is reported and does not keep the ones after it from running.
+function GN.Dispatch(event, ...)
+  for _, fn in ipairs(GN.events[event] or {}) do
+    local ok, err = pcall(fn, event, ...)
+    if not ok then GN.Fail("event " .. tostring(event), err) end
+  end
 end
+if ef then ef:SetScript("OnEvent", function(_, event, ...) GN.Dispatch(event, ...) end) end
 -- Removes every NaN and infinite number (as a value or a key) from a saved table. The client writes them out as text the file cannot read back, and a
 -- single one would cost the whole saved-variables file; this runs when the add-on loads and again before the character logs out. Returns how many.
 function GN.Scrub(t, seen)

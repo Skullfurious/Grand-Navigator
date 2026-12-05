@@ -79,8 +79,6 @@ function Mesh.Info(map)
 end
 
 function Mesh.TileOf(x, y) return 31 - floor(x / T), 31 - floor(y / T) end
-function Mesh.Gid(r, c, p) return (r * 64 + c) * GID + p end
-function Mesh.SplitGid(gid) local idx = floor(gid / GID); return floor(idx / 64), idx % 64, gid - idx * GID end
 
 function Mesh.HasTile(map, r, c)
   if not (GN.GoodNumber(map) and GN.GoodNumber(r) and GN.GoodNumber(c)) then return false end
@@ -660,7 +658,6 @@ function Mesh.OpenOnly(map, list)
   if #open == 0 then return list end
   return open
 end
-function Mesh.ForgetPockets(map) if map then pockets[map] = nil; enclosed[map] = nil else pockets = {}; enclosed = {} end end
 
 -- Enclosed ground: the polygons joined to gid by links of any slope (stairs and hillsides included), when that patch is small and nothing falls into it. A goal
 -- in such a patch cannot be reached on foot at all (a pit with walls too steep to climb, a ledge a player can only drop onto); the search used to find that out

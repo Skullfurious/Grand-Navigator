@@ -40,7 +40,6 @@ local function note(action, name, extra)
   if #h > 60 then table.remove(h, 1) end
   if GN.Debug and GN.Debug.Add and action ~= "set" then GN.Debug.Add("layer", "%s %s %s (%s)", action, tostring(name), extra or "", h[#h].who) end
 end
-function Overlay.Note(action, name, extra) note(action, name, extra) end
 
 function Overlay.Set(name, points, opts)
   opts = opts or {}
@@ -230,11 +229,7 @@ function Overlay.PlayerArrow()
 end
 
 -- The way the player faces, in radians; 0 when the client hides it (a secret value in combat) or does not give it.
-function Overlay.Facing()
-  local f = GetPlayerFacing and GetPlayerFacing()
-  if type(f) ~= "number" or (issecretvalue and issecretvalue(f)) then return 0 end
-  return f
-end
+function Overlay.Facing() return GN.Facing() or 0 end
 
 local function DrawMini(map, wx, wy)
   Clear(mini)
@@ -557,7 +552,6 @@ function Overlay.DrawWorldMesh(map, wx, wy)
 end
 
 -- Frames ---------------------------------------------------------------------------------------------------------------------
-local started
 local elapsed, worldElapsed = 0, 0
 
 local function Active() return next(layers) ~= nil or Overlay.mesh ~= nil end

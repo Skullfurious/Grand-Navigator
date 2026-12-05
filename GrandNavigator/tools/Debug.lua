@@ -587,6 +587,13 @@ function Debug.StatusLines()
     local p = perf[i]
     L("  search %s %s %d yd, %d ms, exp %s%s", p.at, p.ok and "ok" or tostring(p.reason), p.dist, p.ms, tostring(p.exp), p.stitched and " (from the shortcut table)" or "")
   end
+  -- errors the add-on caught in itself (GN.Fail): this session's, then the last saved ones from earlier sessions
+  L("errors caught since load: %d (%d different)", GN.errorCount or 0, #(GN.errors or {}))
+  for _, e in ipairs(GN.errors or {}) do L("  %s %s x%d: %s", e.at, e.name, e.count, e.msg) end
+  local saved = GN.DB().errors
+  if saved and #saved > 0 and #(GN.errors or {}) == 0 then
+    for _, e in ipairs(saved) do L("  earlier session %s %s x%s (v%s): %s", tostring(e.at), tostring(e.name), tostring(e.count), tostring(e.v), tostring(e.msg)) end
+  end
   return out
 end
 

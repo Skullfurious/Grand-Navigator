@@ -86,6 +86,53 @@ local function newContext(test, sink)
 end
 
 -- Helpers --------------------------------------------------------------------------------------------------------------------------
+-- Test helpers (also used by the groups further down) ----------------------------------------------------------------------------------
+-- Replaces a global for one test and puts it back in the cleanup.
+local function swap(t, name, value)
+  t.swapped = t.swapped or {}
+  if not t.swapped[name] then -- only the first original is put back, whatever order the cleanups run in
+    t.swapped[name] = true
+    local old = _G[name]
+    t.cleanup(function() _G[name] = old end)
+  end
+  _G[name] = value
+end
+-- Stands in for Nav.GoTo: records the call and sets a destination like the real one, without a search.
+local function fakeGoTo(t)
+  local N = GN.Nav
+  local oldGoTo, oldDest, savedDest = N.GoTo, N.dest, GN.DB().dest
+  GN.DB().dest = nil -- the real saved destination is not written to while the test runs
+  local calls = {}
+  N.GoTo = function(map, x, y, z, src)
+    calls[#calls + 1] = { map = map, x = x, y = y, z = z, src = src }
+    N.dest = { map = map, x = x, y = y, z = z, src = src }
+    return true
+  end
+  t.cleanup(function() N.GoTo, N.dest, GN.DB().dest = oldGoTo, oldDest, savedDest end)
+  return calls
+end
+
+-- Chat lines go into a list instead of the chat window while a test runs.
+local function quiet(t)
+  local lines = {}
+  swap(t, "DEFAULT_CHAT_FRAME", { AddMessage = function(_, text) lines[#lines + 1] = tostring(text) end })
+  return lines
+end
+-- Takes errors the test caused out of the add-on's list again, so a test's deliberate error is not left in /gn errors or the saved file.
+local function forgetErrors(t, pattern)
+  t.cleanup(function()
+    local keep = {}
+    for _, e in ipairs(GN.errors) do if not e.msg:find(pattern, 1, true) then keep[#keep + 1] = e else GN.errorCount = GN.errorCount - e.count end end
+    GN.errors = keep
+    local db = GN.DB().errors
+    if db then
+      for i = #db, 1, -1 do if tostring(db[i].msg):find(pattern, 1, true) then table.remove(db, i) end end
+      if #db == 0 then GN.DB().errors = nil end
+    end
+    if GN.errorCount < 0 then GN.errorCount = 0 end
+  end)
+end
+
 local function node(name, faction)
   local T = GN.Transport
   if not (T and T.Has and T.Has() and T.data) then return nil end
@@ -360,6 +407,8 @@ def("jobs", "a cancelled job never reports", function(t)
 end)
 
 def("jobs", "an error inside a job is reported, not thrown", function(t)
+  quiet(t)
+  forgetErrors(t, "auto test error")
   local res
   GN.Run(function() error("auto test error", 0) end, function(ok, err) res = { ok, err } end)
   local got = t.wait(function() return res ~= nil end, 5)
@@ -1482,30 +1531,7 @@ def("options", "route styles: names, the default and what is saved", function(t)
 end)
 
 -- Goals: /way, corpse, arrive and tolerance (tools/Goals.lua) --------------------------------------------------------------------
--- Replaces a global for one test and puts it back in the cleanup.
-local function swap(t, name, value)
-  t.swapped = t.swapped or {}
-  if not t.swapped[name] then -- only the first original is put back, whatever order the cleanups run in
-    t.swapped[name] = true
-    local old = _G[name]
-    t.cleanup(function() _G[name] = old end)
-  end
-  _G[name] = value
-end
--- Stands in for Nav.GoTo: records the call and sets a destination like the real one, without a search.
-local function fakeGoTo(t)
-  local N = GN.Nav
-  local oldGoTo, oldDest, savedDest = N.GoTo, N.dest, GN.DB().dest
-  GN.DB().dest = nil -- the real saved destination is not written to while the test runs
-  local calls = {}
-  N.GoTo = function(map, x, y, z, src)
-    calls[#calls + 1] = { map = map, x = x, y = y, z = z, src = src }
-    N.dest = { map = map, x = x, y = y, z = z, src = src }
-    return true
-  end
-  t.cleanup(function() N.GoTo, N.dest, GN.DB().dest = oldGoTo, oldDest, savedDest end)
-  return calls
-end
+
 
 def("options", "/way: coordinates, zone words and title are read apart", function(t)
   local G = GN.Goals
@@ -2384,6 +2410,8 @@ end)
 
 def("options", "services: QuestieDB missing or not ready gives a reason", function(t)
   local env = servicesEnv(t)
+  quiet(t)
+  forgetErrors(t, "boom")
   swap(t, "LibQuestieDB", nil)
   GN.QDB.Forget(); GN.Services.Forget()
   local res = find(t, "repair")
@@ -2414,6 +2442,186 @@ def("options", "services: /gn near routes to the nearest and says what it is", f
   GN.Cmd("near flight")
   t.sleep(0.5)
   t.check(#calls == 2, "nothing found: no route")
+end)
+
+-- Errors and hostile input -------------------------------------------------------------------------------------------------------------------------
+def("options", "errors: reported once a minute with a count, never raised", function(t)
+  local lines = quiet(t)
+  forgetErrors(t, "gn-test-boom")
+  local n0 = GN.errorCount
+  t.check(GN.Fail("gn-test", "gn-test-boom one"), "Fail answers true")
+  GN.Fail("gn-test", "gn-test-boom one")
+  GN.Fail("gn-test", "gn-test-boom one")
+  local shown = 0
+  for _, l in ipairs(lines) do if l:find("gn-test-boom one", 1, true) then shown = shown + 1 end end
+  t.check(shown == 1, "the same error three times is one chat line", shown)
+  t.check(GN.errorCount == n0 + 3, "but all three are counted", GN.errorCount - n0)
+  local rec
+  for _, e in ipairs(GN.errors) do if e.msg == "gn-test-boom one" then rec = e end end
+  t.check(rec and rec.count == 3 and rec.name == "gn-test", "one record with count 3")
+  GN.Fail("gn-test", "gn-test-boom two")
+  t.check(#lines >= 2, "a different error is shown at once")
+  -- hostile text: pipes and control characters cannot garble the chat; any type is accepted
+  GN.Fail("gn-test", "gn-test-boom |cffff0000red|r\nline")
+  GN.Fail(nil, nil)
+  GN.Fail({}, 0 / 0)
+  local bad
+  for _, l in ipairs(lines) do if l:find("|cffff0000red", 1, true) and not l:find("||cffff0000red", 1, true) then bad = l end end
+  t.check(not bad, "pipes are doubled", bad)
+  local saved = GN.DB().errors
+  t.check(saved and #saved >= 1 and #saved <= 10, "errors are kept in the saved file (at most ten)", saved and #saved)
+  -- a long run of different errors stays bounded
+  for i = 1, 60 do GN.Fail("gn-test", "gn-test-boom flood " .. i) end
+  t.check(#GN.errors <= 20, "the list is capped at 20", #GN.errors)
+  local errShown = 0
+  for _, l in ipairs(lines) do if l:find("flood", 1, true) then errShown = errShown + 1 end end
+  t.check(errShown == 60, "each different error is still shown the first time", errShown)
+end)
+
+def("options", "errors: guarded functions, per-frame handlers, events and job callbacks keep going", function(t)
+  quiet(t)
+  forgetErrors(t, "gn-test-boom")
+  local n0 = GN.errorCount
+  local g = GN.Guard("guarded", function(a, b) if a == "bad" then error("gn-test-boom guard") end return a, b, 3 end)
+  local r1, r2, r3 = g("ok", 2)
+  t.check(r1 == "ok" and r2 == 2 and r3 == 3, "results pass through")
+  t.check(select("#", g("bad")) == 0 and GN.errorCount == n0 + 1, "an error comes back as nothing and is counted")
+  local timed = GN.Timed("gn-test timed", function(x) if x then error("gn-test-boom timed") end end)
+  local ok = pcall(timed, true)
+  t.check(ok and GN.errorCount == n0 + 2, "a per-frame handler does not raise")
+  timed(false)
+  -- events: the handler after a failing one still runs
+  local ran = {}
+  GN.events["GN_TEST_EVENT"] = {
+    function() ran[#ran + 1] = "a" end,
+    function() error("gn-test-boom event") end,
+    function(ev, x) ran[#ran + 1] = "c" .. tostring(x) end,
+  }
+  t.cleanup(function() GN.events["GN_TEST_EVENT"] = nil end)
+  GN.Dispatch("GN_TEST_EVENT", 7)
+  t.check(table.concat(ran, ",") == "a,c7", "an error in one handler does not stop the next", table.concat(ran, ","))
+  -- a job callback that raises
+  local called = false
+  GN.Run(function() return 1 end, function(ok2) called = true; error("gn-test-boom callback") end)
+  t.check(t.wait(function() return called end, 5), "the callback ran")
+  t.sleep(0.2)
+  local seen
+  for _, e in ipairs(GN.errors) do if e.msg:find("gn-test-boom callback", 1, true) then seen = e end end
+  t.check(seen and seen.name == "job callback", "its error is reported, not raised", seen and seen.name)
+  -- a job that raises
+  local failed
+  GN.Run(function() error("gn-test-boom job") end, function(ok2, err) failed = { ok2, err } end)
+  t.check(t.wait(function() return failed end, 5) and failed[1] == false and tostring(failed[2]):find("gn-test-boom job", 1, true), "a failed job tells its caller")
+  local seen2
+  for _, e in ipairs(GN.errors) do if e.msg:find("gn-test-boom job", 1, true) and e.name == "job" then seen2 = e end end
+  t.check(seen2 ~= nil, "and is reported once")
+end)
+
+-- Hostile values for the public functions: none may raise.
+local HOSTILE = { 0 / 0, 1 / 0, -1 / 0, 1e308, -1e308, 0, 2 ^ 53, -1, true, false, "", "x", "1e999", "nan", "0 0", {}, { 0 / 0, 0 / 0 },
+  { map = 0 / 0, x = 0 / 0, y = 0 / 0 }, { map = 0, x = 1 / 0, y = 0 }, { map = 0, x = 1, y = 2, z = 0 / 0 }, { map = "a", x = "b", y = "c" }, function() end, { 1, 2, 3 } }
+local function hostileCalls(t, label, fn)
+  local bad = {}
+  local function try(...)
+    local ok, err = pcall(fn, ...)
+    if not ok then bad[#bad + 1] = tostring(err):sub(1, 90) end
+  end
+  try()
+  for _, v in ipairs(HOSTILE) do
+    try(v); try(v, v); try(v, v, v, v)
+    try(v, 5); try(5, v); try(v, {}); try({ map = 0, x = 1, y = 2 }, v)
+  end
+  t.check(#bad == 0, label .. " answers bad input without an error", bad[1])
+end
+
+def("options", "hostile input: the public API answers bad values without an error", function(t)
+  quiet(t)
+  fakeGoTo(t)
+  local API = GrandNavigatorAPI
+  local skip = { Stop = true, Track = true } -- Track keeps what it is given and is tried below
+  local names = {}
+  for name, fn in pairs(API) do if type(fn) == "function" then names[#names + 1] = name end end
+  table.sort(names)
+  t.check(#names >= 15, "the API has its functions", #names)
+  for _, name in ipairs(names) do
+    if not skip[name] and name ~= "On" then hostileCalls(t, "API." .. name, API[name]) end
+  end
+  -- Track keeps a tracked route running, so it is tried with ids that are removed again
+  for _, v in ipairs(HOSTILE) do
+    pcall(API.Track, v, { map = 0, x = 1, y = 2 }); pcall(API.Track, "gn-test", v); pcall(API.Untrack, v)
+  end
+  API.Untrack("gn-test")
+  t.check(API.Track("gn-test", { map = 0, x = 1 / 0, y = 2 }) == nil, "a goal that is not a position is refused")
+  -- On registers handlers: only a function is kept
+  local h = API.On("route", "nope")
+  t.check(h == nil, "a handler that is not a function is refused")
+  for _, v in ipairs(HOSTILE) do pcall(API.On, v, v); pcall(API.Off, v) end
+end)
+
+def("options", "hostile input: goals, quests, services and the arrow answer bad values without an error", function(t)
+  quiet(t)
+  fakeGoTo(t)
+  local opts = GN.DB().opts
+  local snapshot = {}
+  for k, v in pairs(opts) do snapshot[k] = v end
+  t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end end)
+  for _, spec in ipairs({
+    { "Goals", GN.Goals, { "ParseWay", "ZoneMap", "Way", "Clock", "Decorate", "Restore", "SetArrive", "SetTolerance", "Speed", "TrackerText", "CorpsePoint" } },
+    { "Quest", GN.Quest, { "FromClient", "FromQuestie", "Nearest", "Resolve", "State", "SetSource", "Go" } },
+    { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
+    { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
+    { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
+  }) do
+    for _, fname in ipairs(spec[3]) do
+      local fn = spec[2][fname]
+      if type(fn) == "function" then hostileCalls(t, spec[1] .. "." .. fname, fn) else t.fail("%s.%s is missing", spec[1], fname) end
+    end
+  end
+  hostileCalls(t, "Nav.GoTo", GN.Nav.GoTo)
+end)
+
+def("options", "hostile input: every slash command answers bad text with a chat line, not an error", function(t)
+  local lines = quiet(t)
+  fakeGoTo(t)
+  local opts = GN.DB().opts
+  local snapshot = {}
+  for k, v in pairs(opts) do snapshot[k] = v end
+  t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end end)
+  local deny = { suite = true, auto = true, clear = true, export = true, mesh = true, diag = true, debug = true, bar = true, rec = true, draw = true, log = true,
+    bad = true, cache = true, quick = true, test = true, overlay = true, status = true, help = true, taxi = true, stop = true }
+  local texts = { "", "x", "nan", "inf", "-inf", "1e999", "0 0", "-1 -1", "nan nan nan", "1e308 1e308", "|cffff0000red|r", "|", "%s%d%", "unlock", "auto", "source bogus",
+    "Elwynn Forest nan nan", "Elwynn Forest 50 50 " .. ("t"):rep(2000), ("9"):rep(300), ", ,", "repair", "trainer nan", "-5", "5.5.5" }
+  local names, tried, bad = {}, 0, {}
+  for name in pairs(GN.Commands) do names[#names + 1] = name end
+  table.sort(names)
+  t.check(#names >= 35, "the command table is readable", #names)
+  for _, name in ipairs(names) do
+    if not deny[name] and not name:find("^no") then
+      for _, text in ipairs(texts) do
+        for i = #lines, 1, -1 do lines[i] = nil end
+        GN.Cmd(name .. " " .. text)
+        tried = tried + 1
+        for _, l in ipairs(lines) do
+          if l:find("error in /gn", 1, true) then bad[#bad + 1] = name .. " " .. text:sub(1, 20) .. " -> " .. l:sub(1, 110) end
+        end
+      end
+    end
+    GN.Slice()
+  end
+  t.check(#bad == 0, "no command raises on bad text (" .. tried .. " tries)", bad[1])
+  t.sleep(0.5) -- jobs a command started finish inside the quiet window
+end)
+
+def("options", "errors: /gn errors lists what was caught and clear forgets it", function(t)
+  local lines = quiet(t)
+  forgetErrors(t, "gn-test-boom")
+  GN.Fail("gn-test", "gn-test-boom listed")
+  for i = #lines, 1, -1 do lines[i] = nil end
+  GN.Cmd("errors")
+  local text = table.concat(lines, "\n")
+  t.check(text:find("gn-test-boom listed", 1, true) ~= nil and text:find("caught since load", 1, true) ~= nil, "the command lists it")
+  local status = table.concat(GN.Debug.StatusLines(), "\n")
+  t.check(status:find("errors caught since load", 1, true) ~= nil and status:find("gn-test-boom listed", 1, true) ~= nil, "status and bad-route reports carry it")
 end)
 
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
@@ -2747,7 +2955,6 @@ end)
 def("env", "frame time while Grand Navigator works", function(t)
   local p = GN.prof
   local function pct(set, i, total) return total > 0 and 100 * set[i] / total or 0 end
-  local FB = GN.FRAME_BOUNDS
   local function line(set, ms)
     local total = 0
     for i = 1, #set do total = total + set[i] end
@@ -2757,7 +2964,6 @@ def("env", "frame time while Grand Navigator works", function(t)
   local ni, meanI, over50I, over34I = line(p.idle, p.idleMs)
   t.info("frames with a job running: %d, average %.1f ms, %.1f%% took 34 ms or more (%.1f%% 50 ms or more); frames without one: %d, average %.1f ms, %.1f%% took 34 ms or more (%.1f%% 50 ms or more)",
     nb, meanB, over34B + over50B - (over50B), over50B, ni, meanI, over34I + over50I - (over50I), over50I)
-  local SB = GN.SLICE_BOUNDS
   local names = { "<2", "<4", "<8", "<16", "<33", "<50", "<100", ">=100" }
   local parts = {}
   local slices = 0
@@ -2858,7 +3064,6 @@ end)
 
 -- Running ------------------------------------------------------------------------------------------------------------------------
 local running = false
-function Auto.Running() return running end
 local progress -- { done, total, group, name, pass, warn, fail } while a run is going
 -- The state of the run for the bar's progress line: nil when no run is going.
 function Auto.Progress() return running and progress or nil end
