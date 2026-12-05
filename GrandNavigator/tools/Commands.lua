@@ -126,6 +126,8 @@ function C.help()
   P("  a [x y] | b [x y|pin]   set the first / last waypoint (your spot, coordinates, or your map pin)")
   P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
   P("  Ctrl+Shift+Left-click the minimap / world map / OpenMap: autopath from you to that spot (stop: /gn stop)")
+  P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
+  P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route")
   P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
@@ -233,6 +235,47 @@ function C.anchor()
 end
 
 function C.stop() GN.Nav.Stop() end
+
+-- Goals besides the map pin (tools/Goals.lua) ----------------------------------------------------------------------------------------
+-- /gn way [zone] x y [title]: a place by zone name and map coordinates (also /way when no other add-on owns it)
+function C.way(args)
+  local ok, text, same = GN.Goals.Way(args)
+  if not ok then return P("%s", text) end
+  if same then return P("way: %s is where you are already going", text) end
+  P("way: routing to %s (/gn stop to cancel)", text)
+end
+
+-- /gn corpse [auto on|off]: route to your corpse; the automatic route when you release is on by default
+function C.corpse(args)
+  local word, value = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
+  if word == "auto" then
+    if value == "on" or value == "off" then GN.Goals.SetCorpseAuto(value == "on") end
+    return P("corpse: the automatic route after you release is %s (/gn corpse auto on|off)", GN.Goals.CorpseAuto() and "on" or "off")
+  end
+  local ok, why = GN.Goals.Corpse()
+  if not ok then return P("corpse: %s", why) end
+  P("corpse: routing to your body (/gn stop to cancel)")
+end
+
+-- /gn arrive [yards]: how close to the goal counts as arrived
+function C.arrive(args)
+  local G = GN.Goals
+  if (args or "") ~= "" then
+    local ok, v = G.SetArrive(args)
+    if not ok then return P("arrive: %s (%d to %d yards)", tostring(v), G.ARRIVE_MIN, G.ARRIVE_MAX) end
+  end
+  P("arrive: a route ends %d yards from its goal (%d to %d: /gn arrive N)", GN.Nav.ARRIVE, G.ARRIVE_MIN, G.ARRIVE_MAX)
+end
+
+-- /gn tolerance [yards]: how far off the drawn line you may walk before the route is planned again
+function C.tolerance(args)
+  local G = GN.Goals
+  if (args or "") ~= "" then
+    local ok, v = G.SetTolerance(args)
+    if not ok then return P("tolerance: %s (%d to %d yards)", tostring(v), G.OFF_MIN, G.OFF_MAX) end
+  end
+  P("tolerance: a new route is planned %d yards off the line (%d to %d: /gn tolerance N; a wider setting follows less strictly)", GN.Nav.OFF, G.OFF_MIN, G.OFF_MAX)
+end
 
 function C.why(args)
   local text = Overlay.WhyText(tonumber(args) or 30)

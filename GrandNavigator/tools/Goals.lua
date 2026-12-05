@@ -1,0 +1,254 @@
+-- Grand Navigator goals: where a route can be asked to go besides the map pin and the bar.
+--   /gn way [zone] x y [title]   a place by zone name and map coordinates, the way TomTom's /way takes them
+--   /gn corpse                   your corpse, with an automatic route when you release as a ghost
+--   /gn arrive [yards]           how close counts as arrived (5 to 50)
+--   /gn tolerance [yards]        how far off the drawn line before the route is planned again (5 to 100)
+-- Nothing in here searches: every goal ends in Nav.GoTo, so it is planned, followed and repaired like a pin is.
+-- The idea of a /way command and a corpse route follows what Shortest Path Forever and PathLab offer; the code is written for this add-on.
+
+local GN = GrandNavigator
+local Nav = GN.Nav
+local floor, min, max = math.floor, math.min, math.max
+local P = function(...) GN.Print(...) end
+
+local Goals = {}
+GN.Goals = Goals
+
+Goals.ARRIVE_MIN, Goals.ARRIVE_MAX, Goals.ARRIVE_DEFAULT = 5, 50, 5
+Goals.OFF_MIN, Goals.OFF_MAX, Goals.OFF_DEFAULT = 5, 100, 8
+Goals.CORPSE_ARRIVE = 30   -- a corpse can be reclaimed from about 40 yards: arriving at 30 leaves room for the walk-up
+Goals.SAME_SPOT = 20       -- a /way to within this many yards of the goal being followed only renames it
+
+local function clamp(v, lo, hi) return max(lo, min(hi, v)) end
+
+-- Settings -------------------------------------------------------------------------------------------------------------------------
+-- Saved in GrandNavigatorDB.opts; a value equal to the default is not saved, so an add-on update that moves a default reaches everyone who never changed it.
+function Goals.SetArrive(v)
+  v = tonumber(v)
+  if not (v and GN.Finite(v)) then return false, "not a number" end
+  v = clamp(floor(v + 0.5), Goals.ARRIVE_MIN, Goals.ARRIVE_MAX)
+  local db = GN.DB()
+  db.opts.arrive = v ~= Goals.ARRIVE_DEFAULT and v or nil
+  Nav.ARRIVE = v
+  return true, v
+end
+
+function Goals.SetTolerance(v)
+  v = tonumber(v)
+  if not (v and GN.Finite(v)) then return false, "not a number" end
+  v = clamp(floor(v + 0.5), Goals.OFF_MIN, Goals.OFF_MAX)
+  local db = GN.DB()
+  db.opts.tolerance = v ~= Goals.OFF_DEFAULT and v or nil
+  Nav.OFF = v
+  return true, v
+end
+
+function Goals.CorpseAuto() return GN.DB().opts.corpseAuto ~= false end
+function Goals.SetCorpseAuto(on)
+  if on == false then GN.DB().opts.corpseAuto = false else GN.DB().opts.corpseAuto = nil end
+  return Goals.CorpseAuto()
+end
+
+-- Puts the saved settings in force (login, and the tests after they change something).
+function Goals.Apply()
+  local o = GN.DB().opts
+  local a, t = tonumber(o.arrive), tonumber(o.tolerance)
+  Nav.ARRIVE = (a and GN.Finite(a)) and clamp(floor(a + 0.5), Goals.ARRIVE_MIN, Goals.ARRIVE_MAX) or Goals.ARRIVE_DEFAULT
+  Nav.OFF = (t and GN.Finite(t)) and clamp(floor(t + 0.5), Goals.OFF_MIN, Goals.OFF_MAX) or Goals.OFF_DEFAULT
+end
+
+-- /way ------------------------------------------------------------------------------------------------------------------------------
+-- "[zone words] x y [title words]": the first two numbers in a row are the coordinates (0 to 100, as the game shows them), the words before are
+-- the zone, the words after are the title. A comma may separate the numbers. Returns { zone = text or nil, x =, y =, title = text or nil }, or
+-- nil and the reason.
+function Goals.ParseWay(text)
+  text = (tostring(text or ""):gsub("(%d),%s*(%d)", "%1 %2"):gsub("[%c|]", " "))
+  local words = {}
+  for w in text:gmatch("%S+") do words[#words + 1] = w end
+  for i = 1, #words - 1 do
+    local x, y = tonumber(words[i]), tonumber(words[i + 1])
+    if x and y and GN.GoodNumber(x) and GN.GoodNumber(y) then
+      if x < 0 or x > 100 or y < 0 or y > 100 then return nil, "coordinates run from 0 to 100" end
+      local zone = table.concat(words, " ", 1, i - 1)
+      local title = table.concat(words, " ", i + 2)
+      return { zone = zone ~= "" and zone or nil, x = x, y = y, title = title ~= "" and title:sub(1, 60) or nil }
+    end
+  end
+  return nil, "no coordinates"
+end
+
+-- Zone names as the game spells them, found by asking the client about every map once. Map types: 3 zone, 4 dungeon, 5 micro (a part of a city).
+local zoneIndex
+local MAP_ID_MAX = 2500
+local TYPE_RANK = { [3] = 1, [4] = 2, [5] = 3, [2] = 4 }
+function Goals.ForgetZones() zoneIndex = nil end
+local function buildZones()
+  zoneIndex = {}
+  if not (C_Map and C_Map.GetMapInfo) then return end
+  for id = 1, MAP_ID_MAX do
+    local ok, info = pcall(C_Map.GetMapInfo, id)
+    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
+      local rank = TYPE_RANK[info.mapType]
+      if rank then
+        local key = info.name:lower()
+        local old = zoneIndex[key]
+        if not old or rank < old.rank then zoneIndex[key] = { id = id, rank = rank, name = info.name } end
+      end
+    end
+  end
+end
+
+-- The map for a zone name: an exact name wins, then a name that starts with the words, then one that contains them. Several matches of the same
+-- kind are refused (nil, "ambiguous", names) so a goal is never set in the wrong zone.
+function Goals.ZoneMap(name)
+  name = tostring(name or ""):lower():gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
+  if name == "" then return nil, "no name" end
+  if not zoneIndex then buildZones() end
+  if zoneIndex[name] then return zoneIndex[name].id, zoneIndex[name].name end
+  for _, test in ipairs({ function(k) return k:sub(1, #name) == name end, function(k) return k:find(name, 1, true) ~= nil end }) do
+    local hits = {}
+    for k, v in pairs(zoneIndex) do if test(k) then hits[#hits + 1] = v end end
+    if #hits == 1 then return hits[1].id, hits[1].name end
+    if #hits > 1 then
+      table.sort(hits, function(a, b) return a.name < b.name end)
+      local names = {}
+      for i = 1, min(#hits, 5) do names[#names + 1] = hits[i].name end
+      return nil, "ambiguous", names
+    end
+  end
+  return nil, "unknown zone"
+end
+
+-- Sets the goal: zone words (or the zone you stand in), map coordinates and a title. Returns true, or false and a sentence.
+function Goals.Way(text)
+  local r, why = Goals.ParseWay(text)
+  if not r then
+    if why == "no coordinates" then
+      return false, "usage: /gn way [zone] x y [title]   e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire   (no zone: the zone you are in)"
+    end
+    return false, why
+  end
+  local zone, x, y, title = r.zone, r.x, r.y, r.title
+  local ui, name
+  if zone then
+    local names
+    ui, name, names = Goals.ZoneMap(zone)
+    if not ui then
+      if name == "ambiguous" then return false, "'" .. zone .. "' fits several zones: " .. table.concat(names, ", ") end
+      return false, "no zone called '" .. zone .. "'"
+    end
+  else
+    local ok, here = pcall(C_Map.GetBestMapForUnit, "player")
+    if not (ok and here) then return false, "no zone given and the client cannot say where you are" end
+    ui = here
+    local okI, info = pcall(C_Map.GetMapInfo, here)
+    name = okI and info and info.name or nil
+  end
+  local map, wx, wy = GN.World(ui, x / 100, y / 100)
+  if not map then return false, "the client has no world position for " .. tostring(name or ui) .. format(" %.1f, %.1f", x, y) end
+  if not GN.GoodXY(wx, wy) then return false, "that place is outside the world" end
+  local d = Nav.dest
+  local label = title or (name and format("%s %.1f, %.1f", name, x, y)) or format("%.1f, %.1f", x, y)
+  if d and d.src == "way" and d.map == map and (d.x - wx) ^ 2 + (d.y - wy) ^ 2 <= Goals.SAME_SPOT ^ 2 then
+    d.title = label -- the same place again: keep the route being followed
+    return true, label, "same"
+  end
+  local ok, err = Nav.GoTo(map, wx, wy, nil, "way")
+  if not ok then return false, "cannot route there: " .. tostring(err) end
+  if Nav.dest then Nav.dest.title = label end
+  return true, label
+end
+
+-- Corpse ----------------------------------------------------------------------------------------------------------------------------
+-- The corpse as a world point (map, x, y), or nil, reason. Asks the client for the corpse on the map you are on and, failing that, on that
+-- map's parent maps (a continent map shows the corpse of a ghost who stands in another zone).
+function Goals.CorpsePoint()
+  if not (C_Map and C_Map.GetBestMapForUnit) then return nil, "no map API" end
+  local okM, ui = pcall(C_Map.GetBestMapForUnit, "player")
+  if not (okM and ui) then return nil, "the client cannot say where you are" end
+  local tried = {}
+  local function try(id)
+    if not id or tried[id] then return nil end
+    tried[id] = true
+    local fn = C_DeathInfo and C_DeathInfo.GetCorpseMapPosition
+    local ok, pos = false, nil
+    if fn then ok, pos = pcall(fn, id) end
+    if ok and pos then
+      local ok2, u, v = pcall(pos.GetXY, pos)
+      if ok2 and type(u) == "number" and type(v) == "number" and (u ~= 0 or v ~= 0) then return GN.World(id, u, v) end
+    end
+  end
+  local map, x, y = try(ui)
+  if not map and C_Map.GetMapInfo then
+    local id, hops = ui, 0
+    while id and hops < 4 do
+      local okI, info = pcall(C_Map.GetMapInfo, id)
+      id = okI and info and info.parentMapID or nil
+      hops = hops + 1
+      map, x, y = try(id)
+      if map then break end
+    end
+  end
+  if not map then return nil, "no corpse on this map" end
+  return map, x, y
+end
+
+function Goals.Corpse(quiet)
+  local dead = UnitIsGhost and UnitIsGhost("player") or (UnitIsDead and UnitIsDead("player"))
+  local map, x, y = Goals.CorpsePoint()
+  if not map then
+    if not quiet then return false, dead and "the client shows no corpse on this map" or "you are alive: there is no corpse to find" end
+    return false
+  end
+  local ok, err = Nav.GoTo(map, x, y, nil, "corpse")
+  if not ok then return false, "cannot route there: " .. tostring(err) end
+  if Nav.dest then Nav.dest.arrive, Nav.dest.title = Goals.CORPSE_ARRIVE, "your corpse" end
+  return true
+end
+
+-- Releasing at the graveyard makes you a ghost (PLAYER_ALIVE); the position is not always ready that moment, so the route is asked for a second
+-- later and again a few seconds after that. A route the player already has is never replaced.
+local function ghostNow() return UnitIsGhost and UnitIsGhost("player") end
+local function autoCorpse(tries)
+  if not Goals.CorpseAuto() or not ghostNow() then return end
+  if Nav.dest then return end
+  if Goals.Corpse(true) then
+    P("corpse: routing to your body (/gn stop to cancel, /gn corpse auto off to stop this)")
+  elseif tries < 3 and C_Timer and C_Timer.After then
+    C_Timer.After(3, function() autoCorpse(tries + 1) end)
+  end
+end
+function Goals.AutoCorpse() autoCorpse(0) end
+
+local function onLife()
+  if ghostNow() then
+    if C_Timer and C_Timer.After then C_Timer.After(1, Goals.AutoCorpse) else Goals.AutoCorpse() end
+  elseif Nav.dest and Nav.dest.src == "corpse" then
+    P("corpse: you are alive again")
+    Nav.Stop(true)
+  end
+end
+GN.On("PLAYER_ALIVE", onLife)
+GN.On("PLAYER_UNGHOST", onLife)
+
+GN.On("PLAYER_LOGIN", Goals.Apply)
+
+-- /way for those who have no other add-on using it (TomTom keeps its own).
+GN.On("PLAYER_LOGIN", function()
+  if SlashCmdList and not SlashCmdList["GRANDNAVIGATORWAY"] then
+    local taken = false
+    for key in pairs(SlashCmdList) do
+      local i = 1
+      local word = _G["SLASH_" .. key .. i]
+      while word do
+        if word:lower() == "/way" then taken = true end
+        i = i + 1
+        word = _G["SLASH_" .. key .. i]
+      end
+    end
+    if not taken then
+      SLASH_GRANDNAVIGATORWAY1 = "/way"
+      SlashCmdList["GRANDNAVIGATORWAY"] = function(msg) GN.Cmd("way " .. (msg or "")) end
+    end
+  end
+end)

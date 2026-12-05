@@ -10,7 +10,7 @@ local P = function(...) GN.Print(...) end
 local Nav = {}
 GN.Nav = Nav
 
-Nav.ARRIVE = 5        -- yards from the goal that count as arrived
+Nav.ARRIVE = 5        -- yards from the goal that count as arrived (a goal may carry its own: dest.arrive; /gn arrive changes this one)
 Nav.OFF = 8           -- yards from the drawn line that make a new plan necessary
 Nav.EVERY = 40        -- seconds between tries while there is no route yet
 Nav.TRIM = 4          -- yards walked before the drawn line is shortened to the player
@@ -172,12 +172,13 @@ local function plan(first)
   local TR = GN.Transport
   -- a destination on another continent can only be reached by a trip (boat, zeppelin, portal); a leg of a trip never leaves its map
   local other = map ~= d.map
-  if other and not (first and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked) then
+  local mayRide = d.src ~= "trip" and d.src ~= "corpse" -- a ghost cannot fly or take a portal: the way back to a corpse is walked
+  if other and not (first and mayRide and TR and TR.Has and TR.Has() and not d.tripChecked) then
     P("autopath: the destination is on another map; stopped")
     return Nav.Stop(true)
   end
   local dist = other and math.huge or sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
-  if dist <= Nav.ARRIVE then
+  if dist <= (d.arrive or Nav.ARRIVE) then
     P("autopath: arrived")
     GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
     GN.API.Fire("arrived")
@@ -187,7 +188,7 @@ local function plan(first)
   -- far by the straight line, or near but a long way round on foot (out of Ironforge): rides may beat the walk
   local around = not other and first and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
   local far = other or dist > 1200 or (around and around.length > 1200 and around.length > 1.8 * dist)
-  if first and far and d.src ~= "trip" and TR and TR.Has and TR.Has() and not d.tripChecked then
+  if first and far and mayRide and TR and TR.Has and TR.Has() and not d.tripChecked then
     d.tripChecked = true
     planning = true
     planSince, planKind, planCpu, planAlive = GetTime(), "trip", 0, 0
@@ -635,7 +636,7 @@ function Nav.Install()
       return
     end
     if not combat then offTicks = 0 end
-    if left <= Nav.ARRIVE then
+    if left <= (d.arrive or Nav.ARRIVE) then
       if combat then return end
       if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); GN.API.Fire("arrived"); return Nav.Stop(true) end
       return plan(false)

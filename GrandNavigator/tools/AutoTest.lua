@@ -1481,6 +1481,202 @@ def("options", "route styles: names, the default and what is saved", function(t)
   for _, name in ipairs(order) do t.check(GN.STYLE_TEXT[name] and GN.STYLE_TEXT[name][2] ~= "", name .. " has its sentence for the player") end
 end)
 
+-- Goals: /way, corpse, arrive and tolerance (tools/Goals.lua) --------------------------------------------------------------------
+-- Replaces a global for one test and puts it back in the cleanup.
+local function swap(t, name, value)
+  t.swapped = t.swapped or {}
+  if not t.swapped[name] then -- only the first original is put back, whatever order the cleanups run in
+    t.swapped[name] = true
+    local old = _G[name]
+    t.cleanup(function() _G[name] = old end)
+  end
+  _G[name] = value
+end
+-- Stands in for Nav.GoTo: records the call and sets a destination like the real one, without a search.
+local function fakeGoTo(t)
+  local N = GN.Nav
+  local oldGoTo, oldDest, savedDest = N.GoTo, N.dest, GN.DB().dest
+  local calls = {}
+  N.GoTo = function(map, x, y, z, src)
+    calls[#calls + 1] = { map = map, x = x, y = y, z = z, src = src }
+    N.dest = { map = map, x = x, y = y, z = z, src = src }
+    return true
+  end
+  t.cleanup(function() N.GoTo, N.dest, GN.DB().dest = oldGoTo, oldDest, savedDest end)
+  return calls
+end
+
+def("options", "/way: coordinates, zone words and title are read apart", function(t)
+  local G = GN.Goals
+  local cases = {
+    { "Elwynn Forest 42.1 65.8 Goldshire inn", "Elwynn Forest", 42.1, 65.8, "Goldshire inn" },
+    { "42.1, 65.8", nil, 42.1, 65.8, nil },
+    { "stormwind 50,50", "stormwind", 50, 50, nil },
+    { "Dun Morogh 30 40", "Dun Morogh", 30, 40, nil },
+    { "  Westfall   0 100  ", "Westfall", 0, 100, nil },
+  }
+  for _, c in ipairs(cases) do
+    local r = G.ParseWay(c[1]) or {}
+    t.check(r.zone == c[2] and r.x == c[3] and r.y == c[4] and r.title == c[5], "'" .. c[1] .. "' is read as " .. tostring(c[2]) .. " " .. tostring(c[3]) .. " " .. tostring(c[4]),
+      format("got %s %s %s %s", tostring(r.zone), tostring(r.x), tostring(r.y), tostring(r.title)))
+  end
+  local bad = { { "101 5", "coordinates run from 0 to 100" }, { "5 -3", "coordinates run from 0 to 100" }, { "Elwynn Forest", "no coordinates" }, { "", "no coordinates" },
+    { "42", "no coordinates" }, { "nan nan", "no coordinates" }, { "inf 5", "no coordinates" }, { "a b", "no coordinates" } }
+  for _, c in ipairs(bad) do
+    local a, why = G.ParseWay(c[1])
+    t.check(a == nil and why == c[2], "'" .. c[1] .. "' is refused: " .. c[2], tostring(why))
+  end
+  local long = (G.ParseWay("Elwynn 1 2 " .. string.rep("x", 200)) or {}).title
+  t.check(long and #long == 60, "a long title is cut to 60 characters", tostring(long and #long))
+  local ctl = (G.ParseWay("Elwynn 1 2 |cffff0000red|r") or {}).title
+  t.check(ctl and not ctl:find("|", 1, true), "colour codes and pipes are dropped from a title", tostring(ctl))
+end)
+
+def("options", "/way: zone names resolve to the zone asked for, never a guess", function(t)
+  local G = GN.Goals
+  G.ForgetZones()
+  t.cleanup(function() G.ForgetZones() end)
+  local id, name = G.ZoneMap("elwynn forest")
+  t.check(id ~= nil and name == "Elwynn Forest", "'elwynn forest' is Elwynn Forest", tostring(id) .. " " .. tostring(name))
+  local id2 = G.ZoneMap("  ELWYNN   Forest ")
+  t.check(id2 == id, "case and spacing do not matter")
+  local id3, why3 = G.ZoneMap("elwynn")
+  t.check(id3 == id or why3 == "ambiguous", "a start of the name gives that zone or says it is ambiguous, never another zone", tostring(id3) .. " " .. tostring(why3))
+  local id4, why4 = G.ZoneMap("zzyzx nowhere")
+  t.check(id4 == nil and why4 == "unknown zone", "an unknown name finds nothing", tostring(why4))
+  local id5, why5 = G.ZoneMap("")
+  t.check(id5 == nil and why5 == "no name", "an empty name finds nothing", tostring(why5))
+  -- the pieces the client reports (a city's inner maps) do not outrank the zone
+  local city = G.ZoneMap("stormwind city")
+  t.check(city ~= nil, "Stormwind City is found", tostring(city))
+end)
+
+def("options", "/way: a zone and coordinates become one destination", function(t)
+  local G = GN.Goals
+  local calls = fakeGoTo(t)
+  local ok, label = G.Way("Elwynn Forest 42.1 65.8 Goldshire")
+  t.check(ok and label == "Goldshire", "the title is the label", tostring(label))
+  local ui = G.ZoneMap("elwynn forest")
+  local map, x, y = GN.World(ui, 0.421, 0.658)
+  t.check(#calls == 1 and calls[1].src == "way" and calls[1].map == map, "one route is asked for, from source 'way'", #calls .. " calls")
+  t.check(calls[1] and map and math.abs(calls[1].x - x) < 0.01 and math.abs(calls[1].y - y) < 0.01, "at the world point of those map coordinates")
+  t.check(GN.Nav.dest and GN.Nav.dest.title == "Goldshire", "the destination carries its title")
+  -- the same place again keeps the route being followed
+  local ok2, label2, same = G.Way("Elwynn Forest 42.1 65.8 the inn")
+  t.check(ok2 and same == "same" and #calls == 1 and GN.Nav.dest.title == "the inn", "the same place again only renames it", #calls .. " calls")
+  -- another place replaces it
+  local ok3 = G.Way("Westfall 50 50")
+  t.check(ok3 and #calls == 2, "another place is routed to")
+  t.check(GN.Nav.dest.title:find("Westfall") ~= nil, "without a title the label names the zone and the coordinates", tostring(GN.Nav.dest.title))
+  for _, c in ipairs({ "nothing here", "Zzyzx 10 10", "Elwynn Forest 200 5", "" }) do
+    local n = #calls
+    local okc, why = G.Way(c)
+    t.check(not okc and type(why) == "string" and #calls == n, "'" .. c .. "' is refused with a sentence and sets no goal", tostring(why))
+  end
+end)
+
+def("options", "arrive and tolerance: limits, saving and the defaults", function(t)
+  local G, N, db = GN.Goals, GN.Nav, GN.DB()
+  local before = { arrive = db.opts.arrive, tolerance = db.opts.tolerance }
+  t.cleanup(function() db.opts.arrive, db.opts.tolerance = before.arrive, before.tolerance; G.Apply() end)
+  G.SetArrive(5); G.SetTolerance(8)
+  t.check(N.ARRIVE == 5 and db.opts.arrive == nil, "5 yards is the default and is not saved")
+  t.check(select(2, G.SetArrive("12")) == 12 and N.ARRIVE == 12 and db.opts.arrive == 12, "12 yards is kept and saved (text is read as a number)")
+  t.check(select(2, G.SetArrive(1)) == 5 and N.ARRIVE == 5 and db.opts.arrive == nil, "below the lowest is 5")
+  t.check(select(2, G.SetArrive(999)) == 50 and N.ARRIVE == 50, "above the highest is 50")
+  t.check(not G.SetArrive("abc") and not G.SetArrive(0 / 0) and not G.SetArrive(nil) and N.ARRIVE == 50, "text, NaN and nothing are refused and change nothing")
+  t.check(select(2, G.SetTolerance(30)) == 30 and N.OFF == 30 and db.opts.tolerance == 30, "a tolerance of 30 yards is kept and saved")
+  t.check(select(2, G.SetTolerance(1)) == 5 and N.OFF == 5, "below the lowest is 5")
+  t.check(select(2, G.SetTolerance(1e9)) == 100 and N.OFF == 100, "above the highest is 100")
+  t.check(select(2, G.SetTolerance(8)) == 8 and db.opts.tolerance == nil, "8 yards is the default and is not saved")
+  db.opts.arrive, db.opts.tolerance = 20, 25
+  G.Apply()
+  t.check(N.ARRIVE == 20 and N.OFF == 25, "saved values are put in force when the add-on loads")
+  db.opts.arrive, db.opts.tolerance = 0 / 0, "wide"
+  G.Apply()
+  t.check(N.ARRIVE == 5 and N.OFF == 8, "a damaged saved value gives the default")
+  db.opts.arrive, db.opts.tolerance = 1e12, -4
+  G.Apply()
+  t.check(N.ARRIVE == 50 and N.OFF == 5, "a saved value out of range is pulled into range")
+end)
+
+def("options", "arrive: a route ends within the distance set", function(t)
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local G, db = GN.Goals, GN.DB()
+  local before = db.opts.arrive
+  t.cleanup(function() db.opts.arrive = before; G.Apply() end)
+  local arrived = 0
+  local h = GN.API.On("arrived", function() arrived = arrived + 1 end)
+  t.cleanup(function() GN.API.Off(h) end)
+  G.SetArrive(30)
+  GN.Nav.GoTo(sim.map, sim.x + 20, sim.y, nil, "go")
+  t.check(t.wait(function() return GN.Nav.dest == nil end, 10), "a pin 20 yards away is arrived at once with 30 set", "within 10 s")
+  t.check(arrived == 1, "'arrived' fired once", tostring(arrived))
+end)
+
+def("options", "corpse: found on this map or a parent, routed to at 30 yards, never replacing a route", function(t)
+  local G, N = GN.Goals, GN.Nav
+  local ui = C_Map.GetBestMapForUnit("player")
+  if not ui then return t.skip("the client cannot say where the player is") end
+  local calls = fakeGoTo(t)
+  local pos = { GetXY = function() return 0.5, 0.5 end }
+  swap(t, "C_DeathInfo", { GetCorpseMapPosition = function(id) if id == ui then return pos end end })
+  local map, x, y = G.CorpsePoint()
+  local wm, wx, wy = GN.World(ui, 0.5, 0.5)
+  t.check(map == wm and x == wx and y == wy, "the corpse is the world point of its map position", tostring(map))
+  t.check(G.Corpse(), "a corpse is routed to")
+  t.check(#calls == 1 and calls[1].src == "corpse" and N.dest.arrive == G.CORPSE_ARRIVE and N.dest.title == "your corpse", "from source 'corpse', arriving at 30 yards")
+  -- no corpse on the map
+  swap(t, "C_DeathInfo", { GetCorpseMapPosition = function() return nil end })
+  local okN, whyN = G.Corpse()
+  t.check(not okN and type(whyN) == "string" and #calls == 1, "no corpse: a sentence, no route", tostring(whyN))
+  -- a position of 0, 0 is the client's way to say there is none
+  swap(t, "C_DeathInfo", { GetCorpseMapPosition = function() return { GetXY = function() return 0, 0 end } end })
+  t.check(select(1, G.CorpsePoint()) == nil, "a corpse at 0, 0 is none")
+  -- after release: the automatic route
+  swap(t, "C_DeathInfo", { GetCorpseMapPosition = function(id) if id == ui then return pos end end })
+  swap(t, "UnitIsGhost", function() return true end)
+  local oldAfter = C_Timer and C_Timer.After
+  if C_Timer then C_Timer.After = function() end; t.cleanup(function() C_Timer.After = oldAfter end) end
+  local db = GN.DB()
+  local savedAuto = db.opts.corpseAuto
+  t.cleanup(function() db.opts.corpseAuto = savedAuto end)
+  N.dest = nil
+  G.SetCorpseAuto(true)
+  G.AutoCorpse()
+  t.check(#calls == 2 and calls[2].src == "corpse", "a ghost with no route is sent to the corpse")
+  N.dest = { map = 0, x = 1, y = 1, src = "pin" }
+  G.AutoCorpse()
+  t.check(#calls == 2, "a route the player already has is not replaced")
+  N.dest = nil
+  G.SetCorpseAuto(false)
+  G.AutoCorpse()
+  t.check(#calls == 2 and db.opts.corpseAuto == false, "with auto off nothing happens, and the choice is saved")
+  G.SetCorpseAuto(true)
+  t.check(db.opts.corpseAuto == nil, "auto on is the default and is not saved")
+  swap(t, "UnitIsGhost", function() return false end)
+  G.AutoCorpse()
+  t.check(#calls == 2, "someone alive is not sent anywhere")
+end)
+
+def("options", "corpse: the way back is walked, never planned as a trip", function(t)
+  local TR = GN.Transport
+  local realHas = TR and TR.Has
+  if not (realHas and realHas()) then return t.skip("no transport data") end
+  local ok, why = simStart(t, 0, -8855, 644)
+  if not ok then return t.skip(why) end
+  TR.Has = realHas -- simStart switches trips off so far pins are walked; this test is about the choice
+  t.cleanup(function() TR.Has = realHas end)
+  local N = GN.Nav
+  N.GoTo(0, -850, -950, nil, "corpse") -- Stormwind to Southshore: far enough that a trip is looked at for any other goal
+  t.check(N.dest and N.dest.src == "corpse" and not N.dest.tripChecked, "a corpse far away is not looked at as a trip")
+  N.Stop(true)
+  N.GoTo(0, -850, -950, nil, "go")
+  t.check(N.dest and N.dest.tripChecked, "the same goal from a pin is looked at as a trip")
+  N.Stop(true)
+end)
+
 def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
   local c = CASES[1] -- Stormwind to Goldshire, with road on the way
   local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
