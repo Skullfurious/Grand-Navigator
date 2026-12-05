@@ -34,7 +34,7 @@ Checks that need nobody to judge them, next to the manual Test suite. `/gn auto`
 | Group | What it checks |
 |---|---|
 | data | mesh, coarse graph, shortcut table, road and transport data are loaded; a tile decodes |
-| engine | eleven recorded routes (length within 3%, search steps against the record, every yard of the route on the mesh), a route back, a step-limited search ending at the closest spot, one deadline per search call |
+| engine | eleven recorded routes (length within 3%, search steps against the record, every yard of the route on the mesh), a route back, a step-limited search ending at the closest spot, one deadline per search call, step limits and deadlines kept as named, a goal in a closed pit answered without a world search |
 | jobs | frame slicing hands results back, a cancelled job never reports, an error is reported, the frame budget follows the frame's own cost and never grows with a job's age |
 | nav | where you stand along a line, the repair target, being carried (boat, flight, mount, fall), then a simulated walk: follow the line to the pin, leave it and repair, a boat ride, stopping mid-search, a repair that never answers (watchdog); a walk along the road while the planned line leaves it (the line must never double back on itself or grow a loop); off the line the drawn line eases back onto it without a search; a failed plan keeps the line and is retried; a line made for another start (Maclure Vineyards) is replaced by a short one when the walker takes the straight way |
 | api | an XY to XY route, `CanWalk`, `Current`/`Aim`/`Go`/`Stop` and the events, `Go` refused in combat |

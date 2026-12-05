@@ -625,6 +625,7 @@ end
 -- data does too and tells them apart with its "main" and "down" ground lists); a start or goal on one is a worse guess than any open layer.
 Mesh.POCKET_CAP = 6000
 local pockets = {}
+local enclosed = {} -- map -> gid -> set of the enclosed patch's polygons, or false
 function Mesh.IsPocket(map, gid)
   local pm = pockets[map]
   if not pm then pm = {}; pockets[map] = pm end
@@ -648,7 +649,7 @@ function Mesh.IsPocket(map, gid)
     if head % 64 == 0 then GN.Slice() end
   end
   local pocket = head > #queue
-  if pocket then for g in pairs(seen) do pm[g] = true end else pm[gid] = false end
+  if pocket then for g in pairs(seen) do pm[g] = true end else for g in pairs(seen) do pm[g] = false end end
   return pocket
 end
 -- The candidates that are not in a closed pocket, or all of them when every one is (the player may really have fallen into one).
@@ -659,7 +660,66 @@ function Mesh.OpenOnly(map, list)
   if #open == 0 then return list end
   return open
 end
-function Mesh.ForgetPockets(map) if map then pockets[map] = nil else pockets = {} end end
+function Mesh.ForgetPockets(map) if map then pockets[map] = nil; enclosed[map] = nil else pockets = {}; enclosed = {} end end
+
+-- Enclosed ground: the polygons joined to gid by links of any slope (stairs and hillsides included), when that patch is small and nothing falls into it. A goal
+-- in such a patch cannot be reached on foot at all (a pit with walls too steep to climb, a ledge a player can only drop onto); the search used to find that out
+-- by exploring everything else, 450000 steps for a 140 yard route. Returns the set of the patch's polygons, or false when the patch is large, runs into a
+-- tile with no data, or a drop lands in it (the search can use drops, so the patch is reachable).
+Mesh.ENCLOSED_CAP = 1500
+local DROP_EDGE = 30 -- yards from a tile edge within which the neighbouring tiles are searched for drops that land in the patch
+function Mesh.Enclosed(map, gid)
+  local em = enclosed[map]
+  if not em then em = {}; enclosed[map] = em end
+  local known = em[gid]
+  if known ~= nil then return known end
+  local seen, queue, head = { [gid] = true }, { gid }, 1
+  local cap = Mesh.ENCLOSED_CAP
+  local open = false
+  while head <= #queue do
+    if #queue >= cap then open = true break end
+    local g = queue[head]; head = head + 1
+    local t, p = Mesh.Of(map, g)
+    if not t then open = true break end
+    for k = t.ls[p], t.ls[p + 1] - 1 do
+      local w = t.nb[k]
+      if not seen[w] then seen[w] = true; queue[#queue + 1] = w end
+    end
+    if head % 64 == 0 then GN.Slice() end
+  end
+  if not open then
+    -- drops land in a polygon from its own tile or from a tile next to it: look at the tiles of the patch, and their neighbours when the patch is near an edge
+    local tiles = {}
+    for _, g in ipairs(queue) do
+      local t, p = Mesh.Of(map, g)
+      if t and not tiles[t.idx] then
+        tiles[t.idx] = t
+        local near = false
+        for k = t.ps[p], t.ps[p + 1] - 1 do
+          local v = t.pi[k]
+          local dx, dy = t.vx[v] - t.xmin, t.vy[v] - t.ymin
+          if dx < DROP_EDGE or dy < DROP_EDGE or dx > T - DROP_EDGE or dy > T - DROP_EDGE then near = true end
+        end
+        if near then
+          for dr = -1, 1 do for dc = -1, 1 do
+            local t2 = Mesh.Tile(map, t.r + dr, t.c + dc)
+            if t2 then tiles[t2.idx] = t2 end
+          end end
+        end
+      end
+    end
+    for _, t in pairs(tiles) do
+      for _, list in pairs(t.drops) do
+        for _, d in ipairs(list) do if seen[d.to] then open = true break end end
+        if open then break end
+      end
+      if open then break end
+    end
+  end
+  local result = not open and seen or false
+  for g in pairs(seen) do em[g] = result end
+  return result
+end
 
 -- Layers of a candidate list: groups within LAYER_GAP in height, lowest first: { { z, cands = {...} }, ... }.
 function Mesh.Layers(cands)

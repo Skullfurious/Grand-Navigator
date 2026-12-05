@@ -56,9 +56,10 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 |---|---|---|
 | Syntax | Load each file with `load` under Lua 5.1 | Every edit |
 | Globals | Bytecode global-write linter | Every edit |
-| Regression routes | Offline harness (`rg2.py`), `GN_ROOT` and `GN_ADDONS` exported | Any change to Mesh, Search, Gates, Coarse, Roads |
-| Trip plans | Offline harness (`tq.py`) | Any change to Transport |
-| Suite cases | `harness/su.py a b` offline; Suite window in game | Before every release |
+| Offline suite | `python3 auto_run.py full` in `gn-tools/harness`, `GN_ROOT` and `GN_ADDONS` exported; zero FAIL and the same WARN list | Every commit |
+| Route gate | `python3 bench_gate.py` in `gn-tools/harness/bench` (about a minute): 50 seeded routes against the saved baseline; a lost route or one over 5% longer fails | Any change to Mesh, Search, Gates, Coarse, Roads, Floor or Nav; save a new baseline (`--save`) only for a change you meant and put before and after in the changelog |
+| Trip plans | The `trip` group of the offline suite | Any change to Transport |
+| Suite cases | Suite window in game (`/gn suite`) | Before every release |
 | In game | `/diag`, then the Suite, then a few pin routes | Anything that touches the client API or drawing |
 
 The offline harness cannot judge drawing, click handling or the client's API behaviour. State plainly what was and was not verified, and ask the user to test the rest in game.
@@ -72,11 +73,11 @@ The offline harness cannot judge drawing, click handling or the client's API beh
 - The user is often away. Do the work that needs no input, say which reading of the request you took, and list what to check on return.
 - Commits end with the attribution lines the session supplies. One logical change per commit.
 
-## Current state (2026-12-02)
+## Current state (2026-12-05)
 
-- Both continents have mesh, gate and tile-graph data. Road data exists for both.
-- Open items: planning time for Nethergarde Keep to Lakeshire Pass; route offset near Menethil Harbor against OpenMap art; Horde docks and zeppelins; generic dirt roads missing from road data; tuning of comfort and road constants; Floor accuracy when stacked areas are entered unusually.
-- The tooling repository (`gn-tools`) is separate and local. Publishing the addon without it leaves the data unreproducible; decide whether to publish it too.
+- Both continents have mesh, gate and tile-graph data. Road data exists for both. Offline suite: 351 checks, 0 failures; route gate: 50 routes.
+- Known gaps (details in the project docs `grand_navigator_STATUS_REVIEW_2026-12-05` and `grand_navigator_BENCHMARK_2026-12-05`): mesh seams where neighbouring polygons share a boundary without a link; goals that other engines reach over steep ground or down a cliff, which GN refuses by design; Horde docks and zeppelins; comfort changes (forward-only progress, tolerance, route-line style); the 311 ms "other" slice and the logging slice.
+- The tooling repository (`gn-tools`) is separate and local, with the benchmark and the route gate under `harness/bench`. Publishing the addon without it leaves the data unreproducible; decide whether to publish it too.
 
 ## Release checklist
 

@@ -124,6 +124,8 @@ end
 -- kind is nil for an ordinary corner, "drop" where a fall starts and "land" where it ends.
 
 local GOAL_LOWER_PENALTY = 40
+local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
+local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
 local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in all (stairs and ramps); more is a hillside or a wall
 -- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
 -- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
@@ -216,6 +218,7 @@ local function findOnce(map, from, to, opts)
   local hf = opts.hfun
   local function H(x, y) if hf then return hf(x, y) end return sqrt((x - gx) ^ 2 + (y - gy) ^ 2) * hw end
   local allow = opts.allow -- optional set of tile indices the search may enter (Coarse.Corridor)
+  local ceil = opts.ceil -- optional: a state whose cost so far plus the straight way on to the goal is over this is not entered (see findImpl's ceilFor)
   local Roads = GN.Roads
   local style = STYLES[Search.StyleName(opts.style)]
   local detour = style.detour or (Roads and Roads.DETOUR) or 0
@@ -350,7 +353,7 @@ local function findOnce(map, from, to, opts)
               local wk = stateKey(w, z, steepW)
               local wkey = idOf[wk]
               local old = wkey and g[wkey]
-              if not old or nd < old then
+              if (not old or nd < old) and (not ceil or nd + sqrt((mx - gx) ^ 2 + (my - gy) ^ 2) <= ceil) then
                 if not wkey then ns = ns + 1; wkey = ns; idOf[wk], sgid[wkey] = wkey, w end
                 -- (a nil is only stored over a value: storing one under a new key makes the table a node it has no use for)
                 g[wkey], parent[wkey], ax[wkey], ay[wkey], link[wkey] = nd, key, mx, my, k
@@ -697,6 +700,45 @@ local function findImpl(map, from, to, opts)
   -- One deadline for the whole call: a corridor search that fails, the search without the corridor and the down-only search each had their own maxMs, so a
   -- call could run several times longer than maxMs. The deadline is passed on to every search the call makes.
   if not opts.deadline then opts = copyOpts(opts, { deadline = GN.work() + (opts.maxMs or Search.defaults.maxMs) * 1.2 }) end
+  -- A goal in a small closed patch of ground (Mesh.Enclosed: a pit whose walls are too steep to climb, a ledge only a drop reaches) cannot be walked to, and
+  -- the search would find that out by exploring the whole open network first (450000 steps for a 140 yard route). It is answered at once instead: with
+  -- opts.nearest a route to the closest open ground, ending partial yards short of the goal; without it, unreachable.
+  if not opts.enclosedChecked and not opts.allow and Mesh.Has(map) then
+    opts = copyOpts(opts, { enclosedChecked = true })
+    local snap = opts.snap or Search.defaults.snap
+    local goals = ends(map, to, opts.toPolys, snap, opts, "to")
+    local patch
+    for _, gl in ipairs(goals) do
+      local set = Mesh.Enclosed(map, gl.gid)
+      if not set then patch = nil break end
+      patch = patch or {}
+      for gid in pairs(set) do patch[gid] = true end
+    end
+    if patch then
+      local inside = false
+      local starts = ends(map, from, opts.fromPolys, snap, opts, "from")
+      for _, st in ipairs(starts) do if patch[st.gid] then inside = true break end end
+      if #starts > 0 and not inside then
+        -- the closest open ground to the goal: the rim of the patch, or another layer next to it
+        local best, bestScore
+        for _, cn in ipairs(Mesh.Candidates(map, to.x, to.y, to.z, ENCLOSED_RIM, true)) do
+          if not patch[cn.gid] and not Mesh.Enclosed(map, cn.gid) then
+            local score = cn.d + 0.5 * abs((cn.z or 0) - (to.z or cn.z or 0))
+            if not bestScore or score < bestScore then best, bestScore = cn, score end
+          end
+        end
+        if best then
+          if not opts.nearest then return { ok = false, reason = "unreachable", enclosed = true, ms = 0, expansions = 0 } end
+          -- the rim is open ground, so a plain search reaches it quickly; the one that falls back to the closest explored spot only runs if that fails
+          local rim = { x = best.x, y = best.y, z = best.z }
+          local r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false, nearest = false }))
+          if not r.ok then r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false })) end
+          if r.ok then r.partial = sqrt((best.x - to.x) ^ 2 + (best.y - to.y) ^ 2); r.enclosed = true end
+          return r
+        end
+      end
+    end
+  end
   -- Steep polygons (50 to 61.6 degrees) are down-only, except where the way up is gentle enough to walk: a climb across a steep polygon counts only when
   -- the path itself rises at no more than MAX_CLIMB_SLOPE (stairs and ramps in cities are flagged steep but are walked at about 45 degrees; the 60 degree
   -- hillside seen in game north-west of Stormwind is not). opts.steepUp = false forbids every climb.
@@ -723,6 +765,16 @@ local function findImpl(map, from, to, opts)
     end
     return r
   end
+  -- What the way-round search may cost at most when the only answer it can give is one up to CLIMB_GAIN times as long as a climbing route in hand: no route that
+  -- long costs more per yard than the dearest ground (road premium, hard ground or water) and the corridor's zigzag (30%), and the straight way on is a lower bound
+  -- on what is left, so states beyond that are not worth entering. Without it the search looks everywhere for a way round that does not exist (450000 steps).
+  local function ceilFor(len)
+    local def = Search.defaults
+    local st = STYLES[Search.StyleName(opts.style)]
+    local detour = st.detour or (GN.Roads and GN.Roads.DETOUR) or 0
+    local dear = max(1, opts.comfort or st.hard or 1, opts.swim or def.swim or 1)
+    return CLIMB_GAIN * len * (1 + detour) * dear * 1.3
+  end
   -- Long routes: the coarse tile graph answers "no walkable chain of tiles" at once and, otherwise, confines the search to the tiles along
   -- the coarse path (widened); if that corridor fails the search runs again without it.
   local C = GN.Coarse
@@ -737,13 +789,20 @@ local function findImpl(map, from, to, opts)
       if r.reason == "start_off_mesh" or r.reason == "goal_off_mesh" then return r end -- an end that is not on the mesh is not 'unreachable'
       if r.reason == "limit" then
         -- the bounded check ran out of steps or time (cold tiles decode slowly): that proves nothing, so search properly without the tile graph
-        local full = findImpl(map, from, to, copyOpts(opts, { noCoarse = true }))
+        -- (the tile graph says cut off, so this is a refusal that must stay cheap: no more than the flat default, whatever limit the caller named)
+        local full = findImpl(map, from, to, copyOpts(opts, { noCoarse = true, limit = min(opts.limit or Search.defaults.limit, Search.defaults.limit) }))
         if full.ok then full.coarseWrong = true end
         return full
       end
       return { ok = false, reason = "unreachable", coarse = true, ms = r.ms or 0, expansions = r.expansions or 0 }
     end
     if path then
+      -- The tile graph says a walk exists, so the step limit grows with the distance when the caller names none: a 3700 yard walk that winds to 7000 yards needs
+      -- about 180000 steps in each of its stages, more than the flat default. (A goal the graph says is cut off keeps the default: refusing it must stay cheap.)
+      if not opts.limit then
+        local want = floor(LIMIT_PER_YD * sqrt((from.x - to.x) ^ 2 + (from.y - to.y) ^ 2))
+        if want > Search.defaults.limit then opts = copyOpts(opts, { limit = want }) end
+      end
       local plan = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, from, to)
       -- far apart, or near but a long way round on foot (the way out of Ironforge): the baked shortcuts answer
       local straight2 = (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2
@@ -769,7 +828,7 @@ local function findImpl(map, from, to, opts)
       end
       if climbing then
         -- only the way round is searched: the climbing route is already in hand (running the whole pipeline again repeated it)
-        local o = solve({ steepUp = false, limit = 3 * (opts.limit or Search.defaults.limit) })
+        local o = solve({ steepUp = false, limit = 3 * (opts.limit or Search.defaults.limit), ceil = ceilFor(climbing.length) })
         if o.ok and o.length <= climbing.length * CLIMB_GAIN then return o end
         return climbing
       end
@@ -791,7 +850,7 @@ local function findImpl(map, from, to, opts)
   -- climb is believed (Searing Gorge to Ironforge climbed 23 cliff faces to save 2000 yards)
   local oLimit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000)
   if (c.climbs or 0) > 4 then oLimit = max(oLimit, 3 * (opts.limit or Search.defaults.limit)) end
-  local o = solve({ steepUp = false, limit = oLimit })
+  local o = solve({ steepUp = false, limit = oLimit, ceil = ceilFor(c.length) })
   if o.ok and o.length <= c.length * CLIMB_GAIN then return o end
   -- the climbing route stands: take the hillsides out of it (the first search had none banned)
   local bad = false
@@ -814,7 +873,7 @@ function Search.SaneOpts(opts)
     if v ~= nil then
       local fix = v
       local b = BOUNDS[k]
-      if not GN.GoodNumber(v) then fix = nil elseif b then fix = v < b[1] and b[1] or (v > b[2] and b[2] or v) end
+      if not GN.Finite(v) then fix = nil elseif b then fix = v < b[1] and b[1] or (v > b[2] and b[2] or v) end
       if fix ~= v then out = out or copyOpts(opts, {}); out[k] = fix end
     end
   end

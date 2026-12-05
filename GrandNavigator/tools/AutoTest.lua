@@ -260,6 +260,38 @@ def("engine", "a search that hits its step limit ends at the closest spot it rea
   t.check(not plain.ok and plain.reason == "limit", "without the switch the same search fails with 'limit'", tostring(plain.reason))
 end)
 
+def("engine", "step limits and deadlines the caller names are kept", function(t)
+  -- SaneOpts once dropped every number over the coordinate range (40000), so limit = 300000 and the boost's 600000 became the default 150000
+  local o = GN.Search.SaneOpts({ limit = 300000, maxMs = 40000, deadline = 123456 })
+  t.check(o.limit == 300000, "a limit of 300000 stays", tostring(o.limit))
+  t.check(o.maxMs == 40000, "a time limit of 40000 ms stays", tostring(o.maxMs))
+  t.check(o.deadline == 123456, "a deadline over 40000 work milliseconds stays", tostring(o.deadline))
+  local big = GN.Search.SaneOpts({ limit = 1e12 })
+  t.check(big.limit == 2000000, "a limit beyond the range is pulled to its edge", tostring(big.limit))
+  local nan = GN.Search.SaneOpts({ limit = 0 / 0 })
+  t.check(nan.limit == nil, "NaN is still dropped", tostring(nan.limit))
+end)
+
+def("engine", "a goal in a closed pit is answered without searching the world", function(t)
+  -- Eastern Kingdoms (-9147, 306) to (-9288, 296): 141 yd, the goal in a pit of four polygons whose walls are too steep to climb and that no drop lands in.
+  -- It took 450000 steps (4 s of work) to end 6 yd short, and without `nearest` 150000 to say "limit".
+  local from, to = { x = -9147.1, y = 305.9 }, { x = -9287.7, y = 295.5 }
+  local plain = GN.Search.Find(0, from, to, {})
+  t.check(not plain.ok and plain.reason == "unreachable" and plain.enclosed, "without `nearest` it is refused at once as unreachable", tostring(plain.reason) .. " " .. tostring(plain.expansions))
+  GN.Search.trace = {}
+  local r = GN.Search.Find(0, from, to, { nearest = true })
+  local steps = 0
+  for _, e in ipairs(GN.Search.trace) do steps = steps + (e.steps or 0) end
+  GN.Search.trace = nil
+  if not t.check(r.ok, "with `nearest` a route to the rim comes back", (not r.ok) and tostring(r.reason) or nil) then return end
+  t.check(r.enclosed and r.partial and r.partial > 2 and r.partial < 12, "it ends a few yards short and says so", r.partial and format("%.1f yd", r.partial) or "no partial")
+  t.check(not r.limited, "and does not claim the limit ended it", tostring(r.limited))
+  t.check(steps <= 100000, "in far fewer steps than before (450000)", tostring(steps))
+  -- a goal that is not enclosed is not touched: Stormwind to Goldshire
+  local sw = GN.Search.Find(0, { x = -8800, y = 600 }, { x = -9460, y = 63 }, {})
+  t.check(sw.ok and not sw.enclosed and not sw.partial, "an ordinary route is unaffected", (not sw.ok) and tostring(sw.reason) or nil)
+end)
+
 def("engine", "a route that needs more than the default step limit is not called cut off", function(t)
   local c = CASES[9] -- Chillwind Camp: 865 yd away, about 120000 steps over the search's stages; the limit for one stage at that distance is about 100000
   local lim = floor(15000 + 100 * sqrt((c[3] - c[5]) ^ 2 + (c[4] - c[6]) ^ 2))
