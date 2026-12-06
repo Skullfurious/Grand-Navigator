@@ -44,7 +44,7 @@ The TOC loads, in order:
 | `RoadData.lua` | data | Painted road coverage per tile (generated) |
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
 | `Gates.lua` | 242 | Baked tile-border crossings and legs for very long routes |
-| `Search.lua` | 941 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
+| `Search.lua` | 1008 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
 | `Api.lua` | 374 | Public API, tracked routes, current route, events |
 | `Transport.lua` | 722 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |
@@ -145,6 +145,9 @@ For each map a graph of gates (points where walkable ground crosses a tile borde
 2. Over 600 yd apart with coarse data: ask `Coarse.Path`. No chain with a bounded real search that also fails means `unreachable`. A bounded search that merely runs out of steps or time falls through to a full search without the tile graph.
 3. A chain exists: for routes over 3500 yd straight, or where the gate plan is more than 2.2 times the straight distance, `Gates.Route` answers. Otherwise the corridor search runs with rings of 1 and 3 tiles. A corridor route with more than 4 climbs is compared against a search with no corridor and 3 times the step limit.
 4. The down-only search runs first (ban loop included, step limit 6000 + 30 per yard of straight line). A complete route no longer than `CLIMB_GAIN` (2.5) times the straight line is returned at once, since a climbing route cannot be shorter than the straight line. Otherwise one climbing search runs (no ban loop); the down-only route (limit sized to the climbing search) wins unless it is longer than `CLIMB_GAIN` times the climbing route, and a climbing route that stands is searched again with its steep runs banned and marked `climbed`. A result stopped by its step or time limit carries `limited`; the autopath retries such a search once with 600000 steps before reporting the pin as cut off.
+
+
+5. A second opinion (`Search.SECOND_STEPS`, `SECOND_YD`): the search puts each shared edge's cost point where the line to the goal crosses it, which leans toward a few big polygons and can choose a corridor 4 to 6% longer than a straight walk over small ones (Azurelode Mine to Southshore left 90 degrees off the goal: 719 yd against 687). A finished route from a cheap search (at most 12000 steps in all stages, ends within 1500 yd, not a corridor search) is therefore searched again with the edge's middle as the cost point (`opts.midEdge`); both finished lines are costed the same way (`Search.PathCost`: length times the road premium and the hard-ground or swim factor, sampled every 6 yd) and the line that costs at least 1% less stands (`r.second`). On the 50 benchmark routes the middle rule alone was up to 11% longer on some and shorter on others; taking the cheaper never loses. `opts.single` turns it off.
 
 Options: `allow`, `ban`, `noCoarse`, `noGates`, `maxMs`, `limit`, `steepUp`, `nearest` (route to the closest reachable point and report `partial`), `comfort`, `roads`, `hweight`, `inset`, `swim`, `cliffs`, `drops`, `noWater`, `fromPolys`, `toPolys`.
 

@@ -3,6 +3,7 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- Routes no longer leave in the wrong direction when a straight walk is open (Azurelode Mine to Southshore left north, 719 yd, now 687 yd heading east): a cheap search is run with a second rule for where it crosses polygon edges and the cheaper line stands.
 - The route style is named in chat with every new route ("route: 1209 yd, 34 points, ROADS style", the style in its own colour), the Style button shows the style in use, and the route-ready status names it.
 - /gn auto runs a focused list of tests (left-click on Auto tests); /gn auto full (right-click) runs everything; /gn auto <words> runs the tests whose names contain the words.
 - Routing over both continents (Eastern Kingdoms and Kalimdor) on a baked navmesh, with a tile graph for instant reachability checks and a baked shortcut table for very long routes.

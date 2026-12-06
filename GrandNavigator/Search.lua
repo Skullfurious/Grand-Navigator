@@ -311,7 +311,7 @@ local function findOnce(map, from, to, opts)
         local dx, dy = gx - kx, gy - ky
         local den = dx * ey - dy * ex
         local u = 0.5
-        if abs(den) > 1e-9 then
+        if abs(den) > 1e-9 and not (opts.midEdge or Search.midEdge) then
           u = ((x1 - kx) * dy - (y1 - ky) * dx) / den
           if u < 0.1 then u = 0.1 elseif u > 0.9 then u = 0.9 end
         end
@@ -689,13 +689,19 @@ end
 -- A record of every single search a call makes (the stages of findImpl): set Search.trace = {} before the call and read it after. The automatic tests
 -- print it, so the stage that cost the most steps, and the stage whose answer was thrown away, show where a route's time went.
 Search.trace = nil
+Search.steps = 0 -- search steps of every search so far (a call's share is the difference; Search.Find uses it to see how costly the first search was)
 do
   local raw = findOnce
   findOnce = function(map, from, to, opts)
     local tr = Search.trace
-    if not tr then return raw(map, from, to, opts) end
+    if not tr then
+      local r = raw(map, from, to, opts)
+      Search.steps = Search.steps + (r.expansions or 0)
+      return r
+    end
     local t0 = GN.work()
     local r = raw(map, from, to, opts)
+    Search.steps = Search.steps + (r.expansions or 0)
     tr[#tr + 1] = { steps = r.expansions or 0, ms = GN.work() - t0, ok = r.ok, reason = r.reason, limited = r.limited, partial = r.partial, length = r.length,
       climbs = r.climbs, steep = opts and opts.steepUp and true or false, corridor = opts and opts.allow ~= nil, limit = opts and opts.limit }
     return r
@@ -906,6 +912,56 @@ function Search.SaneOpts(opts)
   return out or opts
 end
 
+-- Search.midEdge / opts.midEdge: the search puts the cost point of a shared edge in its middle instead of where the line to the goal crosses it. The two rules
+-- choose different corridors: the line rule leans toward few large polygons (a road, an open slope) and can miss a straight walk over small ones (Azurelode
+-- Mine to Southshore: 745 yd against 718), the middle rule zigzags in large polygons (up to 11% longer on other routes). Each is better on some routes, so a
+-- search that is cheap (SECOND_STEPS, SECOND_YD) is run with both and the route that costs less stands. Costs are measured on the finished line, the same way for both.
+Search.SECOND_STEPS = 12000 -- search steps in all stages of the first search
+Search.SECOND_YD = 1500 -- and a route no further than this in a straight line (longer ones come from the baked shortcuts or cost seconds a search)
+
+-- What a finished line costs: its length, times the road premium where the style has one and the hard-ground (or swim) factor, sampled every few yards.
+function Search.PathCost(map, points, opts)
+  if not points or #points < 2 then return nil end
+  opts = opts or {}
+  local def = Search.defaults
+  local style = STYLES[Search.StyleName(opts.style)]
+  local detour = style.detour or (GN.Roads and GN.Roads.DETOUR) or 0
+  local hardCost = opts.comfort or style.hard
+  local swim = opts.swim or def.swim
+  local Roads = GN.Roads
+  local roadOn = Roads and opts.roads ~= false and detour > 0 and Roads.Has(map)
+  local total = 0
+  for i = 1, #points - 1 do
+    local a, b = points[i], points[i + 1]
+    if not (a.kind == "drop" and b.kind == "land") then
+      local dx, dy = b.x - a.x, b.y - a.y
+      local len = sqrt(dx * dx + dy * dy)
+      local n = max(1, floor(len / 6))
+      local seg = len / n
+      for k = 1, n do
+        local u = (k - 0.5) / n
+        local x, y, z = a.x + dx * u, a.y + dy * u, a.z + (b.z - a.z) * u
+        local f = 1
+        if a.wet then f = swim
+        else
+          local best, bd
+          for _, c in ipairs(Mesh.Candidates(map, x, y, nil, 0.05)) do
+            local d = abs((c.z or z) - z)
+            if not bd or d < bd then best, bd = c, d end
+          end
+          if best then
+            local t, p = Mesh.Of(map, best.gid)
+            if t and Mesh.Hard(t, p) then f = hardCost end
+          end
+          if roadOn then f = f * Roads.Factor(map, x, y, detour) end
+        end
+        total = total + seg * f
+      end
+    end
+  end
+  return total
+end
+
 -- The public search: the route it returns is finished (smoothed and water-sampled); the searches it compared on the way were not.
 function Search.Find(map, from, to, opts)
   if (opts ~= nil and type(opts) ~= "table") or type(from) ~= "table" or type(to) ~= "table" or type(from.x) ~= "number" or type(from.y) ~= "number"
@@ -915,8 +971,19 @@ function Search.Find(map, from, to, opts)
   if not GN.GoodXY(from.x, from.y) then return { ok = false, reason = "start_off_mesh" } end
   if not GN.GoodXY(to.x, to.y) then return { ok = false, reason = "goal_off_mesh" } end
   if opts then opts = Search.SaneOpts(opts) end
+  local steps0 = Search.steps
   local r = findImpl(map, from, to, opts)
   if r.finish then r.finish() end
+  -- A second opinion on a cheap search (see Search.SECOND_STEPS): the better route stands.
+  if r.ok and not r.partial and not r.jump and Search.steps - steps0 <= Search.SECOND_STEPS and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 <= Search.SECOND_YD ^ 2 and not (opts and (opts.allow or opts.midEdge or opts.single)) then
+    local o2 = copyOpts(opts or {}, { midEdge = true })
+    local r2 = findImpl(map, from, to, o2)
+    if r2.finish then r2.finish() end
+    if r2.ok and not r2.partial and not r2.jump then
+      local c1, c2 = Search.PathCost(map, r.points, opts), Search.PathCost(map, r2.points, opts)
+      if c1 and c2 and c2 < c1 * 0.99 then r2.second = true; r2.secondGain = c1 - c2; r = r2 end
+    end
+  end
   if r.jump then Search.AddJump(r, to) end
   return r
 end

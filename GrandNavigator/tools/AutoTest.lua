@@ -35,22 +35,22 @@ local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group 
 -- What a plain /gn auto (and a left-click on the bar's Auto tests button) runs: every test whose "group / name" contains one of these words (lower case).
 -- It is changed to whatever the work in hand needs checked in game; /gn auto full runs everything. An empty list runs the quick set.
 Auto.focus = {
-  "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
+  "azurelode", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
 }
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
 local CASES = {
-  { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 890, 529 },
+  { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 909, 1017 },
   { "Duskwood ore on a hill", 0, -10960, -192, -10935, -128, 98, 289 },
   { "Log case 4", 0, -10314, 531, -10323, 488, 44, 3 },
-  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 142, 1119 },
+  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 138, 1119 },
   { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 817, 1025 },
   { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1302, 4328 },
-  { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4071, 1018 },
+  { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 3996, 2414 },
   { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3002, 45280 },
-  { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2475, 121675, slow = true },
+  { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2460, 121675, slow = true },
   { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 5664, 38211, slow = true },
-  { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5246, 85436, slow = true },
+  { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5174, 85436, slow = true },
 }
 Auto.cases = CASES
 
@@ -411,6 +411,33 @@ def("engine", "a route heads toward its goal from the first yards and does not z
         local off = abs(math.atan2(p.y - from.y, p.x - from.x) - want)
         if off > math.pi then off = 2 * math.pi - off end
         t.check(off < math.rad(50), style .. ": the first 60 yd lead within 50 degrees of the goal", format("%.0f degrees", math.deg(off)))
+      end
+    end
+  end
+end)
+
+def("engine", "a route leaves toward its goal when the straight way is walkable (Azurelode Mine to Southshore)", function(t)
+  -- Hillsbrad (-985.4, 61.5) to the Southshore quest (-845.7, -580.1): 657 yd in a line. The search put the cost point of each shared edge where the line to the goal
+  -- crosses it, which leans toward a few big polygons: the route left 90 degrees off the goal (north, to the road) and then turned east, 719 yd (745 fastest),
+  -- while Polestar, SPF and PathLab walk the line in 678 to 734. A cheap search is now run with the edge's middle as well and the cheaper line stands (687 yd).
+  local from, to = { x = -985.37, y = 61.5 }, { x = -845.65, y = -580.05 }
+  local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
+  local want = math.atan2(to.y - from.y, to.x - from.x)
+  for _, style in ipairs({ "fastest", "balanced", "roads" }) do
+    local t0 = clock()
+    local r = GN.Search.Find(0, from, to, { style = style, nearest = true })
+    local ms = clock() - t0
+    if t.check(r.ok and not r.partial, style .. ": the route reaches the goal", (not r.ok) and tostring(r.reason) or nil) then
+      t.info("%s: %.0f yd in %.0f ms%s", style, r.length, ms, r.second and " (the second search won)" or "")
+      t.check(r.length <= straight * 1.1, style .. ": no more than 10% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
+      local p
+      for i = 2, #r.points do
+        if sqrt((r.points[i].x - from.x) ^ 2 + (r.points[i].y - from.y) ^ 2) >= 40 then p = r.points[i] break end
+      end
+      if p then
+        local off = abs(math.atan2(p.y - from.y, p.x - from.x) - want)
+        if off > math.pi then off = 2 * math.pi - off end
+        t.check(off < math.rad(60), style .. ": the first 40 yd lead within 60 degrees of the goal", format("%.0f degrees", math.deg(off)))
       end
     end
   end
