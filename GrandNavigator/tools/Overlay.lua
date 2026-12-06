@@ -184,6 +184,8 @@ local function ClipBox(ax, ay, bx, by, hw, hh)
   return ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1
 end
 
+Overlay.ClipBox = ClipBox -- exposed for the automatic tests
+
 -- Draw order: later layers lie on top (waypoints over the straight draft, the engine's route over both).
 local PRIORITY = { walk = 1, test = 2, route = 3, draft = 4 }
 local function Ordered()
@@ -302,11 +304,15 @@ local function DrawWorld(map)
   local scale = (wm.GetCanvasScale and wm:GetCanvasScale()) or 1
   if not (cw and ch and cw > 0 and scale and scale > 0) then return end
   world.frame:SetFrameLevel(max(canvas:GetFrameLevel() + 30, (OpenMapAPI and OpenMapAPI.ArtTopLevel and OpenMapAPI.ArtTopLevel() or 0) + 2))
+  -- A point's canvas position, even far outside the map (a flight leg or a long route runs past the shown zone); nil only when it has
+  -- no position on this map at all. Segments are clipped to the visible box below instead of being dropped when one end is outside.
+  local hw, hh = cw * 0.7, ch * 0.7 -- a box 20% larger than the canvas each way, centred on it
   local function Project(lm, x, y)
     local u, v = Overlay.CanvasPoint(lm, x, y)
-    if not (u and v) or u < -0.2 or u > 1.2 or v < -0.2 or v > 1.2 then return nil end
+    if not (u and v) or u ~= u or v ~= v or u < -50 or u > 51 or v < -50 or v > 51 then return nil end
     return u * cw, -v * ch
   end
+  local function Inside(x, y) return x >= cw / 2 - hw and x <= cw / 2 + hw and y >= -ch / 2 - hh and y <= -ch / 2 + hh end
   local px = 1 / scale
   for _, item in ipairs(Ordered()) do
     local layer = item[2]
@@ -317,8 +323,11 @@ local function DrawWorld(map)
       local prevX, prevY
       for i = 1, #pts do
         local x, y = Project(lm, pts[i].x, pts[i].y)
-        if prevX and x and not (pts[i - 1].kind == "drop" and pts[i].kind == "land") then Seg(world, "TOPLEFT", prevX, prevY, x, y, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
-        if x and layer.dots and (layer.dots ~= "ends" or i == 1 or i == #pts) then
+        if prevX and x and not (pts[i - 1].kind == "drop" and pts[i].kind == "land") then
+          local cx0, cy0, cx1, cy1 = ClipBox(prevX - cw / 2, prevY + ch / 2, x - cw / 2, y + ch / 2, hw, hh)
+          if cx0 then Seg(world, "TOPLEFT", cx0 + cw / 2, cy0 - ch / 2, cx1 + cw / 2, cy1 - ch / 2, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
+        end
+        if x and Inside(x, y) and layer.dots and (layer.dots ~= "ends" or i == 1 or i == #pts) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })
           if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].label or i) end
         end
@@ -552,7 +561,7 @@ function Overlay.DrawWorldMesh(map, wx, wy)
 end
 
 -- Frames ---------------------------------------------------------------------------------------------------------------------
-local elapsed, worldElapsed = 0, 0
+local elapsed, worldElapsed, worldViewKey = 0, 0, nil
 
 local function Active() return next(layers) ~= nil or Overlay.mesh ~= nil end
 
@@ -581,7 +590,17 @@ local function Draw(dt)
   end
   DrawMini(map, wx, wy)
   worldElapsed = worldElapsed + dt
-  if worldElapsed > 0.1 then
+  -- the lines are children of the map canvas, so they scale with it while zooming; their widths and dots are set for one scale, so a
+  -- redraw every 0.1 s left them pulsing thick and thin through a zoom. While the view changes, redraw every frame.
+  local wmv = WorldMapFrame
+  local viewKey
+  if wmv and wmv:IsShown() and wmv.GetCanvasScale then
+    local cv = wmv.GetCanvas and wmv:GetCanvas()
+    viewKey = format("%.4f|%.1f|%.1f|%s", wmv:GetCanvasScale() or 1, cv and cv:GetWidth() or 0, cv and cv:GetHeight() or 0, tostring(wmv.GetMapID and wmv:GetMapID()))
+  end
+  local viewMoved = viewKey ~= worldViewKey
+  worldViewKey = viewKey
+  if worldElapsed > 0.1 or viewMoved then
     worldElapsed = 0
     DrawWorld(map)
     Overlay.DrawWorldMesh(map, wx, wy)

@@ -132,7 +132,7 @@ function C.help()
   P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
-  P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
+  P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram and portals (no numbers: your map pin)")
@@ -148,17 +148,16 @@ end
 local STYLE_TEXT = {
   fastest = { "Fastest", "The shortest walk. Cuts across fields and goes straight over hills." },
   balanced = { "Balanced", "Takes roads when they aren't much longer, and goes round steep hills. The default." },
-  roads = { "Roads", "Stays on roads, even when it's longer. Slower, but easy to follow." },
 }
 GN.STYLE_TEXT = STYLE_TEXT
--- The style in use as a coloured word for chat lines: fastest orange, balanced green, roads gold.
-local STYLE_COLOR = { fastest = "ffff8833", balanced = "ff55dd55", roads = "ffffd100" }
+-- The style in use as a coloured word for chat lines: fastest orange, balanced green.
+local STYLE_COLOR = { fastest = "ffff8833", balanced = "ff55dd55" }
 function GN.StyleTag(name)
   name = GN.Search.StyleName(name)
   local t = STYLE_TEXT[name]
   return format("|c%s%s|r", STYLE_COLOR[name] or "ffffffff", (t and t[1] or name):upper())
 end
--- /gn style [fastest | balanced | roads | next]: shows or sets the route style; a route being followed is planned again in the new one.
+-- /gn style [fastest | balanced | next]: shows or sets the route style; a route being followed is planned again in the new one.
 function C.style(args)
   local S = GN.Search
   local want = (args or ""):lower():match("^%s*(%S*)")
@@ -167,12 +166,13 @@ function C.style(args)
     for i, name in ipairs(S.STYLE_ORDER) do if name == cur then want = S.STYLE_ORDER[i % #S.STYLE_ORDER + 1] break end end
   end
   if want and want ~= "" then
-    if not S.SetStyle(want) then return P("unknown style '%s': fastest, balanced or roads", want) end
+    if want == "roads" then return P("the roads style is gone: Balanced already takes roads when they are not much longer (/gn style fastest | balanced)") end
+    if not S.SetStyle(want) then return P("unknown style '%s': fastest or balanced", want) end
     local d = GN.Nav and GN.Nav.dest
     if d then GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end
   end
   local cur = S.StyleName()
-  P("route style: %s. %s%s", GN.StyleTag(cur), STYLE_TEXT[cur][2], (want and want ~= "") and "" or "  (/gn style fastest | balanced | roads)")
+  P("route style: %s. %s%s", GN.StyleTag(cur), STYLE_TEXT[cur][2], (want and want ~= "") and "" or "  (/gn style fastest | balanced)")
   if want and want ~= "" and GN.Nav and GN.Nav.dest then P("the route is planned again in this style") end
 end
 

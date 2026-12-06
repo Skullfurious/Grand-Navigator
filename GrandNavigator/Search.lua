@@ -134,15 +134,15 @@ Search.STEP_DZ = 1.0 -- the most the ground may rise or fall between two samples
 Search.LOOK = 24 -- how many route points ahead the smoothing looks for a straight line that stays on walkable ground
 -- Route styles (the player's choice, /gn style): how much more bare ground costs than road (detour: a road is taken up to 1 + detour times longer)
 -- and what hard ground (40 degrees and steeper) costs. Balanced is what the search always did and the default: nothing is saved for it.
--- Fastest ignores roads and keeps only a small premium on hard ground; Roads takes a road up to twice as long and goes round hills.
+-- Fastest ignores roads and keeps only a small premium on hard ground. (A third style, Roads, stayed on roads even when twice as long; it was taken out on
+-- 2026-12-06: Balanced already leans toward roads, and the road data is too thin to tell a road style from it. Look again when there is more road data.)
 local STYLES = {
   fastest = { hard = 1.2, detour = 0 },
   balanced = { hard = HARD_COST }, -- detour: Roads.DETOUR
-  roads = { hard = 2.5, detour = 1.0 },
 }
 Search.STYLES = STYLES
-Search.STYLE_ORDER = { "fastest", "balanced", "roads" }
--- The style name in use: the one asked for, else the saved choice; anything unknown is balanced.
+Search.STYLE_ORDER = { "fastest", "balanced" }
+-- The style name in use: the one asked for, else the saved choice; anything unknown (a saved "roads" from before the style was taken out) is balanced.
 function Search.StyleName(name)
   if name == nil then
     local db = GrandNavigatorDB
@@ -689,19 +689,19 @@ end
 -- A record of every single search a call makes (the stages of findImpl): set Search.trace = {} before the call and read it after. The automatic tests
 -- print it, so the stage that cost the most steps, and the stage whose answer was thrown away, show where a route's time went.
 Search.trace = nil
-Search.steps = 0 -- search steps of every search so far (a call's share is the difference; Search.Find uses it to see how costly the first search was)
 do
   local raw = findOnce
   findOnce = function(map, from, to, opts)
     local tr = Search.trace
+    local count = opts and opts.stepCount -- the call's own tally of search steps (Search.Find): other searches running at the same time are not in it
     if not tr then
       local r = raw(map, from, to, opts)
-      Search.steps = Search.steps + (r.expansions or 0)
+      if count then count.n = count.n + (r.expansions or 0) end
       return r
     end
     local t0 = GN.work()
     local r = raw(map, from, to, opts)
-    Search.steps = Search.steps + (r.expansions or 0)
+    if count then count.n = count.n + (r.expansions or 0) end
     tr[#tr + 1] = { steps = r.expansions or 0, ms = GN.work() - t0, ok = r.ok, reason = r.reason, limited = r.limited, partial = r.partial, length = r.length,
       climbs = r.climbs, steep = opts and opts.steepUp and true or false, corridor = opts and opts.allow ~= nil, limit = opts and opts.limit }
     return r
@@ -971,12 +971,13 @@ function Search.Find(map, from, to, opts)
   if not GN.GoodXY(from.x, from.y) then return { ok = false, reason = "start_off_mesh" } end
   if not GN.GoodXY(to.x, to.y) then return { ok = false, reason = "goal_off_mesh" } end
   if opts then opts = Search.SaneOpts(opts) end
-  local steps0 = Search.steps
+  local tally = { n = 0 }
+  opts = copyOpts(opts or {}, { stepCount = tally })
   local r = findImpl(map, from, to, opts)
   if r.finish then r.finish() end
   -- A second opinion on a cheap search (see Search.SECOND_STEPS): the better route stands.
-  if r.ok and not r.partial and not r.jump and Search.steps - steps0 <= Search.SECOND_STEPS and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 <= Search.SECOND_YD ^ 2 and not (opts and (opts.allow or opts.midEdge or opts.single)) then
-    local o2 = copyOpts(opts or {}, { midEdge = true })
+  if r.ok and not r.partial and not r.jump and tally.n <= Search.SECOND_STEPS and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 <= Search.SECOND_YD ^ 2 and not (opts.allow or opts.midEdge or opts.single) then
+    local o2 = copyOpts(opts, { midEdge = true, stepCount = false })
     local r2 = findImpl(map, from, to, o2)
     if r2.finish then r2.finish() end
     if r2.ok and not r2.partial and not r2.jump then

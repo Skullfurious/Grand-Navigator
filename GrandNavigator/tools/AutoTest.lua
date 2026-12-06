@@ -35,7 +35,7 @@ local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group 
 -- What a plain /gn auto (and a left-click on the bar's Auto tests button) runs: every test whose "group / name" contains one of these words (lower case).
 -- It is changed to whatever the work in hand needs checked in game; /gn auto full runs everything. An empty list runs the quick set.
 Auto.focus = {
-  "azurelode", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
+  "azurelode", "world map lines", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
 }
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
@@ -393,12 +393,12 @@ end)
 
 def("engine", "a route heads toward its goal from the first yards and does not zigzag round a dip in the ground (Dun Morogh)", function(t)
   -- Dun Morogh quest route (-5375.8, -433.2) to (-5197.6, 54.7): 519 yd in a line. The smoothing compared the ground with the straight line between two route
-  -- points, so ground that dips between them refused every shortcut: the route left north (70 degrees off the goal) and the roads style took a different way
+  -- points, so ground that dips between them refused every shortcut: the route left north (70 degrees off the goal) and the styles took different ways
   -- from the other two. The smoothing follows the ground sample by sample now.
   local from, to = { x = -5375.81, y = -433.22 }, { x = -5197.64, y = 54.69 }
   local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
   local want = math.atan2(to.y - from.y, to.x - from.x)
-  for _, style in ipairs({ "fastest", "balanced", "roads" }) do
+  for _, style in ipairs({ "fastest", "balanced" }) do
     local r = GN.Search.Find(0, from, to, { style = style })
     if t.check(r.ok, style .. ": the route comes back", (not r.ok) and tostring(r.reason) or nil) then
       t.check(r.length <= straight * 1.09, style .. ": no more than 9% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
@@ -423,7 +423,7 @@ def("engine", "a route leaves toward its goal when the straight way is walkable 
   local from, to = { x = -985.37, y = 61.5 }, { x = -845.65, y = -580.05 }
   local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
   local want = math.atan2(to.y - from.y, to.x - from.x)
-  for _, style in ipairs({ "fastest", "balanced", "roads" }) do
+  for _, style in ipairs({ "fastest", "balanced" }) do
     local t0 = clock()
     local r = GN.Search.Find(0, from, to, { style = style, nearest = true })
     local ms = clock() - t0
@@ -461,7 +461,7 @@ def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh 
   -- The limit belongs to polygons of 50 degrees and more (the client's walkable limit); 40 to 50 degrees only costs HARD_COST.
   local from, to = { x = -5151.68, y = -148.05 }, { x = -4925.5, y = 827.9 }
   local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
-  for _, style in ipairs({ "fastest", "balanced", "roads" }) do
+  for _, style in ipairs({ "fastest", "balanced" }) do
     GN.Search.trace = {}
     local t0, kb0 = clock(), collectgarbage("count")
     local r = GN.Search.Find(0, from, to, { style = style, nearest = true })
@@ -1075,7 +1075,7 @@ def("api", "an XY to XY route on one map", function(t)
   A.Route(from, to, { log = false }, function(r) res = r end)
   if not t.check(t.wait(function() return res end, 60), "the callback runs", "within 60 s") then return end
   t.check(res.ok, "the route is found", (not res.ok) and tostring(res.reason) or nil)
-  t.near(res.length, 890, 0.05, "length (yd)")
+  t.near(res.length, 909, 0.05, "length (yd)")
   t.check(res.points and #res.points >= 2 and res.points[1].x and res.points[1].z, "points carry x, y and z")
   local sync = A.RouteSync(from, { x = to.x, y = to.y }, { log = false }) -- a destination without a map means the same map
   t.check(sync.ok and abs(sync.length - res.length) < 1, "RouteSync agrees, and a missing map means the same map", sync.ok and format("%.0f yd", sync.length) or tostring(sync.reason))
@@ -1083,6 +1083,18 @@ def("api", "an XY to XY route on one map", function(t)
   t.check(not other.ok and other.reason == "other_map", "another map is refused with 'other_map'", tostring(other.reason))
   local bad = A.RouteSync(from, { map = 0, x = "a", y = 1 })
   t.check(not bad.ok and bad.reason == "bad_args", "a bad point is refused with 'bad_args'", tostring(bad.reason))
+end)
+
+def("api", "world map lines are clipped, not dropped", function(t)
+  local O = GN.Overlay
+  t.check(O and O.ClipBox, "the clip function is there")
+  if not (O and O.ClipBox) then return end
+  -- a flight leg with both ends beyond the map still shows the part that crosses it; one with both ends beyond on one side shows nothing
+  local x0, y0, x1, y1 = O.ClipBox(-5000, 0, 5000, 0, 700, 500)
+  t.check(x0 and abs(x0 + 700) < 1e-6 and abs(x1 - 700) < 1e-6 and y0 == 0, "a line across the box is cut at its edges")
+  t.check(O.ClipBox(-5000, 900, 5000, 900, 700, 500) == nil, "a line beside the box is dropped")
+  x0, y0, x1, y1 = O.ClipBox(0, 0, 3000, 0, 700, 500)
+  t.check(x0 == 0 and abs(x1 - 700) < 1e-6, "a line from inside to far outside is cut at the edge")
 end)
 
 def("api", "CanWalk answers from the tile graph", function(t)
@@ -1294,7 +1306,7 @@ X.NAN, X.INF = 0 / 0, 1 / 0
 X.clientNames = { "InCombatLockdown", "UnitAffectingCombat", "IsInInstance", "issecretvalue", "GetUnitSpeed", "UnitOnTaxi", "IsFalling", "GetTime", "UnitPosition", "tostring", "pcall" }
 X.clientFns = {}
 for _, n in ipairs(X.clientNames) do X.clientFns[n] = _G[n] end
-X.A, X.B = { x = -8855, y = 644 }, { x = -9464, y = 62 } -- Stormwind to Goldshire, 890 yd (CASES[1])
+X.A, X.B = { x = -8855, y = 644 }, { x = -9464, y = 62 } -- Stormwind to Goldshire, 909 yd (CASES[1])
 
 -- Calls fn the way a job may (fn can yield); an error fails the test. Returns true and fn's first two results, or false.
 function X.safely(t, label, fn, ...)
@@ -1688,15 +1700,17 @@ def("options", "route styles: names, the default and what is saved", function(t)
   t.cleanup(function() db.opts.style = before end)
   db.opts.style = nil
   t.check(S.StyleName() == "balanced", "no saved choice is balanced")
-  t.check(S.StyleName("nonsense") == "balanced" and S.StyleName("Roads") == "balanced", "an unknown name is balanced")
+  t.check(S.StyleName("nonsense") == "balanced" and S.StyleName("roads") == "balanced", "an unknown name (the removed roads style too) is balanced")
   t.check(S.StyleName("fastest") == "fastest", "a name asked for wins")
   t.check(not S.SetStyle("bogus") and db.opts.style == nil, "an unknown style is refused and saves nothing")
-  t.check(S.SetStyle("roads") and db.opts.style == "roads" and S.StyleName() == "roads", "roads is saved and read back")
+  t.check(S.SetStyle("fastest") and db.opts.style == "fastest" and S.StyleName() == "fastest", "fastest is saved and read back")
+  db.opts.style = "roads"
+  t.check(S.StyleName() == "balanced", "a saved roads from before the style was removed reads as balanced")
   t.check(S.StyleName("fastest") == "fastest", "a style asked for beats the saved one")
   t.check(S.SetStyle("balanced") and db.opts.style == nil, "balanced is the default: nothing is saved for it")
   t.check(S.STYLES.balanced.hard == 1.6 and S.STYLES.balanced.detour == nil, "balanced is the cost the search always used (hard ground 1.6, the road premium of GN.Roads)")
   local order = S.STYLE_ORDER
-  t.check(#order == 3 and order[1] == "fastest" and order[2] == "balanced" and order[3] == "roads", "the styles go fastest, balanced, roads")
+  t.check(#order == 2 and order[1] == "fastest" and order[2] == "balanced", "the styles go fastest, balanced")
   for _, name in ipairs(order) do t.check(GN.STYLE_TEXT[name] and GN.STYLE_TEXT[name][2] ~= "", name .. " has its sentence for the player") end
 end)
 
@@ -2794,13 +2808,13 @@ def("options", "errors: /gn errors lists what was caught and clear forgets it", 
   t.check(status:find("errors caught since load", 1, true) ~= nil and status:find("gn-test-boom listed", 1, true) ~= nil, "status and bad-route reports carry it")
 end)
 
-def("options", "route styles: each gives a sound route and Roads keeps to the road more", function(t)
+def("options", "route styles: each gives a sound route and Balanced keeps to the road more than Fastest", function(t)
   local c = CASES[1] -- Stormwind to Goldshire, with road on the way
   local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
   local db = GN.DB()
   local before = db.opts.style
   t.cleanup(function() db.opts.style = before end)
-  db.opts.style = "roads" -- a saved choice must not change what a style asked for gives
+  db.opts.style = "fastest" -- a saved choice must not change what a style asked for gives
   local got, line = {}, {}
   for _, name in ipairs(GN.Search.STYLE_ORDER) do
     local ok, res = X.safely(t, name, GN.Search.Find, c[2], from, to, { style = name })
@@ -2809,15 +2823,13 @@ def("options", "route styles: each gives a sound route and Roads keeps to the ro
       t.check(p == nil, name .. " is a sound route", p)
       local shape = GN.Audit.Shape(c[2], res.points)
       got[name] = { length = res.length, road = shape.road or 0 }
-      line[#line + 1] = format("%s %.0f yd, road %.0f%%, %d bends", name, res.length, (shape.road or 0) * 100, shape.bends)
+      line[#line + 1] = format("%s %.0f yd, road %.0f%%, %d bends%s", name, res.length, (shape.road or 0) * 100, shape.bends, res.second and " (second search)" or format(" (%d steps)", res.expansions or 0))
     end
   end
   t.info("%s", table.concat(line, "; "))
-  if got.fastest and got.balanced and got.roads then
-    -- (the second opinion of a cheap search can find the road route for Balanced too: 53% road for both here, against 20% and 49% from one search; Roads is never on the road less)
-    t.check(got.roads.road >= got.balanced.road - 0.03, "Roads is on the road at least as much as Balanced", format("%.2f against %.2f", got.roads.road, got.balanced.road))
-    t.check(got.roads.road >= got.fastest.road + 0.2, "Roads is on the road clearly more than Fastest", format("%.2f against %.2f", got.roads.road, got.fastest.road))
-    t.check(got.roads.length <= got.balanced.length * 1.15, "Roads is at most 15% longer than Balanced", format("%.0f against %.0f", got.roads.length, got.balanced.length))
+  if got.fastest and got.balanced then
+    t.check(got.balanced.road >= got.fastest.road + 0.2, "Balanced is on the road clearly more than Fastest", format("%.2f against %.2f", got.balanced.road, got.fastest.road))
+    t.check(got.balanced.length <= got.fastest.length * 1.15, "Balanced is at most 15% longer than Fastest", format("%.0f against %.0f", got.balanced.length, got.fastest.length))
     t.check(got.fastest.length <= got.balanced.length * 1.03, "Fastest is no longer than Balanced", format("%.0f against %.0f", got.fastest.length, got.balanced.length))
     t.check(abs(got.balanced.length - c[7]) <= c[7] * 0.05, "Balanced is the recorded route", format("%.0f against %d", got.balanced.length, c[7]))
   end

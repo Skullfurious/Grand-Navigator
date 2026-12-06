@@ -7,7 +7,7 @@
 --   GrandNavigatorAPI.Where(map, x, y, z)               layers under a point: { { z, gids }, ... } lowest first (z picks the nearest layer only)
 --   GrandNavigatorAPI.Route(from, to, opts, callback)   plans over several frames; callback(result). from/to = { map, x, y, z? }; from may be nil
 --                                         (the player). opts: toZ, fromZ, inset, swim, cliffs, drops, noWater, audit (default true), log (default true),
---                                         limit, maxMs, steepUp, nearest (route to the closest reachable point; result.partial = yards short), roads (false = ignore roads), style ("fastest" | "balanced" | "roads": the route style; default the player's saved choice, balanced)
+--                                         limit, maxMs, steepUp, nearest (route to the closest reachable point; result.partial = yards short), roads (false = ignore roads), style ("fastest" | "balanced": the route style; default the player's saved choice, balanced)
 --   GrandNavigatorAPI.RouteSync(from, to, opts)         the same, blocking (a hitch while tiles decode); returns result
 --   GrandNavigatorAPI.Track(id, to, opts) / GrandNavigatorAPI.Untrack(id) / GrandNavigatorAPI.Aim(id)   a route kept up to date as the player moves (re-planned when off it)
 --   GrandNavigatorAPI.Trip(from, to, opts, callback)    a trip across maps: flights, boats, zeppelins, the tram, portals; callback({ ok, seconds, legs = { { kind, from, to, seconds, yards? } } })

@@ -18,7 +18,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `trip [x y] [go] [all] [noflight] [norides] [speed=N]` | Lists the legs of a trip (flights, boats, zeppelins, tram, portals). `go` follows it. |
 | `quest [on\|off\|source auto\|native\|questie]` | Route to the focused quest now; `on`/`off` turns the automatic following of the focused quest on or off; `source` chooses where the place comes from. |
 | `near <kind> [word]` | Route to the nearest repair, inn, flight, bank, auction, stable, battle, vendor, trainer or spirit service, narrowed by a word; a word alone looks through every service. Needs QuestieDB. |
-| `style [fastest\|balanced\|roads\|next]` | How routes trade length for roads and hills. |
+| `style [fastest\|balanced\|next]` | How routes trade length for roads and hills. |
 | `arrive [yards]` | How close counts as arrived (5 to 50, default 5). |
 | `tolerance [yards]` | How far off the line before the route is planned again (5 to 100, default 8). |
 | `tracker [on\|off]` | The line under the bar with yards and time left. |
@@ -68,7 +68,7 @@ A setting equal to its default is removed from the file.
 
 | Key | Set by | Meaning |
 |---|---|---|
-| `style` | `/gn style` | `fastest`, `balanced` (default) or `roads`. |
+| `style` | `/gn style` | `fastest` or `balanced` (default). A saved `roads` (the style was removed 2026-12-06) reads as balanced. |
 | `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
 | `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved. |
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |

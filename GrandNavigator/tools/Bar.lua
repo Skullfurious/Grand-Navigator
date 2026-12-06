@@ -56,7 +56,7 @@ local DEFS = {
     lit = function() return GN.Transport and GN.Transport.Disabled("tram") end },
   { id = "style", label = "Balanced", group = "route", w = 70,
     textf = function() local n = GN.Search.StyleName(); return n:sub(1, 1):upper() .. n:sub(2) end, -- the button names the style in use
-    tip = { "Route style", "Fastest cuts across fields and goes straight over hills. Balanced takes roads when they are not much longer and goes round steep hills (the default). Roads stays on roads even when it is longer: slower, but easy to follow. Click to switch to the next one; the route on screen is planned again.", "/gn style", right = "back to Balanced" },
+    tip = { "Route style", "Fastest cuts across fields and goes straight over hills. Balanced takes roads when they are not much longer and goes round steep hills (the default). Click to switch between them; the route on screen is planned again.", "/gn style", right = "back to Balanced" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "style balanced" or "style next") end,
     lit = function() return GN.Search.StyleName() ~= "balanced" end },
   { id = "reset", label = "Reset", group = "route", w = 46,

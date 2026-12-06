@@ -3,10 +3,13 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- World map: a line with an end outside the shown map (a flight leg between flight masters, a long route) is clipped to the map instead of being dropped, so the green ride lines show; while you zoom or pan the lines are redrawn every frame, so their width no longer pulses thick and thin (the yellow route lines flickered).
+- The Roads style is gone: Fastest and Balanced remain (Balanced already takes roads when they are not much longer). /gn style roads says so. Roads can return when there is more road data.
+- The second-opinion search counts its own steps per call (a shared counter made the choice depend on other searches running at the same time).
 - Leaving the line no longer draws a V: a repair joins you to the line 150 yd ahead (was 45) and easing back tries the farthest straight walk first, so the corner behind your direction of travel is cut (Hillsbrad to Alterac: 1133 yd left became 1118, the first leg leads at the pin).
 - Walking beside a river no longer draws the first leg of the line in the water colour, or at the ford's height: the first point is wet only when you stand on a wet part of the line.
 - Routes no longer leave in the wrong direction when a straight walk is open (Azurelode Mine to Southshore left north, 719 yd, now 687 yd heading east): a cheap search is run with a second rule for where it crosses polygon edges and the cheaper line stands.
-- The route style is named in chat with every new route ("route: 1209 yd, 34 points, ROADS style", the style in its own colour), the Style button shows the style in use, and the route-ready status names it.
+- The route style is named in chat with every new route ("route: 1209 yd, 34 points, BALANCED style", the style in its own colour), the Style button shows the style in use, and the route-ready status names it.
 - /gn auto runs a focused list of tests (left-click on Auto tests); /gn auto full (right-click) runs everything; /gn auto <words> runs the tests whose names contain the words.
 - Routing over both continents (Eastern Kingdoms and Kalimdor) on a baked navmesh, with a tile graph for instant reachability checks and a baked shortcut table for very long routes.
 - Trip planner: flights (discovered flight masters only), boats, zeppelins, the Deeprun Tram, lifts and portals, with expected waits. A far destination is checked against a trip and the faster option is followed leg by leg.
