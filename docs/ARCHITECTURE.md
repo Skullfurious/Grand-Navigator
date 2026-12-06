@@ -199,6 +199,7 @@ The full table of keys, with what writes each and how large it gets, is in `docs
 ## 9. Known gaps
 - A route whose walk is far longer than the straight line (a pin behind a lake or ridge, e.g. Chillwind Camp to a spot 865 yd away that needs a 2,475 yd walk) costs about 120k search steps: the straight-line estimate points into the obstacle, so the search fills most of the corridor. Weighted estimates, a tile-chain estimate and the baked shortcuts were tried offline (2026-12-04); none cut the steps by more than 20% without lengthening the route. A finer baked patch graph (about 130 yd cells instead of 533 yd tiles) would give a narrower corridor and is the remaining option.
 
+- Steep ground and pits are avoided on purpose (decision 2026-12-05, from a play test of the Felwood pit at (-9288, 296): walkable but uncomfortable). Runs of steep polygons over `MAX_STEEP_RUN` (20 yd) are refused, and a goal in a closed pit routes to its rim (`Mesh.Enclosed`). Other engines walk these; the benchmark counts them as GN failures (short 1, long 4) and they stay failures by design.
 - Nethergarde Keep to Lakeshire Pass is slow to plan.
 - A route near Menethil Harbor is drawn offset against OpenMap's art; the cause is not settled.
 - Horde-side docks and zeppelins have open issues.
