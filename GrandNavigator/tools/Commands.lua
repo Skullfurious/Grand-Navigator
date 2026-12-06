@@ -151,6 +151,13 @@ local STYLE_TEXT = {
   roads = { "Roads", "Stays on roads, even when it's longer. Slower, but easy to follow." },
 }
 GN.STYLE_TEXT = STYLE_TEXT
+-- The style in use as a coloured word for chat lines: fastest orange, balanced green, roads gold.
+local STYLE_COLOR = { fastest = "ffff8833", balanced = "ff55dd55", roads = "ffffd100" }
+function GN.StyleTag(name)
+  name = GN.Search.StyleName(name)
+  local t = STYLE_TEXT[name]
+  return format("|c%s%s|r", STYLE_COLOR[name] or "ffffffff", (t and t[1] or name):upper())
+end
 -- /gn style [fastest | balanced | roads | next]: shows or sets the route style; a route being followed is planned again in the new one.
 function C.style(args)
   local S = GN.Search
@@ -165,7 +172,7 @@ function C.style(args)
     if d then GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end
   end
   local cur = S.StyleName()
-  P("route style: %s. %s%s", STYLE_TEXT[cur][1], STYLE_TEXT[cur][2], (want and want ~= "") and "" or "  (/gn style fastest | balanced | roads)")
+  P("route style: %s. %s%s", GN.StyleTag(cur), STYLE_TEXT[cur][2], (want and want ~= "") and "" or "  (/gn style fastest | balanced | roads)")
   if want and want ~= "" and GN.Nav and GN.Nav.dest then P("the route is planned again in this style") end
 end
 

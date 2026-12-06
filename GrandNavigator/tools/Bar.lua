@@ -29,7 +29,7 @@ local DEFS = {
     tip = { "Test suite", "Runs a list of hard routes one by one (cities that are walled in, long walks, flights, boats, trams, water), draws each on the maps, times it and asks whether it is right. Anything wrong gets a note. At the end the whole run is written as a log to copy.", "/gn suite" },
     click = function() if GN.Suite then GN.Suite.Open() end end },
   { id = "auto", label = "Auto tests", group = "debug", w = 64,
-    tip = { "Automatic tests", "Runs the checks that need nobody to judge them: route lengths and step counts against recorded values, the search deadline, frame-sliced jobs and cancel, a simulated walk (follow the line, repair, a boat ride, cancel, watchdog), the trip planner and the bad-route report. Ends in a report to copy. Stand still while it runs. Right-click runs the full set including the slow tests.", "/gn auto [full]", right = "Run the full set (slow routes and the watchdog test)" },
+    tip = { "Automatic tests", "Runs the checks that need nobody to judge them: route lengths and step counts against recorded values, the search deadline, frame-sliced jobs and cancel, a simulated walk (follow the line, repair, a boat ride, cancel, watchdog), the trip planner and the bad-route report. Ends in a report to copy. Stand still while it runs. A click runs the focused list (the tests being worked on right now, with in-game timings); right-click runs the full set including the slow tests.", "/gn auto [full | quick | focus | name]", right = "Run the full set (every test, slow routes and the watchdog test)" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "auto full" or "auto") end },
   { id = "switches", label = "Switches", group = "debug", w = 58,
     tip = { "Trip switches", "Shows or hides the test switches that stop the trip planner from using flight paths, zeppelins, boats or the Deeprun Tram. The button lights up while the switches are shown or while any of them is on.", "(no command)" },
@@ -54,7 +54,8 @@ local DEFS = {
     tip = { "Disable the tram", "Stops the trip planner from using the Deeprun Tram. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn notram" },
     click = function() local off = GN.Transport.Toggle("tram"); P("Disable the tram: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("tram") end },
-  { id = "style", label = "Style", group = "route", w = 46,
+  { id = "style", label = "Balanced", group = "route", w = 70,
+    textf = function() local n = GN.Search.StyleName(); return n:sub(1, 1):upper() .. n:sub(2) end, -- the button names the style in use
     tip = { "Route style", "Fastest cuts across fields and goes straight over hills. Balanced takes roads when they are not much longer and goes round steep hills (the default). Roads stays on roads even when it is longer: slower, but easy to follow. Click to switch to the next one; the route on screen is planned again.", "/gn style", right = "back to Balanced" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "style balanced" or "style next") end,
     lit = function() return GN.Search.StyleName() ~= "balanced" end },
@@ -245,6 +246,7 @@ function Bar.Update()
   for _, b in ipairs(buttons) do
     local def = b.def
     local on = def.lit and def.lit() or false
+    if def.textf then b.text:SetText(def.textf()) end
     local c = COLORS[def.group] or COLORS.path
     if on then
       local k = (def.pulse and pulse) and 0.6 or 1

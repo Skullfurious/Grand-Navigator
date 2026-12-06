@@ -258,7 +258,7 @@ local function plan(first)
     local kept = not first and not res.ok and GN.lastRoute and GN.lastRoute.ok and GN.lastRoute.points and #GN.lastRoute.points > 1
       and GN.lastRoute.goalKey == d.map .. ":" .. d.x .. ":" .. d.y and (d.misses or 0) < 6
     if res.ok then
-      if first or took > 0.5 then Nav.Status("done", format("Route ready: %.0f yd (%.1f s)", res.length, took)) else Nav.Status(nil) end
+      if first or took > 0.5 then Nav.Status("done", format("Route ready: %.0f yd (%.1f s), %s style", res.length, took, GN.Search.StyleName(o1.style))) else Nav.Status(nil) end
     elseif not kept then
       Nav.Status("fail", format("No walking route (%s) after %.1f s", tostring(res.reason), took))
     end
@@ -295,7 +295,7 @@ local function plan(first)
       GN.lastRoute = res
       GN.API.Fire("route", GN.API.Current())
       if first then
-        P("route: %.0f yd, %d points%s", res.length, #res.points, res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
+        P("route: %.0f yd, %d points, %s style%s", res.length, #res.points, GN.StyleTag(), res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
       end
       if res.partial and res.partial > 3 then
         d.nearest = true -- later plans for this pin end at the closest spot too, and arriving there ends the route

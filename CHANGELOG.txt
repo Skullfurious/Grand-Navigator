@@ -3,6 +3,8 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- The route style is named in chat with every new route ("route: 1209 yd, 34 points, ROADS style", the style in its own colour), the Style button shows the style in use, and the route-ready status names it.
+- /gn auto runs a focused list of tests (left-click on Auto tests); /gn auto full (right-click) runs everything; /gn auto <words> runs the tests whose names contain the words.
 - Routing over both continents (Eastern Kingdoms and Kalimdor) on a baked navmesh, with a tile graph for instant reachability checks and a baked shortcut table for very long routes.
 - Trip planner: flights (discovered flight masters only), boats, zeppelins, the Deeprun Tram, lifts and portals, with expected waits. A far destination is checked against a trip and the faster option is followed leg by leg.
 - Road preference: painted roads cost less than bare ground, so long routes follow roads where roads exist.

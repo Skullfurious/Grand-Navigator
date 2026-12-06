@@ -3,9 +3,11 @@
 -- has a number or a yes/no behind it. The same file runs offline in the test harness (gn-tools/harness/auto_run.py), so a change can be checked there
 -- before it is played in game.
 --
---   /gn auto            the quick tests (a minute or two)
---   /gn auto full       also the slow routes and the watchdog test
+--   /gn auto            the focused list (Auto.focus below: the tests the current work needs, with in-game timings); left-click on the bar button
+--   /gn auto full       every test, the slow routes and the watchdog test too; right-click on the bar button
+--   /gn auto quick      everything but the slow tests (a minute or two)
 --   /gn auto <group>    only data, engine, jobs, nav, api, trip, edge, options, report or env
+--   /gn auto <words>    every test whose group or name contains the words (for example /gn auto gnomeregan)
 --   /gn auto list       the tests
 --
 -- Groups: data (what is loaded), engine (routes with recorded lengths and step counts, partial routes, the search deadline), jobs (frame slicing, cancel,
@@ -28,6 +30,13 @@ local P = GN.Print
 -- Registering tests --------------------------------------------------------------------------------------------------------------
 -- def(group, name, fn, slow): fn(t) runs in its own coroutine inside a job, so it may t.wait() and call anything that yields.
 local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group = group, name = name, fn = fn, slow = slow } end
+
+-- The focused list ------------------------------------------------------------------------------------------------------------------
+-- What a plain /gn auto (and a left-click on the bar's Auto tests button) runs: every test whose "group / name" contains one of these words (lower case).
+-- It is changed to whatever the work in hand needs checked in game; /gn auto full runs everything. An empty list runs the quick set.
+Auto.focus = {
+  "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
+}
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
 local CASES = {
@@ -427,10 +436,13 @@ def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh 
   local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
   for _, style in ipairs({ "fastest", "balanced", "roads" }) do
     GN.Search.trace = {}
+    local t0, kb0 = clock(), collectgarbage("count")
     local r = GN.Search.Find(0, from, to, { style = style, nearest = true })
+    local ms = clock() - t0
     local steps = 0
     for _, e in ipairs(GN.Search.trace) do steps = steps + (e.steps or 0) end
     GN.Search.trace = nil
+    t.info("%s: %.0f ms wall clock, %d steps, %.0f yd, Lua memory %+.0f MB", style, ms, steps, r.length or 0, (collectgarbage("count") - kb0) / 1024)
     if t.check(r.ok and not r.partial, style .. ": the route reaches the goal", (not r.ok) and tostring(r.reason) or (r.partial and format("%.0f yd short", r.partial)) or nil) then
       t.check(r.length <= straight * 1.4, style .. ": no more than 40% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
       t.check(steps <= 120000, style .. ": in a bounded number of search steps", tostring(steps))
@@ -2925,6 +2937,31 @@ def("options", "falls switched off in old saved options are turned on once, and 
   t.check(Test.opts.drops == true, "with no saved options nothing changes", tostring(Test.opts.drops))
 end)
 
+def("options", "the route style is named on the Style button and in the chat tag, and the focused list matches tests", function(t)
+  local S, Bar = GN.Search, GN.Bar
+  local db = GN.DB()
+  local saved = db.opts.style
+  t.cleanup(function() db.opts.style = saved; if Bar and Bar.Update then pcall(Bar.Update) end end)
+  if Bar and Bar.buttons and #Bar.buttons == 0 and Bar.Build then pcall(Bar.Build) end
+  local btn
+  for _, b in ipairs(Bar and Bar.buttons or {}) do if b.def and b.def.id == "style" then btn = b end end
+  for _, name in ipairs(S.STYLE_ORDER) do
+    S.SetStyle(name)
+    local tag = GN.StyleTag()
+    t.check(tag:upper():find(name:upper(), 1, true) ~= nil, name .. ": the chat tag names the style", tag)
+    if btn then
+      t.check(btn.def.textf():lower() == name, name .. ": the Style button names the style", btn.def.textf())
+    end
+  end
+  local words = 0
+  for _, w in ipairs(Auto.focus) do
+    local hit = false
+    for _, tst in ipairs(Auto.tests) do if (tst.group .. " / " .. tst.name):lower():find(w, 1, true) then hit = true break end end
+    t.check(hit, "the focused word '" .. w .. "' matches a test")
+    words = words + 1
+  end
+end)
+
 def("options", "waypoints: placing, undoing, saving and re-routing under each switch", function(t)
   local Test, db = GN.Test, GN.DB()
   if not (Test and Test.Place and Test.SetOpt) then return t.skip("waypoint mode is not loaded") end
@@ -3215,24 +3252,30 @@ local function buildReport(results, secs, selection)
   return table.concat(out, "\n"), counts
 end
 
--- Auto.Run(selection, done): selection is nil or "quick" (everything but the slow tests), "full", or a group name. done(text, counts) is called at the end.
+-- Auto.Run(selection, done): selection is nil (the focused list), "focus", "quick" (everything but the slow tests), "full", a group name, or words found in test names. done(text, counts) is called at the end.
 function Auto.Run(selection, done)
   if running then return P("automatic tests are already running") end
   GN.ProfReset()
   local blocked, why = GN.Restricted()
   if blocked then return P("automatic tests cannot run in %s: the client hides the player's position there", why == "combat" and "combat" or "an instance") end
-  selection = (selection and selection ~= "") and selection:lower() or "quick"
+  selection = (selection and selection ~= "") and selection:lower() or (#Auto.focus > 0 and "focus" or "quick")
   local isGroup = false
   for _, g in ipairs(Auto.groups) do if g == selection then isGroup = true end end
-  if selection ~= "quick" and selection ~= "full" and not isGroup then return P("unknown selection '%s': quick, full, or one of %s", selection, table.concat(Auto.groups, ", ")) end
+  local words
+  if selection == "focus" then words = Auto.focus
+  elseif selection ~= "quick" and selection ~= "full" and not isGroup then words = { selection } end
   local list = {}
   for _, tst in ipairs(Auto.tests) do
-    if isGroup then
+    if words then
+      local head = (tst.group .. " / " .. tst.name):lower()
+      for _, w in ipairs(words) do if head:find(w, 1, true) then list[#list + 1] = tst break end end
+    elseif isGroup then
       if tst.group == selection then list[#list + 1] = tst end
     elseif selection == "full" or not tst.slow then
       list[#list + 1] = tst
     end
   end
+  if #list == 0 then return P("no automatic test matches '%s' (/gn auto list shows them; groups: %s)", selection, table.concat(Auto.groups, ", ")) end
   running = true
   Auto.last = nil
   progress = { done = 0, total = #list, group = "", name = "starting", pass = 0, warn = 0, fail = 0, t0 = GetTime() }
@@ -3283,7 +3326,7 @@ function Auto.Run(selection, done)
 end
 
 function Auto.List()
-  P("automatic tests (* = only in /gn auto full):")
+  P("automatic tests (* = only in /gn auto full; the focused list, run by /gn auto: %s):", table.concat(Auto.focus, ", "))
   for _, g in ipairs(Auto.groups) do
     local n, names = 0, {}
     for _, tst in ipairs(Auto.tests) do if tst.group == g then n = n + 1; names[#names + 1] = tst.name .. (tst.slow and "*" or "") end end
