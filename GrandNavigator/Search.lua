@@ -288,7 +288,6 @@ local function findOnce(map, from, to, opts)
         if total < bestTotal then bestTotal, bestKey, bestGoal = total, key, goal end
       end
       local steepU = Mesh.Steep(t, p)
-      local hardHere = Mesh.Hard(t, p)
       -- on a steep polygon, going down only: an edge point can only be refused when the polygon reaches above the state's height
       local reachesUp = steepU and not climb and Mesh.Plane(t, p)[7] > az[key] + 0.01
       local curRun -- the height where the run of hard polygons this state is in began (found once, when a neighbour needs it)
@@ -333,11 +332,11 @@ local function findOnce(map, from, to, opts)
             touch(tw)
             -- the same edge point seen from the neighbour: the same height inside this tile (across a tile border the two tiles' own vertices decide)
             local zW = widx == tIdx and zEdge or nil
-            -- A run of hard polygons may rise or fall MAX_STEEP_RUN in all. The height of the neighbour is only worked out when its vertices do not already
+            -- A run of steep polygons (50 degrees and more; ground of 40 to 50 degrees is walkable and only costs HARD_COST) may rise or fall MAX_STEEP_RUN in all. The height of the neighbour is only worked out when its vertices do not already
             -- lie within that distance of the run's start (the height at the shared edge cannot be outside them); a run's start height is found when
             -- the next state needs it, not when the run is entered.
             local runZ, tooLong
-            if hardHere and Mesh.Hard(tw, pw) then
+            if steepU and Mesh.Steep(tw, pw) then
               if not curRun then curRun = rz[key] or Mesh.Height(t, p, kx, ky) end
               runZ = curRun
               local plw = Mesh.Plane(tw, pw)
@@ -349,7 +348,8 @@ local function findOnce(map, from, to, opts)
               local steepW = Mesh.Steep(tw, pw) and not climb
               local z = steepW and (zW or Mesh.Height(tw, pw, mx, my)) or nil
               local wl = wf
-              if climb and steepU and (zEdge or Mesh.Height(t, p, mx, my)) > Mesh.Height(t, p, kx, ky) + 0.05 then wl = wf * climb end
+              local climbing = false -- a climb of steep ground (not the road premium, which also changes the cost of a yard)
+              if climb and steepU and (zEdge or Mesh.Height(t, p, mx, my)) > Mesh.Height(t, p, kx, ky) + 0.05 then wl, climbing = wf * climb, true end
               if roadOn and not water then wl = wl * Roads.Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5, detour) end
               local nd = gv + sqrt((kx - mx) ^ 2 + (ky - my) ^ 2) * wl
               local wk = stateKey(w, z, steepW)
@@ -362,7 +362,7 @@ local function findOnce(map, from, to, opts)
                 if z then az[wkey] = z elseif az[wkey] then az[wkey] = nil end
                 if via[wkey] then via[wkey] = nil end
                 if runZ then rz[wkey] = runZ elseif rz[wkey] then rz[wkey] = nil end
-                if wl ~= wf then climbedTo[wkey] = true elseif climbedTo[wkey] then climbedTo[wkey] = nil end
+                if climbing then climbedTo[wkey] = true elseif climbedTo[wkey] then climbedTo[wkey] = nil end
                 push(heap, wkey, nd + H(mx, my), nd)
               end
             end
@@ -432,11 +432,11 @@ local function findOnce(map, from, to, opts)
     local i = 1
     while i <= #chain do
       local ti, pi = Mesh.Of(map, sgid[chain[i]])
-      if ti and Mesh.Hard(ti, pi) then
+      if ti and Mesh.Steep(ti, pi) then
         local j = i
         while j + 1 <= #chain do
           local tn, pn = Mesh.Of(map, sgid[chain[j + 1]])
-          if tn and Mesh.Hard(tn, pn) then j = j + 1 else break end
+          if tn and Mesh.Steep(tn, pn) then j = j + 1 else break end
         end
         local gids = {}
         for q = i, j do gids[#gids + 1] = sgid[chain[q]] end
@@ -849,8 +849,10 @@ local function findImpl(map, from, to, opts)
       end
       if climbing then
         -- only the way round is searched: the climbing route is already in hand (running the whole pipeline again repeated it)
-        local o = solve({ steepUp = false, limit = 3 * (opts.limit or Search.defaults.limit), ceil = ceilFor(climbing.length) })
-        if o.ok and o.length <= climbing.length * CLIMB_GAIN then return o end
+        -- The way round has no corridor to keep it in, and when there is none it only stops at its limit: 450000 steps from Ironforge to Dun Morogh
+        -- (116 tiles decoded, 1.1 GB of Lua memory, a freeze in game) with no answer. It gets twice the steps the climbing search needed.
+        local o = solve({ steepUp = false, limit = min(3 * (opts.limit or Search.defaults.limit), max(40000, 2 * (climbing.expansions or 0))), ceil = ceilFor(climbing.length) })
+        if o.ok and not o.partial and o.length <= climbing.length * CLIMB_GAIN then return o end -- (a way round that stops short is not an answer)
         return climbing
       end
     end
@@ -869,10 +871,13 @@ local function findImpl(map, from, to, opts)
   if (c.climbs or 0) == 0 then return c end
   -- a route that climbs more than a few steep faces is a mountain crossing: the walk round it may be several times longer, so it gets a larger search before the
   -- climb is believed (Searing Gorge to Ironforge climbed 23 cliff faces to save 2000 yards)
-  local oLimit = min(opts.limit or Search.defaults.limit, 12 * (c.expansions or 0) + 5000)
-  if (c.climbs or 0) > 4 then oLimit = max(oLimit, 3 * (opts.limit or Search.defaults.limit)) end
+  local oLimit = min(opts.limit or Search.defaults.limit, 4 * (c.expansions or 0) + 5000)
+  -- (a mountain: more than four faces and a real height in all; eight short ramps that rise 28 yd together are not)
+  local rise = 0
+  for _, run in ipairs(c.climbRuns or {}) do rise = rise + run.rise end
+  if (c.climbs or 0) > 4 and rise > 60 then oLimit = max(oLimit, 3 * (opts.limit or Search.defaults.limit)) end
   local o = solve({ steepUp = false, limit = oLimit, ceil = ceilFor(c.length) })
-  if o.ok and o.length <= c.length * CLIMB_GAIN then return o end
+  if o.ok and not o.partial and o.length <= c.length * CLIMB_GAIN then return o end -- (a way round that stops short is not an answer: the climbing route reaches the goal)
   -- the climbing route stands: take the hillsides out of it (the first search had none banned)
   local bad = false
   for _, run in ipairs(c.climbRuns or {}) do if run.rise > MAX_STEEP_RUN then bad = true break end end

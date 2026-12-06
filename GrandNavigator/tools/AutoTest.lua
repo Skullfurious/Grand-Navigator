@@ -38,7 +38,7 @@ local CASES = {
   { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 817, 1025 },
   { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1302, 4328 },
   { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4071, 1018 },
-  { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3101, 45280 },
+  { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3002, 45280 },
   { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2475, 121675, slow = true },
   { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 5664, 38211, slow = true },
   { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5246, 85436, slow = true },
@@ -369,6 +369,26 @@ def("engine", "a route heads toward its goal from the first yards and does not z
         if off > math.pi then off = 2 * math.pi - off end
         t.check(off < math.rad(50), style .. ": the first 60 yd lead within 50 degrees of the goal", format("%.0f degrees", math.deg(off)))
       end
+    end
+  end
+end)
+
+def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh to the Gnomeregan quest)", function(t)
+  -- (-5151.7, -148) to (-4925.5, 827.9): 1002 yd in a line. Polestar, SPF and PathLab walk it in 1274 to 1326 yd over hills of 40 to 50 degrees that rise 15 to
+  -- 25 yd in a run. The run limit (MAX_STEEP_RUN, 20 yd) was applied to every polygon of 40 degrees or more, so every way over them was banned: the route was
+  -- 3250 yd round by the west coast (12 s offline) and in game the search ran out of steps and ended 250 yd short, after 450000 steps and 1 GB of tiles.
+  -- The limit belongs to polygons of 50 degrees and more (the client's walkable limit); 40 to 50 degrees only costs HARD_COST.
+  local from, to = { x = -5151.68, y = -148.05 }, { x = -4925.5, y = 827.9 }
+  local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
+  for _, style in ipairs({ "fastest", "balanced", "roads" }) do
+    GN.Search.trace = {}
+    local r = GN.Search.Find(0, from, to, { style = style, nearest = true })
+    local steps = 0
+    for _, e in ipairs(GN.Search.trace) do steps = steps + (e.steps or 0) end
+    GN.Search.trace = nil
+    if t.check(r.ok and not r.partial, style .. ": the route reaches the goal", (not r.ok) and tostring(r.reason) or (r.partial and format("%.0f yd short", r.partial)) or nil) then
+      t.check(r.length <= straight * 1.4, style .. ": no more than 40% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
+      t.check(steps <= 120000, style .. ": in a bounded number of search steps", tostring(steps))
     end
   end
 end)
@@ -2835,6 +2855,29 @@ def("options", "trips between the main towns are sound, and reachable both ways"
   t.check(#bad == 0, format("%d trips between towns: legs join, times add up, ends match", total), #bad > 0 and table.concat(bad, "; ") or nil)
   t.info("%d of %d trips found", okN, total)
   if #warns > 0 then t.warn("%d pairs differ by direction: %s", #warns, table.concat(warns, "; ")) end
+end)
+
+def("options", "falls switched off in old saved options are turned on once, and stay as the player sets them", function(t)
+  local Test, db = GN.Test, GN.DB()
+  if not (Test and Test.LoadOpts) then return t.skip("waypoint mode is not loaded") end
+  local savedTest = db.opts.test
+  local savedOpts = { cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater }
+  t.cleanup(function()
+    db.opts.test = savedTest
+    Test.opts.cliffs, Test.opts.drops, Test.opts.noWater = savedOpts.cliffs, savedOpts.drops, savedOpts.noWater
+  end)
+  -- options saved before the mark existed: drops false (the Drops button tried once while testing) kept every route from using falls and the pit jump
+  db.opts.test = { on = false, cliffs = false, drops = false, noWater = false }
+  Test.LoadOpts()
+  t.check(Test.opts.drops == true and db.opts.test.dropsOn == true, "old saved options with drops off are turned on", tostring(Test.opts.drops))
+  -- the player switches them off afterwards: kept
+  db.opts.test.drops = false
+  Test.LoadOpts()
+  t.check(Test.opts.drops == false, "a switch made after that stays off", tostring(Test.opts.drops))
+  db.opts.test = nil
+  Test.opts.drops = true
+  Test.LoadOpts()
+  t.check(Test.opts.drops == true, "with no saved options nothing changes", tostring(Test.opts.drops))
 end)
 
 def("options", "waypoints: placing, undoing, saving and re-routing under each switch", function(t)

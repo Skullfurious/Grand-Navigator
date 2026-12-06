@@ -39,7 +39,7 @@ local function saveState()
   local pts = {}
   for i, w in ipairs(Test.wps) do pts[i] = { x = w.x, y = w.y, z = w.z, layer = w.layer, layers = w.layers, src = w.src, size = w.size } end
   db.opts.draft = { map = Test.wps[1] and Test.wps[1].map, points = pts }
-  db.opts.test = { on = Test.on, cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater }
+  db.opts.test = { on = Test.on, cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater, dropsOn = true }
 end
 
 local function label(w, i)
@@ -501,12 +501,18 @@ function Test.Toggle(on)
   if GN.Bar and GN.Bar.Update then GN.Bar.Update() end
 end
 
-GN.On("PLAYER_LOGIN", function()
+-- Reads the saved route options. Falls were switched off in the saved options of anyone who had tried the Drops button while testing, and stayed off for
+-- every route (the pit jump, the baked drops): the switch is turned on once, by the `dropsOn` mark, and kept as the player sets it after that.
+function Test.LoadOpts()
   local db = GN.DB()
   local o = db.opts.test
   if o then
+    if not o.dropsOn then o.dropsOn = true; o.drops = true end
     Test.opts.cliffs, Test.opts.drops, Test.opts.noWater = o.cliffs and true or false, o.drops ~= false, o.noWater and true or false
   end
+end
+GN.On("PLAYER_LOGIN", function()
+  Test.LoadOpts()
   Test.InstallHooks()
   -- test mode and the waypoint path are no longer restored at login; clicks always start a new route
 end)
