@@ -34,7 +34,7 @@ local CASES = {
   { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 890, 529 },
   { "Duskwood ore on a hill", 0, -10960, -192, -10935, -128, 98, 289 },
   { "Log case 4", 0, -10314, 531, -10323, 488, 44, 3 },
-  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 207, 1119 },
+  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 142, 1119 },
   { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 817, 1025 },
   { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1302, 4328 },
   { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4071, 1018 },
@@ -205,6 +205,40 @@ def("data", "tile decode", function(t)
   t.check(bad == 0, "link edges lie on both polygons and the edge height is about the mean of its ends", format("%d bad of %d links (%d inside the tile)", bad, checked, nearTile))
 end)
 
+def("data", "bridges: a thin polygon joins the two polygons either side of a gap, and a bridge for changed data is left out", function(t)
+  local M = GN.Mesh
+  local list = M.bridges and M.bridges[0]
+  if not list then return t.skip("no bridges for map 0") end
+  local key, bl
+  for k, v in pairs(list) do key, bl = k, v break end
+  local b = bl[1]
+  local function bridgePoly(tile)
+    -- the polygon of the tile whose first corner is the bridge's first corner
+    for p = tile.np, math.max(1, tile.np - 60), -1 do
+      local v = tile.pi[tile.ps[p]]
+      if abs(tile.vx[v] - b.v[1]) < 0.01 and abs(tile.vy[v] - b.v[2]) < 0.01 and tile.ps[p + 1] - tile.ps[p] == 4 then return p end
+    end
+  end
+  M.Drop(0)
+  local tile = M.Tile(0, b.r, b.c)
+  local q = tile and bridgePoly(tile)
+  if not t.check(q, "the tile has the bridge as an extra polygon", tile and (tile.np .. " polygons") or "no tile") then return end
+  local function linked(p, target)
+    for k = tile.ls[p], tile.ls[p + 1] - 1 do if tile.nb[k] == tile.idx * 65536 + target then return true end end
+    return false
+  end
+  t.check(linked(b.a, q) and linked(b.b, q) and linked(q, b.a) and linked(q, b.b), "it is linked both ways to the polygons it joins", "q " .. tostring(q))
+  t.check(not M.Cliff(tile, q) and not M.Steep(tile, q) and abs(M.Height(tile, q, (b.v[1] + b.v[7]) / 2, (b.v[2] + b.v[8]) / 2) - b.v[3]) < 3, "it is flat ground the planner may use")
+  -- a bridge made for other data (the polygon is not where it was) is left out
+  local saved = b.ca[1]
+  b.ca[1] = saved + 5
+  M.Drop(0)
+  local tile2 = M.Tile(0, b.r, b.c)
+  b.ca[1] = saved
+  M.Drop(0)
+  t.check(tile2 and tile2.np == tile.np - 1, "a bridge whose polygon has moved is skipped", tile2 and (tile2.np .. " against " .. tile.np) or "no tile")
+end)
+
 def("data", "the tile cache is shared by all maps", function(t)
   local M = GN.Mesh
   local before = 0
@@ -371,6 +405,17 @@ def("engine", "a route heads toward its goal from the first yards and does not z
       end
     end
   end
+end)
+
+def("engine", "a gap in the baked mesh that other engines walk across is bridged (Felwood corpse route)", function(t)
+  -- Kalimdor (6087.6, -1288.7) to (7016.1, -2111.5): 1241 yd in a line. The mesh has no polygon across an 11 yd stretch at (6097, -1310): the route was 1923 yd
+  -- round it, PathLab's 1399. Bridges.lua lays a thin polygon across gaps like it (made from the other engines' routes by gn-tools/harness/bridges).
+  local from, to = { x = 6087.6, y = -1288.7 }, { x = 7016.1, y = -2111.5 }
+  local r = GN.Search.Find(1, from, to, {})
+  if not t.check(r.ok, "the route comes back", (not r.ok) and tostring(r.reason) or nil) then return end
+  t.check(r.length <= 1650, "and is no more than 33% longer than the straight line", format("%.0f yd of 1241", r.length))
+  local a = GN.Audit and GN.Audit.Path and GN.Audit.Path(1, r.points)
+  if a then t.check(a.off == 0, "every yard of it lies on the mesh, the bridge included", tostring(a.off) .. " off of " .. tostring(a.samples)) end
 end)
 
 def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh to the Gnomeregan quest)", function(t)

@@ -88,6 +88,7 @@ All run without the game, with Lua 5.1 through lupa, against the real addon file
 | `bench/bench_ab.py run NAME "lua" [map]`, `report [NAME ...]` | A/B test of a routing constant without editing the addon: the Lua snippet runs after load (for example `GrandNavigator.Roads.DETOUR = 0.3`), results are saved per variant and compared on length, turns, steps and time. |
 | `static_audit.py` | Syntax, unused locals, functions that nothing calls, files named in the TOC and files missing from it. |
 | `globals_audit.py` | Every global the addon writes while loading; only `GrandNavigator`, `GrandNavigatorAPI`, `GrandNavigatorDB` and the slash command names are allowed. |
+| `bridges/find_bridges.py scan\|build\|verify` | Finds gaps in the mesh from the other engines' routes and writes `Bridges.lua`; run after a new bake, then the gate and the automatic tests. |
 | `fuzz.py` | NaN, infinity, text, tables, functions and huge values into every public API call and the slash commands; none may throw. |
 | `memcost.py` | Lua memory and load time per file, to find what costs the most. |
 | `docs_check.py` | Commands, API calls, saved options, saved variables and modules against the documentation. |
