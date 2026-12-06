@@ -319,24 +319,33 @@ def("engine", "step limits and deadlines the caller names are kept", function(t)
   t.check(nan.limit == nil, "NaN is still dropped", tostring(nan.limit))
 end)
 
-def("engine", "a goal in a closed pit is answered without searching the world", function(t)
-  -- Eastern Kingdoms (-9147, 306) to (-9288, 296): 141 yd, the goal in a pit of four polygons whose walls are too steep to climb and that no drop lands in.
-  -- It took 450000 steps (4 s of work) to end 6 yd short, and without `nearest` 150000 to say "limit".
+def("engine", "a goal in a small closed pit is reached by a jump from the rim, without searching the world", function(t)
+  -- Eastern Kingdoms (-9147, 306) to (-9288, 296): 141 yd, the goal in a pit of four polygons about 2 to 4 yd below the ground around it, whose walls are too
+  -- steep to climb and that no baked drop lands in. It took 450000 steps (4 s of work) to end 6 yd short; now the route runs to the rim and ends with a fall.
   local from, to = { x = -9147.1, y = 305.9 }, { x = -9287.7, y = 295.5 }
-  local plain = GN.Search.Find(0, from, to, {})
-  t.check(not plain.ok and plain.reason == "unreachable" and plain.enclosed, "without `nearest` it is refused at once as unreachable", tostring(plain.reason) .. " " .. tostring(plain.expansions))
   GN.Search.trace = {}
-  local r = GN.Search.Find(0, from, to, { nearest = true })
+  local r = GN.Search.Find(0, from, to, {})
   local steps = 0
   for _, e in ipairs(GN.Search.trace) do steps = steps + (e.steps or 0) end
   GN.Search.trace = nil
-  if not t.check(r.ok, "with `nearest` a route to the rim comes back", (not r.ok) and tostring(r.reason) or nil) then return end
-  t.check(r.enclosed and r.partial and r.partial > 2 and r.partial < 12, "it ends a few yards short and says so", r.partial and format("%.1f yd", r.partial) or "no partial")
+  if not t.check(r.ok, "the route comes back without `nearest`", (not r.ok) and tostring(r.reason) or nil) then return end
+  local n = #r.points
+  local drop, land = r.points[n - 1], r.points[n]
+  t.check(r.enclosed and not r.partial and r.jumped and r.jumped > 0 and r.jumped <= 10, "it ends with a jump onto the goal", tostring(r.jumped))
+  t.check(drop and land and drop.kind == "drop" and land.kind == "land", "the last two points are the ledge and the landing", tostring(drop and drop.kind) .. " " .. tostring(land and land.kind))
+  t.check(land and sqrt((land.x - to.x) ^ 2 + (land.y - to.y) ^ 2) < 1.5, "the landing is the goal", land and format("%.1f yd off", sqrt((land.x - to.x) ^ 2 + (land.y - to.y) ^ 2)))
   t.check(not r.limited, "and does not claim the limit ended it", tostring(r.limited))
   t.check(steps <= 100000, "in far fewer steps than before (450000)", tostring(steps))
+  local a = GN.Audit and GN.Audit.Path and GN.Audit.Path(0, r.points)
+  if a then t.check(a.off == 0, "every yard of the walk and both ends of the fall lie on the mesh", tostring(a.off) .. " off of " .. tostring(a.samples)) end
+  -- with falls switched off the pit stays closed: refused, or a route to the rim that says it ends short
+  local plain = GN.Search.Find(0, from, to, { drops = false })
+  t.check(not plain.ok and plain.reason == "unreachable" and plain.enclosed, "with drops off it is refused at once as unreachable", tostring(plain.reason))
+  local near = GN.Search.Find(0, from, to, { drops = false, nearest = true })
+  t.check(near.ok and near.enclosed and near.partial and near.partial > 2 and near.partial < 12, "with drops off and `nearest` it ends a few yards short and says so", near.partial and format("%.1f yd", near.partial) or "no partial")
   -- a goal that is not enclosed is not touched: Stormwind to Goldshire
   local sw = GN.Search.Find(0, { x = -8800, y = 600 }, { x = -9460, y = 63 }, {})
-  t.check(sw.ok and not sw.enclosed and not sw.partial, "an ordinary route is unaffected", (not sw.ok) and tostring(sw.reason) or nil)
+  t.check(sw.ok and not sw.enclosed and not sw.partial and not sw.jumped, "an ordinary route is unaffected", (not sw.ok) and tostring(sw.reason) or nil)
 end)
 
 def("engine", "a route that needs more than the default step limit is not called cut off", function(t)

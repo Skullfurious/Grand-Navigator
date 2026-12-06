@@ -125,6 +125,7 @@ end
 local GOAL_LOWER_PENALTY = 40
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
+local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the bake allows 14.57) and the rim is within this many yards across
 local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in all (stairs and ramps); more is a hillside or a wall
 -- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
 -- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
@@ -727,12 +728,26 @@ local function findImpl(map, from, to, opts)
           end
         end
         if best then
-          if not opts.nearest then return { ok = false, reason = "unreachable", enclosed = true, ms = 0, expansions = 0 } end
+          -- A small pit is entered by a jump from its rim: the route runs to the rim and ends with a fall onto the goal (kind "drop" then "land", as for a
+          -- baked drop). Search.Find adds the last two points once the route is finished. A deep pit, or one with no rim close enough, is not jumped into.
+          local goal
+          for _, gl in ipairs(goals) do
+            if patch[gl.gid] and (not goal or gl.d < goal.d) then goal = gl end
+          end
+          local dropsOn = opts.drops
+          if dropsOn == nil then dropsOn = Search.defaults.drops end
+          local across = sqrt((best.x - to.x) ^ 2 + (best.y - to.y) ^ 2)
+          local fall = goal and ((best.z or 0) - (goal.z or 0))
+          local jump = dropsOn and goal and fall > 0 and fall <= JUMP_MAX_FALL and across <= JUMP_MAX_RUN
+          if not jump and not opts.nearest then return { ok = false, reason = "unreachable", enclosed = true, ms = 0, expansions = 0 } end
           -- the rim is open ground, so a plain search reaches it quickly; the one that falls back to the closest explored spot only runs if that fails
           local rim = { x = best.x, y = best.y, z = best.z }
           local r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false, nearest = false }))
-          if not r.ok then r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false })) end
-          if r.ok then r.partial = sqrt((best.x - to.x) ^ 2 + (best.y - to.y) ^ 2); r.enclosed = true end
+          if not r.ok and opts.nearest then r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false })) end
+          if r.ok then
+            r.enclosed = true
+            if jump and not r.partial then r.jump = { x = goal.x, y = goal.y, z = goal.z } else r.partial = across end
+          end
           return r
         end
       end
@@ -890,5 +905,25 @@ function Search.Find(map, from, to, opts)
   if opts then opts = Search.SaneOpts(opts) end
   local r = findImpl(map, from, to, opts)
   if r.finish then r.finish() end
+  if r.jump then Search.AddJump(r, to) end
   return r
+end
+
+-- The last leg of a route to a goal in a small closed pit: a fall from the last point (the rim) onto the goal. The route's own end becomes the "drop" point and
+-- the goal the "land" point, so the line is not drawn between them and the length counts only the walk. When the fall turns out too deep after the route was
+-- smoothed, the route ends at the rim as a route to the nearest open ground does (partial yards short).
+function Search.AddJump(r, to)
+  local jump, pts = r.jump, r.points
+  r.jump = nil
+  local last = pts and pts[#pts]
+  if not last then return end
+  local dx, dy, dz = jump.x - last.x, jump.y - last.y, jump.z - last.z
+  if -dz > JUMP_MAX_FALL + 1 or dz > 0 or dx * dx + dy * dy > (JUMP_MAX_RUN + 1) ^ 2 then
+    r.partial = sqrt(dx * dx + dy * dy)
+    return
+  end
+  last.kind = "drop"
+  pts[#pts + 1] = { x = jump.x, y = jump.y, z = jump.z, kind = "land" }
+  r.length3d = (r.length3d or r.length or 0) + sqrt(dx * dx + dy * dy + dz * dz)
+  r.jumped = -dz
 end
