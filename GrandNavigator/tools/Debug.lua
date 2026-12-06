@@ -544,13 +544,13 @@ function Debug.Diag()
   end)
 end
 
--- Bad route report ---------------------------------------------------------------------------------------------------------------
--- One press when the engine sends you somewhere you cannot walk: records where you are, which way you face, the floor state, the
+-- Route info report ---------------------------------------------------------------------------------------------------------------
+-- One press to write down the route for reference (also when it cannot be walked): records where you are, which way you face, the floor state, the
 -- route on screen (every point), what the mesh is under you, around you and at the next route points, and whether the straight
 -- line to the next point stays on the mesh. Opens as text and is saved to GrandNavigatorDB.bad (last 20) for offline analysis.
 local function deg(rad) return rad * 180 / math.pi end
 
--- A general health snapshot: what is loaded, what is being followed, the recent decisions. Used by /gn status, the Status button and every bad-route report.
+-- A general health snapshot: what is loaded, what is being followed, the recent decisions. Used by /gn status, the Status button and every route info report.
 function Debug.StatusLines()
   local out = {}
   local function L(f, ...) out[#out + 1] = format(f, ...) end
@@ -597,14 +597,14 @@ function Debug.StatusLines()
   return out
 end
 
-function Debug.BadRoute(note)
+function Debug.RouteInfo(note)
   local map, px, py = GN.PlayerWorld()
-  if not map then return P("bad route: no player position") end
+  if not map then return P("route info: no player position") end
   GN.Run(function()
     local out, rec = {}, { at = date("%Y-%m-%d %H:%M:%S"), note = note, map = map, x = r1(px), y = r1(py) }
     local function L(fmt, ...) out[#out + 1] = select("#", ...) > 0 and format(fmt, ...) or fmt end
     local v, b, _, toc = GetBuildInfo()
-    L("Grand Navigator BAD ROUTE report  %s  v%s  client %s build %s", rec.at, GN.version, tostring(v), tostring(b))
+    L("Grand Navigator ROUTE INFO report  %s  v%s  client %s build %s", rec.at, GN.version, tostring(v), tostring(b))
     if note and note ~= "" then L("note: %s", note) end
     for _, line in ipairs(Debug.StatusLines()) do L("%s", line) end
     -- player
@@ -829,9 +829,9 @@ function Debug.BadRoute(note)
     db.bad[#db.bad + 1] = rec
     while #db.bad > 20 do table.remove(db.bad, 1) end
     GN.Log("badroute", { map = map, x = rec.x, y = rec.y, facingCW = rec.facingCW, note = note, floorKnown = fs.known, routePoints = route and route.points and #route.points or 0, offRoute = rec.next and rec.next.dist })
-    GN.ShowText("Grand Navigator: bad route report (Ctrl+A, Ctrl+C to copy; also saved)", text)
-    P("bad route report saved (%d lines). It is in the copy window and in GrandNavigatorDB.bad: /reload so Claude can read it", #out)
-  end, function(ok, err) if not ok then P("bad route report error: %s", tostring(err)) end end)
+    GN.ShowText("Grand Navigator: route info (Ctrl+A, Ctrl+C to copy; also saved)", text)
+    P("route info saved (%d lines). It is in the copy window and in GrandNavigatorDB.bad: /reload so Claude can read it", #out)
+  end, function(ok, err) if not ok then P("route info error: %s", tostring(err)) end end)
 end
 
 -- Slash commands -------------------------------------------------------------------------------------------------------------------

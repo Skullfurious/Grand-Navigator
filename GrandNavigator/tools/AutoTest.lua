@@ -2946,10 +2946,10 @@ def("report", "the bad-route report builds and is saved", function(t)
     db.bad = savedBad
     for i = #db.log, max(1, nLog), -1 do if db.log[i].kind == "badroute" and db.log[i].note == "automatic test" then table.remove(db.log, i) break end end
   end)
-  GN.Debug.BadRoute("automatic test")
+  GN.Debug.RouteInfo("automatic test")
   local got = t.wait(function() return shown ~= nil end, 30)
   if not t.check(got, "the report is produced within 30 s") then return end
-  t.check(shown:find("BAD ROUTE report", 1, true), "it has its heading")
+  t.check(shown:find("ROUTE INFO report", 1, true), "it has its heading")
   t.check(shown:find("note: automatic test", 1, true), "it carries the note")
   t.check(shown:find("position:", 1, true), "it has the position")
   t.check(shown:find("flight paths unlocked", 1, true), "it lists the unlocked flight paths")

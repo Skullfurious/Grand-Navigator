@@ -12,7 +12,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 - **Trip planner.** Flights (only from flight masters the character has discovered), boats, zeppelins, the Deeprun Tram, lifts and portals, with expected waits. A far destination is compared against a trip and the faster one is followed leg by leg.
 - **Map pin routing.** Set a pin on the World Map and the route appears. A pin on ground that cannot be walked to routes to the nearest reachable spot and says how far short it ends.
 - **Floor detection.** The client reports no player height. Grand Navigator infers which layer the player stands on from the mesh, from NPC conversations and from manual anchors.
-- **Test kit.** An action bar, a suite of hard routes, `/diag`, `/debug`, a walk recorder, mesh view and bad-route reports (`docs/TEST_KIT.md`).
+- **Test kit.** An action bar, a suite of hard routes, `/diag`, `/debug`, a walk recorder, mesh view and route info reports (`docs/TEST_KIT.md`).
 
 ## Requirements
 
@@ -87,7 +87,7 @@ A route stays on one map. A `to` on another map gives `reason = "other_map"`; us
 
 | Option | Meaning |
 |---|---|
-| `log = false` | Do not write the route to the saved record (`/gn` bad-route reports). The default is on, which is wasteful for routine calls. |
+| `log = false` | Do not write the route to the saved record (`/gn info` reports). The default is on, which is wasteful for routine calls. |
 | `audit = false` | Skip the sample-by-sample proof that every yard lies on the mesh. The default runs it and takes time on long routes. |
 | `nearest = true` | When the goal cannot be reached, route to the closest reachable spot. The result then has `partial`, the yards short of the goal. |
 | `fromZ`, `toZ` | Heights, when a spot has several floors (a bridge over a road, a city's upper levels). |
@@ -204,7 +204,7 @@ A trip uses flights from the flight masters the character has discovered (a cont
 |---|---|
 | `docs/REFERENCE.md` | Every command, saved variable, saved option, tunable constant (with the A/B results) and message |
 | `docs/ARCHITECTURE.md` | Every module, the data formats, the search rules, the error guard, known gaps, review log |
-| `docs/TEST_KIT.md` | Action bar, test mode, `/diag`, `/debug`, autopath and bad-route reports |
+| `docs/TEST_KIT.md` | Action bar, test mode, `/diag`, `/debug`, autopath and route info reports |
 | `NOTICE.md` | Data sources, third-party code and terms |
 | `CHANGELOG.txt` | Version history |
 | `CLAUDE.md` | Project guide for contributors and coding assistants |

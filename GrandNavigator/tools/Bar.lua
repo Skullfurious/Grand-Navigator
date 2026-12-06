@@ -19,11 +19,11 @@ local function cmd(line) GN.Cmd(line) end
 
 -- Button definitions: label, group, width, tip = { title, text, command, right = "what a right-click does" }, click(btn, mouse), lit() ------
 local DEFS = {
-  { id = "bad", label = "Bad route", group = "debug", w = 66,
-    tip = { "Report a bad route", "Press this when the route on screen cannot be walked. It saves where you stand, which way you face, your floor, every point of the route and the mesh around you, and opens it as text to copy. /reload afterwards so the saved file can be read.", "/gn bad [note]" },
-    click = function() cmd("bad") end },
+  { id = "info", label = "Route info", group = "debug", w = 72,
+    tip = { "Route info", "Writes down the route on screen for reference: it saves where you stand, which way you face, your floor, every point of the route and the mesh around you, and opens it as text to copy. /reload afterwards so the saved file can be read.", "/gn info [note]" },
+    click = function() cmd("info") end },
   { id = "status", label = "Status", group = "debug", w = 48,
-    tip = { "Status", "Prints what is loaded (map data, shortcut table, transport data), the destination, the trip being followed and the last trip checks and searches. The same lines open every bad-route report.", "/gn status" },
+    tip = { "Status", "Prints what is loaded (map data, shortcut table, transport data), the destination, the trip being followed and the last trip checks and searches. The same lines open every route info report.", "/gn status" },
     click = function() cmd("status") end },
   { id = "suite", label = "Test suite", group = "debug", w = 66,
     tip = { "Test suite", "Runs a list of hard routes one by one (cities that are walled in, long walks, flights, boats, trams, water), draws each on the maps, times it and asks whether it is right. Anything wrong gets a note. At the end the whole run is written as a log to copy.", "/gn suite" },

@@ -73,7 +73,7 @@ function Audit.Path(map, points, step)
 end
 
 -- The shape of a route as a walker feels it: bends over 30 degrees, heading change per 100 yd, the share of the line steeper than 20 and 35 degrees,
--- the share on painted road, the climb in yards. Drops are falls, not walks, and are left out. Used by the Bad route report and the tests.
+-- the share on painted road, the climb in yards. Drops are falls, not walks, and are left out. Used by the Route info report and the tests.
 function Audit.Shape(map, points)
   local len, bends, turn, s20, s35, climb, roadN, samples = 0, 0, 0, 0, 0, 0, 0, 0
   local pdx, pdy

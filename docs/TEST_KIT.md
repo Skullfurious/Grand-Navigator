@@ -11,7 +11,7 @@ Every button has a tooltip saying what it does and which slash command it is. Dr
 | Route options (amber) | Cliffs, Drops, Dry, Go, Route, Style, Reset |
 | View (green) | Mesh, Nums |
 | Floor (purple) | Floor, Anchor, Track |
-| Debug (red) | Walk, Debug, Diag, Bad route, Status, Test suite, Log, Export, ?, and four switches that remove a ride kind from trip planning: No flights, No zeppelins, No boats, No tram |
+| Debug (red) | Walk, Debug, Diag, Route info, Status, Test suite, Log, Export, ?, and four switches that remove a ride kind from trip planning: No flights, No zeppelins, No boats, No tram |
 
 ## Test mode and waypoints (`/gn test`)
 With test mode on, **Ctrl+Shift+Left-click** places a waypoint:
@@ -41,7 +41,7 @@ Checks that need nobody to judge them, next to the manual Test suite. `/gn auto`
 | trip | a boat trip for Alliance, no Horde rides for Alliance, the switches, the per-continent flight assumption, repeatable plans, dock walk points, plain legs from `API.Trip`, cancel |
 | edge | input nobody should send: NaN, infinity, text, nil, 1e12 and far-outside-the-world points; wrong options (limit, maxMs, snap 1e9, hweight 0...); maps without data; garbage into every public API call (42 calls, each must answer as documented and not throw); pins 0 to 12 yd away; Teldrassil and Darkshore (no walk exists, both ways, slow test); simulated: a pin where you stand, six kinds of bad destination, pins in the sea, a pin on another map, three pins in quick succession, stopping twice; odd trip questions (speed 0, -5, NaN, an unknown faction) |
 | options | fifteen route option sets on two recorded routes (cliffs, drops off, avoid water, no roads, no comfort cost, no tile graph, no shortcuts, inset, snap, weight, nearest, no climbing); the four ride switches in all 16 combinations over 8 trips; flight masters flown to only once known; 146 town-to-town trips (legs join, times add up, both directions); waypoint mode (place, re-route under each switch, reject the sea / infinity / NaN / another map, undo, save, load); the bar's switch buttons; route styles (names, the default, what is saved; fastest, balanced and roads each give a sound route and Roads keeps to the road more); `Audit.Shape` on a hand-made line |
-| report | the status lines and the bad-route report (the test's own report is removed from the saved ones) |
+| report | the status lines and the route info report (the test's own report is removed from the saved ones) |
 | env | Lua memory, tile cache size, frame rate; a frame-time profile (frames with and without a job, slice lengths and 33 ms-or-longer slices by phase, per-frame handlers, data addon load times); the test runner's own slices are listed but do not count as hitches; a check that no test replaced one of the client's own functions (that would taint it) |
 
 Results are PASS, WARN (a value drifted but is still near the record), FAIL, SKIP (a trip is being followed) or INFO (timings for the log). The `nav` group moves a simulated player: stand still and set no pin while it runs; your destination is paused and restored afterwards. The same file runs offline: `python3 auto_run.py [quick|full|group]` in the harness folder runs it against the real data with a simulated clock and exits 1 on any failure. Lengths and step counts were recorded on 2026-12-04; after a deliberate engine change, rerun the harness and update `CASES` in `tools/AutoTest.lua`.
@@ -68,13 +68,13 @@ Every route is checked sample by sample: each yard of a route must lie on a poly
 The client gives no player height, so the layer is inferred: one layer under you means that one; several are narrowed by following the layers you could have walked from, by NPC conversations (creature id and known spawn height) and by `/gn anchor`; `/gn floor N` forces one. It never guesses: ambiguous results are labelled and searches start from every remaining layer.
 
 
-## Autopath and bad route reports
+## Autopath and route info reports
 
 - Ctrl+Shift+Left-click the minimap, World Map or OpenMap (test mode off): the route from where you stand to that spot is drawn. The drawn line follows you as you walk and shows what is left. If you stay more than 8 yd off it for about 0.3 s, a stretch of about 45 yd around you is searched again; if that fails the whole route is planned again. It stops on arrival (5 yd) or with `/gn stop` / the Stop button. The 3D view cannot aim, so click a map.
 - A pin set on the World Map becomes the destination at once; removing the pin stops the route.
 - A far destination is also checked against a trip (flights, boats, zeppelins, the tram, portals); if the trip is clearly faster it is followed leg by leg (`/gn trip` lists the legs).
 - With test mode on, the same click adds a test waypoint instead.
-- `/gn bad [note]` / Bad button: writes position, facing, floor state, the on-screen route (every point with the mesh layers under it), the polygons around you and the straight-line audit to the copy window and to `GrandNavigatorDB.bad`. `/reload` afterwards so the file is written.
+- `/gn info [note]` (or `/gn bad`) / Route info button: writes position, facing, floor state, the on-screen route (every point with the mesh layers under it), the polygons around you and the straight-line audit to the copy window and to `GrandNavigatorDB.bad`. `/reload` afterwards so the file is written.
 - `/gn mesh [yards|off] [tri|outline] [all|own]`: mesh view on the minimap, World Map and OpenMap. Outline is the default; `tri` draws every triangle.
 
 ## Offline checks (tooling repository, `gn-tools/harness`)

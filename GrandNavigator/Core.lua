@@ -48,7 +48,7 @@ end
 -- Errors ----------------------------------------------------------------------------------------------------------
 -- Code that runs on its own (a per-frame driver, an event handler, the callback of a finished job) is wrapped, so that a Lua error does not stop the
 -- frame, the handlers after it or the client's error window. The error goes to chat (each different one at most once a minute, with a count), to GN.errors
--- (/gn errors) and into the saved file (GrandNavigatorDB.errors, the last ten, which /gn bad adds to a report), and the add-on carries on.
+-- (/gn errors) and into the saved file (GrandNavigatorDB.errors, the last ten, which /gn info adds to a report), and the add-on carries on.
 GN.errors = {}           -- newest last: { key, name, msg, count, first, last, at }
 GN.errorCount = 0        -- every error since the add-on loaded, shown or not
 local ERR_MAX, ERR_QUIET, ERR_SAVED = 20, 60, 10
@@ -216,7 +216,7 @@ end
 function GN.InJob() return current ~= nil end
 function GN.CurrentJob() return current end
 
-local rr = 1 -- the job that goes first this frame; it moves on every frame so a long search cannot starve the others (a bad-route report, a second search)
+local rr = 1 -- the job that goes first this frame; it moves on every frame so a long search cannot starve the others (a route info report, a second search)
 local function step(dt)
   sliceStart = clock()
   local tried, n = 0, #jobs

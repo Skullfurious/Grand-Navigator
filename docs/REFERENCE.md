@@ -33,7 +33,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `suite`, `quick` | The Suite window; the five-route printout. |
 | `diag` (`/diag`) | Runs every check and opens the report (saved in `GrandNavigatorDB.diag`). |
 | `debug` (`/debug`) | Starts recording; again to stop and open the log (saved in `GrandNavigatorDB.debug`). |
-| `bad [note]` | Bad-route report. |
+| `info [note]` (also `bad`) | Route info: position, route, mesh around you, opened for copying. |
 | `errors [clear]` | The Lua errors the addon caught in itself. |
 | `status`, `pos`, `log [n]`, `export`, `why [n]` | Status report; position and tile; the last log records; the last route as text; what drew or removed each overlay layer. |
 | `rec start [N]\|stop\|show N\|list` | Record and compare a walk. |
@@ -59,7 +59,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `taxi`, `taxiSeen` | `Transport.Refresh` | Flight masters recorded when the taxi map opened; continents whose taxi map was seen. |
 | `floorMemo` | `Floor` | Last known floor, written at most every 5 s while tracking and at logout. |
 | `errors` | `GN.Fail` | The last 10 errors the addon caught (name, message, count, time). |
-| `debug`, `diag`, `bad`, `suite` | `/debug`, `/diag`, `/gn bad`, the Suite | Text of the last reports (`bad` keeps the last 20). |
+| `debug`, `diag`, `bad`, `suite` | `/debug`, `/diag`, `/gn info`, the Suite | Text of the last reports (`bad` keeps the last 20). |
 | `auto`, `autoPartial` | `/gn auto` | The last automatic test report; the results so far of a run that was cut short. |
 
 ## 4. Saved options (`GrandNavigatorDB.opts`)

@@ -134,7 +134,7 @@ function C.help()
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|roads|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
-  P("  bad [note]   bad route report: position, facing, route and mesh around you, saved and opened for copying")
+  P("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram and portals (no numbers: your map pin)")
   P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
@@ -307,7 +307,7 @@ function C.errors(args)
     P("from earlier sessions:")
     for _, e in ipairs(saved) do P("  %s %s x%s (v%s): %s", tostring(e.at), tostring(e.name), tostring(e.count), tostring(e.v), tostring(e.msg)) end
   end
-  if #list > 0 or (saved and #saved > 0) then P("(/gn errors clear forgets them; send them with /gn bad, which includes them)") end
+  if #list > 0 or (saved and #saved > 0) then P("(/gn errors clear forgets them; send them with /gn info, which includes them)") end
 end
 
 -- /gn tracker [on|off]: the line under the bar with the yards and time left (on by default)
@@ -354,7 +354,8 @@ function C.why(args)
   for line in text:gmatch("[^\n]+") do P("  " .. line) end
 end
 
-function C.bad(args) GN.Debug.BadRoute(args) end
+function C.info(args) GN.Debug.RouteInfo(args) end
+C.bad = C.info -- the old name still works
 
 function C.go(args)
   local nums, flags = parseTarget(args)

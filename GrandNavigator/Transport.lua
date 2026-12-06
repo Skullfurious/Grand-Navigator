@@ -190,7 +190,7 @@ local function assumedMaps(data, known, all)
   return assume, sig
 end
 
--- The flight masters the planner counts for this character, for the bad-route report: recorded ones by name, and the continents whose masters are
+-- The flight masters the planner counts for this character, for the route info report: recorded ones by name, and the continents whose masters are
 -- assumed discovered because no flight map was opened there. Returns { known = { "name (continent)", ... }, assumed = { "continent", ... } } or nil.
 function T.FlightPaths()
   local data = loadData()

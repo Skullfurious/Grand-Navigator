@@ -26,7 +26,7 @@ local COLORS = {
 }
 local KIND = { wp = { 0.3, 0.7, 1 }, start = { 0.3, 1, 0.3 }, goal = { 1, 0.82, 0.1 }, corner = { 1, 0.2, 0.15 }, drop = { 1, 0.55, 0.1 }, land = { 0.2, 0.9, 1 } }
 
--- History of every layer change (what set or removed it, and which file and line asked), newest last. /gn why prints it; the bad route
+-- History of every layer change (what set or removed it, and which file and line asked), newest last. /gn why prints it; the route info
 -- report and the debug log include it, so a route that vanishes can be traced to its cause.
 Overlay.history = {}
 local function who()
