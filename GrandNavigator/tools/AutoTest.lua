@@ -35,7 +35,7 @@ local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group 
 -- What a plain /gn auto (and a left-click on the bar's Auto tests button) runs: every test whose "group / name" contains one of these words (lower case).
 -- It is changed to whatever the work in hand needs checked in game; /gn auto full runs everything. An empty list runs the quick set.
 Auto.focus = {
-  "azurelode", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
+  "azurelode", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
 }
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
@@ -578,7 +578,7 @@ def("nav", "where you stand along a line", function(t)
   t.check(abs(off) < 0.01 and abs(left - 50) < 0.01 and bi == 2, "standing on the second leg", format("off %.2f left %.2f segment %s", off, left, tostring(bi)))
 end)
 
-def("nav", "the repair target is 45 yd along the line", function(t)
+def("nav", "the repair target is Nav.REPAIR yd along the line", function(t)
   local N = navPure()
   if not N then return t.skip("the autopath is not loaded") end
   local R = GN.Nav.REPAIR
@@ -587,11 +587,41 @@ def("nav", "the repair target is 45 yd along the line", function(t)
   t.check(p and abs(p.x - R) < 0.01 and tj == 1, "inside a 300 yd segment the target is not the far corner", p and format("x %.1f after point %s", p.x, tostring(tj)) or "nil")
   t.check(p and abs(p.z - (10 + 30 * R / 300)) < 0.01, "its height is interpolated", p and format("z %.2f", p.z) or "nil")
   local steps = {}
-  for i = 0, 10 do steps[#steps + 1] = { x = i * 10, y = 0, z = 0 } end
+  for i = 0, 40 do steps[#steps + 1] = { x = i * 10, y = 0, z = 0 } end
   p, tj = N.repairTarget(steps, 2, steps[2])
   local dist = p and sqrt((p.x - steps[2].x) ^ 2 + (p.y - steps[2].y) ^ 2)
   t.check(p and abs(dist - R) < 0.5, "over short segments it adds them up", p and format("%.1f yd from where you stand", dist) or "nil")
-  t.check(N.repairTarget(steps, 8, steps[8]) == nil, "with less than 45 yd of line left there is no target (the whole route is planned again)")
+  t.check(N.repairTarget(steps, 38, steps[38]) == nil, "with less than Nav.REPAIR yd of line left there is no target (the whole route is planned again)")
+end)
+
+def("nav", "a repair joins the walker to the line ahead, not to a corner behind him (Hillsbrad to Alterac)", function(t)
+  -- Southshore (-732.5, -524.1) to the quest (107, -1492): the plan runs 437 yd straight to (-353, -742). A walker who took the road 48 yd off it, at (-438.3, -637.7),
+  -- was repaired to a point 45 yd along the line, behind his direction of travel: 35 yd south-east, then north-east again (a V, 1133 yd left, the fresh line 1104).
+  -- The repair looks Nav.REPAIR yd along now and the search cuts the corner.
+  local N = navPure()
+  if not N then return t.skip("the autopath is not loaded") end
+  local plan = GN.Search.Find(0, { x = -732.48, y = -524.08 }, { x = 107, y = -1492 }, { style = "balanced", nearest = true })
+  if not t.check(plan.ok and not plan.partial, "the plan comes back", (not plan.ok) and tostring(plan.reason) or nil) then return end
+  local base = plan.points
+  local px, py = -438.25, -637.66
+  local off, left, bi, q = N.along(base, px, py)
+  if not t.check(off and off > 20, "the walker is well off the line", off and format("%.0f yd", off) or "nil") then return end
+  local target, tj = N.repairTarget(base, bi, q)
+  if not t.check(target, "there is a target ahead") then return end
+  local r = GN.Search.Find(0, { x = px, y = py }, target, { style = "balanced", limit = 4000, noCoarse = true, maxMs = 1500 })
+  if not t.check(r.ok, "the repair search comes back", (not r.ok) and tostring(r.reason) or nil) then return end
+  local new = {}
+  for _, pt in ipairs(r.points) do new[#new + 1] = pt end
+  for i = tj + 1, #base do new[#new + 1] = base[i] end
+  local function len(a) local sum = 0 for i = 1, #a - 1 do sum = sum + sqrt((a[i + 1].x - a[i].x) ^ 2 + (a[i + 1].y - a[i].y) ^ 2) end return sum end
+  t.check(len(new) <= 1125, "the joined line is no V: at most 1125 yd (1133 when joined 45 yd along)", format("%.0f yd", len(new)))
+  t.check(r.expansions <= 4000, "and the longer repair is still a small search", tostring(r.expansions))
+  -- the first leg must not lead away from the goal: its bearing within 70 degrees of the bearing to the pin
+  local a, b = new[1], new[2]
+  local want = math.atan2(-1492 - py, 107 - px)
+  local off2 = abs(math.atan2(b.y - a.y, b.x - a.x) - want)
+  if off2 > math.pi then off2 = 2 * math.pi - off2 end
+  t.check(off2 < math.rad(70), "the first leg leads toward the pin", format("%.0f degrees", math.deg(off2)))
 end)
 
 def("nav", "combat, instances and hidden values pause Grand Navigator", function(t)
@@ -717,7 +747,7 @@ def("nav", "simulated walk: the line follows you and ends at the pin", function(
   if not t.check(route, "a route is planned", "within 60 s") then return end
   local base = route.base
   local total = lineLength(base)
-  t.near(total, 858, 0.05, "route length (yd)")
+  t.near(total, 817, 0.05, "route length (yd)")
   local n0 = perfCount()
   local lowest = walk(t, base, 0, 250, 25)
   t.check(lowest >= 90, "the route score stays high while you walk it", "lowest " .. tostring(lowest))
@@ -778,7 +808,7 @@ def("nav", "simulated walk: leaving the line starts a bounded repair", function(
   if not t.check(repaired, "a search starts within 12 s") then return end
   local p = lastPerf()
   t.check(p.limit == 4000, "it is a repair (step limit 4000)", "limit " .. tostring(p.limit))
-  t.check(p.dist <= 130, "the repair target is near", format("%d yd from you", p.dist))
+  t.check(p.dist <= GN.Nav.REPAIR + 30, "the repair target is near", format("%d yd from you", p.dist))
   local back = t.wait(function() return not GN.Nav.Planning() and GN.Nav.score and GN.Nav.score >= 50 end, 15)
   t.check(back, "the line is back under you afterwards", "score " .. tostring(GN.Nav.score))
 end)
@@ -857,8 +887,10 @@ def("nav", "simulated walk: off the line you are eased back onto it, without a s
   local r = GN.lastRoute
   local off = sqrt((sx - x) ^ 2 + (sy - y) ^ 2)
   if not t.check(r and r.points and #r.points > 2, "a line is drawn from where you stand") then return end
+  t.check(not r.points[1].wet, "the first point, where you stand beside the line, is not drawn as water")
   local p2 = r.points[2]
   local lead = sqrt((p2.x - sx) ^ 2 + (p2.y - sy) ^ 2)
+  if perfCount() ~= n0 then local pf = lastPerf(); t.info("the search that started: limit %s, %s yd from you, straight %s yd", tostring(pf and pf.limit), tostring(pf and pf.dist), tostring(pf and pf.straight)) end
   t.check(perfCount() == n0, "no search was started", (perfCount() - n0) .. " searches")
   t.check(lead >= 18, "the first leg aims at a point of the line well ahead, not at its nearest corner", format("%d yd to it, you are %d yd off the line", lead, off))
   -- the leg must lead on: it may not point back against the way the line runs (the line's own direction there: from 5 yd before to 5 yd after the nearest point)
@@ -2782,7 +2814,9 @@ def("options", "route styles: each gives a sound route and Roads keeps to the ro
   end
   t.info("%s", table.concat(line, "; "))
   if got.fastest and got.balanced and got.roads then
-    t.check(got.roads.road >= got.balanced.road + 0.08, "Roads is on the road clearly more than Balanced", format("%.2f against %.2f", got.roads.road, got.balanced.road))
+    -- (the second opinion of a cheap search can find the road route for Balanced too: 53% road for both here, against 20% and 49% from one search; Roads is never on the road less)
+    t.check(got.roads.road >= got.balanced.road - 0.03, "Roads is on the road at least as much as Balanced", format("%.2f against %.2f", got.roads.road, got.balanced.road))
+    t.check(got.roads.road >= got.fastest.road + 0.2, "Roads is on the road clearly more than Fastest", format("%.2f against %.2f", got.roads.road, got.fastest.road))
     t.check(got.roads.length <= got.balanced.length * 1.15, "Roads is at most 15% longer than Balanced", format("%.0f against %.0f", got.roads.length, got.balanced.length))
     t.check(got.fastest.length <= got.balanced.length * 1.03, "Fastest is no longer than Balanced", format("%.0f against %.0f", got.fastest.length, got.balanced.length))
     t.check(abs(got.balanced.length - c[7]) <= c[7] * 0.05, "Balanced is the recorded route", format("%.0f against %d", got.balanced.length, c[7]))

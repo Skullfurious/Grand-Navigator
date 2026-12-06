@@ -396,7 +396,7 @@ end
 -- from you to a point of the planned line ahead, spread over frames like any search) and joined to the rest of the line; if that fails, the whole
 -- route is searched again. The destination or map changing, or the line being used up, also start a full search.
 Nav.score = nil
-Nav.REPAIR = 45
+Nav.REPAIR = 150
 Nav.DRIFT = 100        -- yards a repaired line may be longer than the line was at the first repair
 Nav.BACK = 25          -- yards a repair target may lie further from the pin than the player does
 -- A line can outlive the start it was made for. Easing back and repairs join the walker to the stretch of line ahead of him; a walker who takes the
@@ -489,22 +489,64 @@ local function straightWalk(map, x0, y0, z0, target)
   -- the line's height at the target is interpolated between its corners, so rolling ground differs from it by a few yards; another layer (a bridge, a cave) by 10 or more
   return abs(zNow - (target.z or zNow)) <= 7, "end gap " .. floor(abs(zNow - (target.z or zNow)))
 end
+-- The point of the line to ease back to: the line's nearest point q is often behind a walker who took another way (the road beside it), and a join to a
+-- point 14 to 90 yd along from q then makes a V: back to the line, then on (Azurelode to Alterac report, 2026-12-06: 35 yd south-east, then north-east
+-- again). The farthest point that the walker reaches by a straight walk, up to Nav.BLEND_FAR yards along, is tried first; the nearer ones follow.
+Nav.BLEND_FAR = 160
 local function blendTarget(route, base, bi, q, off, px, py, map)
   local A = min(Nav.BLEND_MAX, max(Nav.BLEND_MIN, off * 2.5))
-  local target, tj = repairTarget(base, bi, q, A)
-  if not target then
-    local last = base[#base]
-    target, tj = { x = last.x, y = last.y, z = last.z or 0 }, #base - 1
-  end
   local now = GetTime()
   local c = route.blend
-  if not (c and now - c.t < 0.5 and (c.px - px) ^ 2 + (c.py - py) ^ 2 < 36 and (c.tx - target.x) ^ 2 + (c.ty - target.y) ^ 2 < 36) then
+  local function last()
+    local l = base[#base]
+    return { x = l.x, y = l.y, z = l.z or 0 }, #base - 1
+  end
+  if not (c and now - c.t < (c.ok and 0.5 or 0.2) and (c.px - px) ^ 2 + (c.py - py) ^ 2 < 36) then -- (a try that failed is repeated sooner: the floor height or a tile may be there a moment later)
     local st = GN.Floor and GN.Floor.state
     local z0 = st and st.known and st.z or q.z
-    c = { t = now, px = px, py = py, tx = target.x, ty = target.y, ok = straightWalk(map, px, py, z0, target) }
+    c = { t = now, px = px, py = py }
+    for _, dist in ipairs({ max(A, Nav.BLEND_FAR), max(A, Nav.BLEND_FAR * 0.6), A }) do
+      local target, tj = repairTarget(base, bi, q, dist)
+      if not target then target, tj = last() end
+      if not c.tx or (c.tx ~= target.x or c.ty ~= target.y) then
+        local ok = straightWalk(map, px, py, z0, target)
+        if ok then c.tx, c.ty, c.tj, c.ok = target.x, target.y, tj, true c.target = target break end
+        c.tx, c.ty = target.x, target.y
+        c.ok = false
+      end
+    end
     route.blend = c
   end
-  if c.ok then return target, tj end
+  if c.ok and c.target then return c.target, c.tj end
+end
+
+-- Nav.Shortcut(map, pts, maxYd): a joined line (a repair, then the old line) can run back and forth round the corner where it was joined. The farthest corner of pts
+-- within maxYd along the line that the first point reaches by a straight walk replaces everything between, when that saves 3 yd or more. Few corners are tried:
+-- every try walks the ground a sample at a time.
+function Nav.Shortcut(map, pts, maxYd)
+  if #pts < 3 then return pts, false end
+  local a = pts[1]
+  local acc, arcs = 0, {}
+  for i = 2, #pts do
+    acc = acc + sqrt((pts[i].x - pts[i - 1].x) ^ 2 + (pts[i].y - pts[i - 1].y) ^ 2)
+    if acc > (maxYd or 200) then break end
+    arcs[#arcs + 1] = { i = i, arc = acc }
+  end
+  local tried = 0
+  for k = #arcs, 2, -1 do
+    local e = arcs[k]
+    local b = pts[e.i]
+    if e.arc - sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) >= 3 then
+      tried = tried + 1
+      if tried > 6 then break end
+      if straightWalk(map, a.x, a.y, a.z or 0, b) then
+        local out = { a }
+        for i = e.i, #pts do out[#out + 1] = pts[i] end
+        return out, true
+      end
+    end
+  end
+  return pts, false
 end
 
 local function repair(route, bi, px, py, q)
@@ -536,6 +578,7 @@ local function repair(route, bi, px, py, q)
     local new = {}
     for _, p in ipairs(res.points) do new[#new + 1] = p end
     for i = tj + 1, #base do new[#new + 1] = base[i] end
+    new = Nav.Shortcut(route.map, new, 200)
     if wraps(new) then return plan(false) end -- the join comes back to a spot the line has passed: search the whole route instead
     local left = 0
     for i = 1, #new - 1 do left = left + sqrt((new[i + 1].x - new[i].x) ^ 2 + (new[i + 1].y - new[i].y) ^ 2) end
@@ -551,7 +594,7 @@ end
 
 -- Internals the automatic tests call (tools/AutoTest.lua).
 Nav.Test = {
-  along = along, repairTarget = repairTarget, wraps = wraps, straightWalk = straightWalk,
+  along = along, repairTarget = repairTarget, blendTarget = blendTarget, wraps = wraps, straightWalk = straightWalk,
   sample = sampleCarriedWith, isCarried = isCarried,
   resetCarried = function() carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil end,
   planInfo = function() return planning, planKind, planSince end,
@@ -644,10 +687,14 @@ function Nav.Install()
     end
     if not lastDrawX or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then
       lastDrawX, lastDrawY = px, py
-      local kept = { { x = px, y = py, z = q.z, wet = q.wet } }
+      -- The first point is where the walker stands: wet only when the line is wet where he is on it. A walker beside a river whose nearest line point is in
+      -- the ford drew the whole first leg in the water colour (2026-12-06 report: "thinks we're in water"), with the ford's height (37) for ground at 45.
+      local onLine = off <= Nav.BLEND
+      local st = GN.Floor and GN.Floor.state
+      local kept = { { x = px, y = py, z = (not onLine and st and st.known and st.z) or q.z, wet = onLine and q.wet or false } }
       local from = bi + 1
       if blendT then
-        kept[2] = { x = blendT.x, y = blendT.y, z = blendT.z, wet = q.wet }
+        kept[2] = { x = blendT.x, y = blendT.y, z = blendT.z, wet = base[blendJ] and base[blendJ].wet or false }
         from = blendJ + 1
       end
       for i = from, #base do kept[#kept + 1] = base[i] end

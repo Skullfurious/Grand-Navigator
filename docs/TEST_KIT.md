@@ -70,7 +70,7 @@ The client gives no player height, so the layer is inferred: one layer under you
 
 ## Autopath and route info reports
 
-- Ctrl+Shift+Left-click the minimap, World Map or OpenMap (test mode off): the route from where you stand to that spot is drawn. The drawn line follows you as you walk and shows what is left. If you stay more than 8 yd off it for about 0.3 s, a stretch of about 45 yd around you is searched again; if that fails the whole route is planned again. It stops on arrival (5 yd) or with `/gn stop` / the Stop button. The 3D view cannot aim, so click a map.
+- Ctrl+Shift+Left-click the minimap, World Map or OpenMap (test mode off): the route from where you stand to that spot is drawn. The drawn line follows you as you walk and shows what is left. If you stay more than 8 yd off it for about 0.3 s, a stretch of about 150 yd ahead of you is searched again; if that fails the whole route is planned again. It stops on arrival (5 yd) or with `/gn stop` / the Stop button. The 3D view cannot aim, so click a map.
 - A pin set on the World Map becomes the destination at once; removing the pin stops the route.
 - A far destination is also checked against a trip (flights, boats, zeppelins, the tram, portals); if the trip is clearly faster it is followed leg by leg (`/gn trip` lists the legs).
 - With test mode on, the same click adds a test waypoint instead.
