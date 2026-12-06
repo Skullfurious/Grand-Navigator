@@ -43,7 +43,7 @@ The TOC loads, in order:
 | `RoadData.lua` | data | Painted road coverage per tile (generated) |
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
 | `Gates.lua` | 242 | Baked tile-border crossings and legs for very long routes |
-| `Search.lua` | 894 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
+| `Search.lua` | 936 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
 | `Api.lua` | 374 | Public API, tracked routes, current route, events |
 | `Transport.lua` | 722 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |
@@ -134,6 +134,7 @@ For each map a graph of gates (points where walkable ground crosses a tile borde
 - Ground of 40 degrees or more (`Mesh.Hard`) costs `HARD_COST` (1.6) times, or `opts.comfort`.
 - Steep polygons are down-only unless the climb is gentle enough for stairs and ramps, in which case entering them costs `STEEP_UP` (2.5) times. A route may use at most `MAX_STEEP_RUN` (20 yd) of rise inside one run of steep polygons; longer runs are banned and the search repeats.
 - Roads multiply cost per yard by `Roads.Factor`.
+- Smoothing (the last pass of a route, `finish`): the funnel leaves the zigzag of the corridor, and the search's cost for a corridor is only an estimate (one entry point per polygon), so a corridor can be 5 to 10% longer than a straight line through the same ground. A route point is dropped when the straight line to a point up to `Search.LOOK` ahead stays on walkable ground, followed sample by sample: a corridor polygon, or any other polygon that is no cliff, steep, hard or water, within `Search.STEP_DZ` of the height the walker is at. (An earlier version compared the ground with the line between the two end points; a hollow between them refused every shortcut.)
 
 `Search.Find` is the wrapper every caller uses:
 

@@ -97,6 +97,7 @@ Change one only with a before and after on the route gate. Experiment runner: `h
 | `Roads.HW` | 1.5 | `Roads.lua` | Heuristic weight with roads on. |
 | `HARD_COST` (balanced) | 1.6 | `Search.lua` | Cost factor for ground of 40 degrees or more. |
 | `STEEP_UP`, `CLIMB_GAIN`, `MAX_STEEP_RUN` | 2.5, 2.5, 20 yd | `Search.lua` | Climb rules. |
+| `Search.LOOK`, `Search.STEP_DZ` | 24 points, 1.0 yd | `Search.lua` | Final smoothing: how many route points ahead a straight shortcut is tried, and the most rise or fall per yard walked along it. |
 | `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 5, 45 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
 | `Quest.ARRIVE`, `Quest.SAME_SPOT`, `Quest.IN_AREA`, `Quest.RETRY` | 15, 40, 60 yd, 30 s | `tools/Quest.lua` | Quest following. |
 | `Mesh.maxTiles` | 14 | `Mesh.lua` | Decoded tile cache. |

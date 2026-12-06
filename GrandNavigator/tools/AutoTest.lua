@@ -34,9 +34,9 @@ local CASES = {
   { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 890, 529 },
   { "Duskwood ore on a hill", 0, -10960, -192, -10935, -128, 98, 289 },
   { "Log case 4", 0, -10314, 531, -10323, 488, 44, 3 },
-  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 198, 1119 },
-  { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 858, 1025 },
-  { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1366, 4328 },
+  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 207, 1119 },
+  { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 817, 1025 },
+  { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1302, 4328 },
   { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4071, 1018 },
   { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3101, 45280 },
   { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2475, 121675, slow = true },
@@ -346,6 +346,31 @@ def("engine", "a goal in a small closed pit is reached by a jump from the rim, w
   -- a goal that is not enclosed is not touched: Stormwind to Goldshire
   local sw = GN.Search.Find(0, { x = -8800, y = 600 }, { x = -9460, y = 63 }, {})
   t.check(sw.ok and not sw.enclosed and not sw.partial and not sw.jumped, "an ordinary route is unaffected", (not sw.ok) and tostring(sw.reason) or nil)
+end)
+
+def("engine", "a route heads toward its goal from the first yards and does not zigzag round a dip in the ground (Dun Morogh)", function(t)
+  -- Dun Morogh quest route (-5375.8, -433.2) to (-5197.6, 54.7): 519 yd in a line. The smoothing compared the ground with the straight line between two route
+  -- points, so ground that dips between them refused every shortcut: the route left north (70 degrees off the goal) and the roads style took a different way
+  -- from the other two. The smoothing follows the ground sample by sample now.
+  local from, to = { x = -5375.81, y = -433.22 }, { x = -5197.64, y = 54.69 }
+  local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
+  local want = math.atan2(to.y - from.y, to.x - from.x)
+  for _, style in ipairs({ "fastest", "balanced", "roads" }) do
+    local r = GN.Search.Find(0, from, to, { style = style })
+    if t.check(r.ok, style .. ": the route comes back", (not r.ok) and tostring(r.reason) or nil) then
+      t.check(r.length <= straight * 1.09, style .. ": no more than 9% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
+      -- the first point at least 60 yd out: how far it lies off the goal's bearing
+      local p
+      for i = 2, #r.points do
+        if sqrt((r.points[i].x - from.x) ^ 2 + (r.points[i].y - from.y) ^ 2) >= 60 then p = r.points[i] break end
+      end
+      if p then
+        local off = abs(math.atan2(p.y - from.y, p.x - from.x) - want)
+        if off > math.pi then off = 2 * math.pi - off end
+        t.check(off < math.rad(50), style .. ": the first 60 yd lead within 50 degrees of the goal", format("%.0f degrees", math.deg(off)))
+      end
+    end
+  end
 end)
 
 def("engine", "a route that needs more than the default step limit is not called cut off", function(t)
@@ -963,7 +988,7 @@ def("api", "Current, Aim, Go, Stop and the events", function(t)
   local aim = A.Aim()
   t.check(aim and aim.dist > 0 and aim.left > 0 and aim.point, "Aim gives the next point and the distance left", aim and format("%.0f yd to the next point, %.0f left", aim.dist, aim.left) or "nil")
   local after = A.Current()
-  t.check(after and after.points[1] and abs(after.points[1].x - sim.x) < 3 and #after.points < #cur.points, "the points ahead follow the player")
+  t.check(after and after.points[1] and abs(after.points[1].x - sim.x) < 3 and #after.points <= #cur.points and after.left < cur.left - 60, "the points ahead follow the player", after and format("%.0f yd left of %.0f", after.left, cur.left) or "nil")
   t.check(A.Stop(), "Stop ends the route")
   t.check(seen.destination == 2 and seen.last == nil, "the destination event fired with nil")
   t.check(A.Current() == nil and not A.Stop(), "nothing is left afterwards")

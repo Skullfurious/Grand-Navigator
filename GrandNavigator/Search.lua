@@ -130,6 +130,8 @@ local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in al
 -- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
 -- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
 local HARD_COST = 1.6
+Search.STEP_DZ = 1.0 -- the most the ground may rise or fall between two samples a yard apart on a straight line that smoothing proposes (45 degrees)
+Search.LOOK = 24 -- how many route points ahead the smoothing looks for a straight line that stays on walkable ground
 -- Route styles (the player's choice, /gn style): how much more bare ground costs than road (detour: a road is taken up to 1 + detour times longer)
 -- and what hard ground (40 degrees and steeper) costs. Balanced is what the search always did and the default: nothing is saved for it.
 -- Fastest ignores roads and keeps only a small premium on hard ground; Roads takes a road up to twice as long and goes round hills.
@@ -552,46 +554,51 @@ local function findOnce(map, from, to, opts)
     end
     local NONE = {}
     local function near(x, y) return grid[floor(x / CELL) * 65536 + floor(y / CELL)] or NONE end
+    -- The ground under a sample of a straight line: the surface nearest the height the walker is at (pz), within a yard of it, from a corridor
+    -- polygon or from any other polygon that is no cliff, steep ramp, hard slope or water. nil when there is none: the line leaves the walkable ground.
+    -- (The old test compared the ground with the straight line between the two end points; ground that dips between them, a hollow, refused every
+    -- shortcut across it and the route kept its zigzag.)
     local tests = 0
-    local function inside(x, y)
+    local function ground(x, y, pz)
       tests = tests + 1
       if tests % 400 == 0 then GN.Slice() end
+      local best, bestD
       local list = near(x, y)
       for j = 1, #list do
         local c = cp[list[j]]
-        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Inside(c[1], c[2], x, y) then return true end
+        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and (Mesh.Inside(c[1], c[2], x, y) or Mesh.Distance(c[1], c[2], x, y) < 0.05) then -- (a sample on a seam between two polygons)
+          local z = Mesh.Height(c[1], c[2], x, y)
+          local d = abs(z - pz)
+          if d <= Search.STEP_DZ and (not bestD or d < bestD) then best, bestD = z, d end
+        end
       end
-      for j = 1, #list do
-        local c = cp[list[j]]
-        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Distance(c[1], c[2], x, y) < 0.05 then return true end
-      end
-      return false
-    end
-    -- A sample is walkable when it lies in a corridor polygon, or on any other polygon at about the height the line has there (so the
-    -- line may cut across polygons the search did not use, but never onto another layer, a cliff, a steep ramp or the water test below).
-    local function walkable(x, y, z)
-      if inside(x, y) then return true end
+      if best then return best end
       for _, c in ipairs(Mesh.Candidates(map, x, y, nil, 0.05)) do
         local t, pp = Mesh.Of(map, c.gid)
-        if t and abs(c.z - z) <= 1.0 and not Mesh.Steep(t, pp) and not Mesh.Cliff(t, pp) then return true end
+        local d = abs(c.z - pz)
+        if t and d <= Search.STEP_DZ and (not bestD or d < bestD) and not Mesh.Steep(t, pp) and not Mesh.Cliff(t, pp) and not Mesh.Hard(t, pp) and not Mesh.Water(t, pp) then
+          best, bestD = c.z, d
+        end
       end
-      return false
+      return best
     end
     local function clear(a, b)
-      local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+      local dx, dy = b.x - a.x, b.y - a.y
       local n = floor(sqrt(dx * dx + dy * dy) / 1.0)
+      local pz = a.z
       for s = 1, n do
         local u = s / (n + 1)
-        if not walkable(a.x + dx * u, a.y + dy * u, a.z + dz * u) then return false end
+        pz = ground(a.x + dx * u, a.y + dy * u, pz)
+        if not pz then return false end
       end
-      return true
+      return abs(b.z - pz) <= 1.5
     end
     local out, i = { points[1] }, 1
     while i < #points do
       local a = points[i]
       local jmax = i + 1
       if not a.kind then
-        for j = min(#points, i + 8), i + 2, -1 do
+        for j = min(#points, i + Search.LOOK), i + 2, -1 do
           local stop = false
           for m = i + 1, j do if points[m].kind and m < j then stop = true break end end
           if not stop and not points[j].kind and clear(a, points[j]) then jmax = j break end
