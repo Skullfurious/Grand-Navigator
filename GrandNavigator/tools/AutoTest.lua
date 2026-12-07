@@ -647,11 +647,11 @@ def("nav", "being carried is told from walking", function(t)
   local N = navPure()
   if not N then return t.skip("the autopath is not loaded") end
   local S, carried = N.sample, N.isCarried
-  -- a sample is { time, x, own speed, on a flight path, falling }
+  -- a sample is { time, x, own speed, on a flight path, falling, ui map }
   local function run(label, expectCarried, samples)
     N.resetCarried()
     local now = 1000
-    for _, s in ipairs(samples) do now = s[1]; S(now, 0, s[2], 0, s[3], s[4], s[5]) end
+    for _, s in ipairs(samples) do now = s[1]; S(now, 0, s[2], 0, s[3], s[4], s[5], s[6]) end
     t.check(carried(now) == expectCarried, label, "carried = " .. tostring(carried(now)))
   end
   run("standing still", false, { { 1000, 0, 0 }, { 1000.6, 0, 0 }, { 1001.2, 0, 0 } })
@@ -661,9 +661,13 @@ def("nav", "being carried is told from walking", function(t)
   run("falling", false, { { 1000, 0, 0 }, { 1000.6, 12, 0, false, true }, { 1001.2, 24, 0, false, true } })
   run("on a flight path", true, { { 1000, 0, 0, true } })
   run("own speed hidden by the client (secret value): no error, not carried", false, { { 1000, 0, nil }, { 1000.6, 12, nil }, { 1001.2, 24, nil } })
+  run("one jump while standing still (the client changing maps at a city's edge) is not a ride", false, { { 1000, 0, 0 }, { 1000.6, 12, 0 }, { 1001.2, 12, 0 }, { 1001.8, 12, 0 } })
+  run("jumps back and forth between two maps' conversions are not a ride", false, { { 1000, 0, 0, false, false, 1 }, { 1000.6, 12, 0, false, false, 2 }, { 1001.2, 0, 0, false, false, 1 }, { 1001.8, 12, 0, false, false, 2 } })
+  run("fast movement that crosses a change of ui map is not counted", false, { { 1000, 0, 0, false, false, 1 }, { 1000.6, 12, 0, false, false, 2 }, { 1001.2, 24, 0, false, false, 2 } })
+  run("a boat is seen again once the ui map stays the same", true, { { 1000, 0, 0, false, false, 1 }, { 1000.6, 12, 0, false, false, 2 }, { 1001.2, 24, 0, false, false, 2 }, { 1001.8, 36, 0, false, false, 2 } })
   N.resetCarried()
-  S(1000, 0, 0, 0, 0); S(1000.6, 0, 12, 0, 0)
-  t.check(carried(1002.4) and not carried(1002.7), "it ends 2 s after the last fast movement")
+  S(1000, 0, 0, 0, 0); S(1000.6, 0, 12, 0, 0); S(1001.2, 0, 24, 0, 0)
+  t.check(carried(1003.1) and not carried(1003.4), "it ends 2 s after the last fast movement")
   N.resetCarried()
 end)
 

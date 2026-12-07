@@ -313,7 +313,7 @@ local function update(dt)
     why = "goal"
     local st = Nav.lastStop
     if st then detail = format("last stop %s%s %s", st.at, st.quiet and " (quiet)" or "", st.from or "") end
-  elseif Nav.IsCarried and Nav.IsCarried() then why = "carried"
+  elseif Nav.IsCarried and Nav.IsCarried() then why, detail = "carried", Nav.carriedWhy
   elseif restricted then why, detail = "restricted", rwhy
   else
     local facing = GN.Facing()

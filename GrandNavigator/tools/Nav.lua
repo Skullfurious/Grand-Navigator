@@ -20,17 +20,34 @@ local planning, lastPlan, lastX, lastY = false, 0, nil, nil
 function Nav.Planning() return planning end
 -- Carried: on a flight path, or on a boat, zeppelin or tram. The player's position then changes while the character itself is not moving (the game
 -- reports its own speed as 0), so a walking route from there leads into the sea or across the continent. Nothing is planned until they are set down.
-local carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil
--- now: clock seconds; own: the character's own movement speed; taxi: on a flight path; falling: in free fall
-local function sampleCarriedWith(now, map, px, py, own, taxi, falling)
-  if taxi then carriedUntil, cpx = now + 2, nil return end
+local carriedUntil, cpx, cpy, cpt, cmap, cui, chits = 0, nil, nil, 0, nil, nil, 0
+-- now: clock seconds; own: the character's own movement speed; taxi: on a flight path; falling: in free fall; ui: the map the client puts the player on.
+-- Fast movement must be seen in two samples in a row (a ride is steady; a single jump is not a ride) and never across a change of ui map: a character
+-- standing at the edge of a city, where the client changes from the city's map to the zone's, was read as carried for 2 s each time the position
+-- jumped by the difference between the two maps' conversions, and the arrow and the repairs stopped.
+local function sampleCarriedWith(now, map, px, py, own, taxi, falling, ui)
+  if taxi then
+    carriedUntil, cpx, chits = now + 2, nil, 0
+    Nav.carriedWhy = "the client says you are on a flight path"
+    return
+  end
   if cpx and now - cpt < 0.5 then return end
   if not map then return end
-  if cpx and cmap == map then
+  if cpx and cmap == map and cui == ui then
     local v = sqrt((px - cpx) ^ 2 + (py - cpy) ^ 2) / (now - cpt)
-    if v > 4 and own and own < 1 and not falling then carriedUntil = now + 2 end -- own is nil when the client hides it
+    if v > 4 and own and own < 1 and not falling then -- own is nil when the client hides it
+      chits = chits + 1
+      if chits >= 2 then
+        carriedUntil = now + 2
+        Nav.carriedWhy = format("moved %.1f yd in %.2f s = %.1f yd/s twice in a row with your own speed %s (map %s, ui map %s)", v * (now - cpt), now - cpt, v, tostring(own), tostring(map), tostring(ui))
+      end
+    else
+      chits = 0
+    end
+  else
+    chits = 0
   end
-  cpx, cpy, cpt, cmap = px, py, now, map
+  cpx, cpy, cpt, cmap, cui = px, py, now, map, ui
 end
 -- The client hides some values from addons (secret values: speed in combat or instances, for one) and any comparison on them raises an error.
 -- A hidden value reads as nil, which sampleCarriedWith treats as "unknown".
@@ -41,7 +58,12 @@ end
 local function sampleCarried()
   local E = GN.Env
   local map, px, py = GN.PlayerWorld()
-  sampleCarriedWith(GetTime(), map, px, py, open(E.speed()), open(E.onTaxi()), open(E.falling()))
+  local ui
+  if C_Map and C_Map.GetBestMapForUnit then
+    local ok, v = pcall(C_Map.GetBestMapForUnit, "player")
+    if ok and type(v) == "number" then ui = v end
+  end
+  sampleCarriedWith(GetTime(), map, px, py, open(E.speed()), open(E.onTaxi()), open(E.falling()), ui)
 end
 local function isCarried(now) return (now or GetTime()) < carriedUntil end
 function Nav.IsCarried() return isCarried() end
@@ -604,7 +626,7 @@ end
 Nav.Test = {
   along = along, repairTarget = repairTarget, blendTarget = blendTarget, wraps = wraps, straightWalk = straightWalk,
   sample = sampleCarriedWith, isCarried = isCarried,
-  resetCarried = function() carriedUntil, cpx, cpy, cpt, cmap = 0, nil, nil, 0, nil end,
+  resetCarried = function() carriedUntil, cpx, cpy, cpt, cmap, cui, chits = 0, nil, nil, 0, nil, nil, 0 end,
   planInfo = function() return planning, planKind, planSince end,
 }
 
