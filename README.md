@@ -47,7 +47,7 @@ Add `## OptionalDeps: GrandNavigator` (or `Dependencies:` if you need it) to you
 
 ```lua
 if not (GrandNavigatorAPI and GrandNavigatorAPI.version == 1) then return end   -- version changes only when something breaks
-if (GrandNavigatorAPI.revision or 1) < 2 then return end          -- revision 2 added Trip, CanWalk, Current, Go, Stop, On, ToWorld, ToMap
+if (GrandNavigatorAPI.revision or 1) < 2 then return end          -- revision 2 added Trip, CanWalk, Current, Go, Stop, On, ToWorld, ToMap; revision 3 added SetArrowColor, GetArrowColor, ResetArrowColors
 if not GrandNavigatorAPI.HasData(0) then return end               -- whether the mesh for Eastern Kingdoms is installed (1 = Kalimdor)
 ```
 
@@ -189,6 +189,27 @@ A trip uses flights from the flight masters the character has discovered (a cont
 - `GrandNavigatorAPI.Player()` gives the player's map, position and floor estimate: `{ map, x, y, known, layers, z, how, hyp }`. `known` is true when the floor is certain; `layers` counts the floors under the player; `z` is the best guess. It returns nil off the mesh.
 - `GrandNavigatorAPI.Where(map, x, y, z)` lists the floors under a point, lowest first: `{ { z, gids }, ... }`.
 - `GrandNavigatorAPI.Restricted()` returns `true, "combat"` or `true, "instance"` while the client hides the player's position from addons. Grand Navigator plans nothing then, and `GrandNavigatorAPI.Route` with no `from` returns `no_position`.
+
+### Recolouring the arrows
+
+Three kinds of arrow can be recoloured: `"route"` (the arrow that follows the drawn line, gold by default), `"direct"` (no line yet, pointing straight at the goal, orange) and `"party"` (the arrows on the party portraits, class colours by default). Revision 3.
+
+```lua
+local GNAPI = GrandNavigatorAPI
+if GNAPI and (GNAPI.revision or 1) >= 3 then
+  GNAPI.SetArrowColor("route", 0.2, 0.9, 0.4)                    -- r, g, b from 0 to 1; a value outside that is brought into range
+  GNAPI.SetArrowColor("direct", { 1, 0.3, 0.3 })                 -- a table { r, g, b } works too
+  GNAPI.SetArrowColor("party", function(unit)                    -- or a function(unit) -> r, g, b, asked every tenth of a second for each member
+    return UnitIsGroupLeader(unit) and 1 or 0.6, 0.6, 0.6
+  end)
+  GNAPI.SetArrowColor("route", nil)                              -- nil gives the default back
+end
+```
+
+- `GrandNavigatorAPI.SetArrowColor(kind, r, g, b)` returns `true`, or `false` plus `"bad_kind"` (not one of the three) or `"bad_args"` (not numbers, NaN or infinity). A function for `"party"` that errors or answers badly falls back to the class colour for that member.
+- `GrandNavigatorAPI.GetArrowColor(kind)` returns the `r, g, b` in use. For `"party"` it returns `nil, "class"` while the class colours are used and `nil, "function"` while a function is set.
+- `GrandNavigatorAPI.ResetArrowColors()` clears all three.
+- The colour is held in memory only: it is gone after `/reload`, so set it again when your addon loads. The last addon to call wins. The arrow's picture is grey art tinted by the colour, so a very dark colour looks dark.
 
 ### Behaviour to rely on
 

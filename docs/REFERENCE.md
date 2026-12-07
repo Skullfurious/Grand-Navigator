@@ -46,7 +46,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 
 ## 2. Public API
 
-`GrandNavigatorAPI`, revision 2 additions included, is documented call by call in `README.md` ("API for other addons") and at the top of `GrandNavigator/Api.lua`. Calls: `Route`, `RouteSync`, `Cancel`, `Track`, `Untrack`, `Aim`, `Current`, `Go`, `Stop`, `Trip`, `CanWalk`, `Covers`, `HasData`, `Player`, `Where`, `Restricted`, `ToWorld`, `ToMap`, `On`, `Off`, `Fire` (internal use). Failures are answered with a `reason`, never thrown.
+`GrandNavigatorAPI`, revision 3 additions included, is documented call by call in `README.md` ("API for other addons") and at the top of `GrandNavigator/Api.lua`. Calls: `Route`, `RouteSync`, `Cancel`, `Track`, `Untrack`, `Aim`, `Current`, `Go`, `Stop`, `Trip`, `CanWalk`, `Covers`, `HasData`, `Player`, `Where`, `Restricted`, `ToWorld`, `ToMap`, `SetArrowColor`, `GetArrowColor`, `ResetArrowColors`, `On`, `Off`, `Fire` (internal use). Failures are answered with a `reason`, never thrown.
 
 ## 3. Saved variables (`GrandNavigatorDB`)
 
@@ -110,6 +110,7 @@ Change one only with a before and after on the route gate. Experiment runner: `h
 | `Nav.REPAIR_WAIT` | 0.8 s | `tools/Nav.lua` | How long easing back must keep failing before a repair search starts. |
 | `Nav.FRESH_MAX`, `Nav.STALE_RATIO`, `Nav.STALE_YD`, `Nav.FRESH_EVERY` | 500 yd, 1.25, 15 yd, 4 s | `tools/Nav.lua` | A line more than this much longer than the straight way, with the walker off it, is searched again from scratch (pins within 500 yd). |
 | `Nav.STALE_SLACK`, `Nav.STALE_YD2`, `Nav.STALE_MIN`, `Nav.FRESH_FAR`, `Nav.FRESH_MS`, `Nav.FRESH_BACKOFF` | 0.08, 20 yd, 60 yd, 3000 yd, 1000 ms, 45 s | `tools/Nav.lua` | A line longer than the ratio of the last full search plus the slack is searched again, whether or not the walker is on it (pins 60 to 3000 yd away, last search under 1000 ms of work); a search that finds nothing shorter waits 45 s. |
+| `Arrow.BEHIND`, `Arrow.DIM_ALPHA`, `Arrow.FADE_OUT`, `Arrow.FADE_IN` | 100 degrees, 0.35, 1.2 s, 1.0 s | `tools/Arrow.lua` | An aim further than BEHIND from straight ahead fades the arrow to DIM_ALPHA over FADE_OUT seconds (the whole way); it comes back to full over FADE_IN seconds. `Arrow.Fade(cur, want, dt)` is the step. |
 | `Quest.ARRIVE`, `Quest.SAME_SPOT`, `Quest.IN_AREA`, `Quest.RETRY` | 15, 40, 60 yd, 30 s | `tools/Quest.lua` | Quest following. |
 | `Mesh.maxTiles` | 14 | `Mesh.lua` | Decoded tile cache. |
 

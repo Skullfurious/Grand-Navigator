@@ -1,4 +1,4 @@
--- Grand Navigator public API for other addons (the global GrandNavigatorAPI, version 1, revision 2). Everything is in the game's world frame: map = the
+-- Grand Navigator public API for other addons (the global GrandNavigatorAPI, version 1, revision 3). Everything is in the game's world frame: map = the
 -- continent/instance id (0 Eastern Kingdoms), x north, y west, yards. Nothing here changes the player's state.
 --
 --   GrandNavigatorAPI.HasData(map)                      whether the mesh for this map is installed
@@ -18,6 +18,11 @@
 --   GrandNavigatorAPI.On(event, fn) / GrandNavigatorAPI.Off(handle)   "route" (a route was planned: snapshot), "destination" (set: table, cleared: nil), "arrived"
 --   GrandNavigatorAPI.ToWorld(uiMapID, u, v) / GrandNavigatorAPI.ToMap(map, x, y, uiMapID)   the client's map coordinates (0..1) to world yards and back
 --   GrandNavigatorAPI.Cancel(job)                       abandons a search started by GrandNavigatorAPI.Route or GrandNavigatorAPI.Trip (pass what it returned)
+--   GrandNavigatorAPI.SetArrowColor(kind, r, g, b)      recolours Grand Navigator's arrows: kind "route" (following the line), "direct" (no line yet, straight at the goal) or
+--                                         "party" (the arrows on the party portraits; the class colour by default). r, g, b are 0..1; { r, g, b } works too; for "party" a function(unit) -> r, g, b
+--                                         works as well; nil clears. Returns true, or false and "bad_kind" | "bad_args". Not saved: set it again at login.
+--   GrandNavigatorAPI.GetArrowColor(kind)               r, g, b now in use; "party" with class colours gives nil, "class"; with a function nil, "function"
+--   GrandNavigatorAPI.ResetArrowColors()                back to the defaults for all three kinds
 --   GrandNavigatorAPI.Restricted()                      true, "combat" | "instance" while the client hides the player from addons (nothing is planned then)
 -- A result: { ok, reason?, points = { {x, y, z, kind}, ... }, length, length3d, cost, corridor, fromLayers, toLayers, audit, ... }.
 -- kind: nil corner, "drop" a fall starts, "land" it ends. Every point lies on the mesh (result.audit proves it sample by sample).
@@ -27,7 +32,7 @@ local API = {}
 GN.API = API
 GrandNavigatorAPI = API
 API.version = GN.API_VERSION
-API.revision = 2 -- additions within version 1: Trip, CanWalk, Current, Go, Stop, On, Off, ToWorld, ToMap, Restricted; Aim() without an id
+API.revision = 3 -- additions within version 1: Trip, CanWalk, Current, Go, Stop, On, Off, ToWorld, ToMap, Restricted; Aim() without an id (revision 2); SetArrowColor, GetArrowColor, ResetArrowColors (revision 3)
 local sqrt, floor, abs, huge = math.sqrt, math.floor, math.abs, math.huge
 
 function API.HasData(map) return GN.Mesh.Has(map) end
@@ -286,6 +291,34 @@ function API.Stop()
 end
 
 function API.Restricted() return GN.Restricted() end
+
+-- Arrow colours ------------------------------------------------------------------------------------------------------------
+-- The route arrow and the straight-at-goal arrow (tools/Arrow.lua) and the arrows on the party portraits (tools/Party.lua). The colour is kept in memory only.
+function API.SetArrowColor(kind, r, g, b)
+  if kind == "party" then
+    if not GN.Party then return false, "no_party" end
+    if r == nil then return GN.Party.SetColor(nil) end
+    if type(r) == "function" or type(r) == "table" then return GN.Party.SetColor(r) end
+    return GN.Party.SetColor({ r, g, b })
+  end
+  if not GN.Arrow then return false, "no_arrow" end
+  return GN.Arrow.SetColor(kind, r, g, b)
+end
+function API.GetArrowColor(kind)
+  if kind == "party" then
+    if not GN.Party then return nil end
+    local r, g, b = GN.Party.GetColor()
+    if type(r) == "function" then return nil, "function" end
+    if r then return r, g, b end
+    return nil, "class"
+  end
+  if not GN.Arrow then return nil end
+  return GN.Arrow.Color(kind) -- r, g, b; nil for an unknown kind
+end
+function API.ResetArrowColors()
+  if GN.Arrow then GN.Arrow.SetColor("route", nil); GN.Arrow.SetColor("direct", nil) end
+  if GN.Party then GN.Party.SetColor(nil) end
+end
 
 -- Abandons a search started with API.Route or API.Trip (pass what they returned); its callback never runs.
 function API.Cancel(job) GN.Cancel(job) end

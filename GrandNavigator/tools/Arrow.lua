@@ -3,7 +3,7 @@
 -- It aims at the point 15 yards along the drawn line (the line starts where you stand), so it turns into a bend before you reach it. While no line
 -- exists yet (a search is running or has failed) it points straight at the goal in orange, as Shortest Path Forever does; a goal on another map or a ride
 -- in progress hides it. A gap of up to 3 s in the player's position or facing (a map border, a zone change) does not hide a shown arrow; /gn info says
--- why it is hidden. When the aim is behind you the arrow dims. The picture is Blizzard's own minimap arrow, rotated; the maths below is plain and tested.
+-- why it is hidden. When the aim is behind you the arrow fades to a dim one (and back) over about a second. The picture is Blizzard's own minimap arrow, rotated; the maths below is plain and tested.
 -- The idea follows the arrows of Shortest Path Forever and Polestar; the code is written for this add-on.
 
 local GN = GrandNavigator
@@ -16,11 +16,37 @@ GN.Arrow = Arrow
 
 Arrow.AHEAD = 15                 -- yards along the drawn line that the arrow aims at
 Arrow.BEHIND = math.rad(100)     -- an aim further than this from straight ahead dims the arrow
+Arrow.DIM_ALPHA = 0.35           -- how bright the arrow is while dimmed (1 = fully bright)
+Arrow.FADE_OUT, Arrow.FADE_IN = 1.2, 1.0 -- seconds the whole way between bright and dimmed: going dim, coming back
 Arrow.SIZE = 44
 Arrow.EASE = 12                  -- how fast the arrow turns to a new bearing (the share of the remaining turn taken each second, capped at 1 a frame)
 Arrow.TEXTURE = "Interface\\Minimap\\MinimapArrow"
 Arrow.COLOR_ROUTE = { 1, 0.82, 0.1 }     -- gold: following the drawn route
 Arrow.COLOR_DIRECT = { 1, 0.5, 0.15 }    -- orange: no route yet, pointing straight at the goal (kept apart from the gold)
+Arrow.KINDS = { route = "COLOR_ROUTE", direct = "COLOR_DIRECT" }
+local override = {}                      -- colours set by other addons (GrandNavigatorAPI.SetArrowColor); not saved, the addon that wants one sets it again at login
+-- The colour of a kind of arrow as r, g, b: what another addon set, else the default. nil for a kind that does not exist.
+function Arrow.Color(kind)
+  local key = Arrow.KINDS[kind]
+  if not key then return nil end
+  local c = override[kind] or Arrow[key]
+  return c[1], c[2], c[3]
+end
+-- Whether r, g, b are numbers; they are brought into 0..1.
+function Arrow.CleanColor(r, g, b)
+  if not (type(r) == "number" and type(g) == "number" and type(b) == "number" and GN.Finite(r) and GN.Finite(g) and GN.Finite(b)) then return nil end
+  return max(0, min(1, r)), max(0, min(1, g)), max(0, min(1, b))
+end
+-- Sets (or, with r == nil, clears) the colour of "route" or "direct". Returns true, or false and "bad_kind" | "bad_args". A table { r, g, b } works for r.
+function Arrow.SetColor(kind, r, g, b)
+  if not Arrow.KINDS[kind] then return false, "bad_kind" end
+  if r == nil then override[kind] = nil; return true end
+  if type(r) == "table" then r, g, b = r[1] or r.r, r[2] or r.g, r[3] or r.b end
+  r, g, b = Arrow.CleanColor(r, g, b)
+  if not r then return false, "bad_args" end
+  override[kind] = { r, g, b }
+  return true
+end
 
 -- Shapes. "flat" is the game's own minimap arrow, rotated. The others are sprite sheets in media/: 1024 x 1024 px, slots of 128 px, 7 to a row (the art is 896 px wide
 -- and sits at the top left), the first 48 used, frames 7.5 degrees apart. Frame 0 points at the viewer (down the screen) and every next frame is turned 7.5
@@ -77,6 +103,17 @@ function Arrow.Aim(points, ahead)
 end
 
 -- Turns `cur` toward `want` (both angles) by a share of the way that grows with dt, taking the short way round.
+-- Fades `cur` toward `want` (both 1 = bright .. Arrow.DIM_ALPHA = dimmed) at a steady rate: the whole way takes Arrow.FADE_OUT going dim and Arrow.FADE_IN
+-- coming back, and it never passes `want`. Nothing shown yet (or a bad value) starts at `want`.
+function Arrow.Fade(cur, want, dt)
+  if not (type(want) == "number" and GN.Finite(want)) then want = 1 end
+  if not (type(cur) == "number" and GN.Finite(cur)) then return want end
+  if not (type(dt) == "number" and GN.Finite(dt)) or dt <= 0 or cur == want then return cur end
+  local step = dt / (want < cur and Arrow.FADE_OUT or Arrow.FADE_IN) * (1 - Arrow.DIM_ALPHA)
+  if want < cur then return max(want, cur - step) end
+  return min(want, cur + step)
+end
+
 function Arrow.Ease(cur, want, dt)
   if not GN.Finite(want) then return GN.Finite(cur) and cur or 0 end
   if not GN.Finite(cur) then return want end
@@ -172,7 +209,7 @@ Arrow.LABEL_ROOM = 18            -- the frame is this much taller than the arrow
 
 -- The frame ----------------------------------------------------------------------------------------------------------------------------
 local frame, driver
-local shownRel
+local shownRel, fadeA -- fadeA: the brightness shown now (it fades toward the wanted one)
 local unlocked = false
 
 local function place()
@@ -354,14 +391,15 @@ local function update(dt)
     Arrow.why, Arrow.held, Arrow.hiddenAt = why, false, Arrow.hiddenAt or now
     trace("hidden " .. why, detail)
     if frame and frame:IsShown() then frame:Hide() end
-    shownRel = nil
+    shownRel, fadeA = nil, nil
     return
   end
   build()
   if not frame then return end
   shownRel = Arrow.Ease(shownRel, state.rel, dt)
-  paint(shownRel, state.dim and Arrow.DimOn() and 0.35 or 1)
-  if state.mode == "route" then tint(unpack(Arrow.COLOR_ROUTE)) else tint(unpack(Arrow.COLOR_DIRECT)) end
+  fadeA = Arrow.Fade(fadeA, (state.dim and Arrow.DimOn()) and Arrow.DIM_ALPHA or 1, dt)
+  paint(shownRel, fadeA)
+  tint(Arrow.Color(state.mode == "route" and "route" or "direct"))
   frame.label:SetText(Arrow.LabelOn() and format("%d yd", floor(state.dist + 0.5)) or "")
   if not frame:IsShown() then frame:Show() end
 end

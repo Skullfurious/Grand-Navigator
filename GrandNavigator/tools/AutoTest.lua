@@ -1347,6 +1347,32 @@ def("api", "Current, Aim, Go, Stop and the events", function(t)
   t.check(A.Off(hs[1]) and not A.Off(hs[1]), "Off removes a handler once")
 end)
 
+def("api", "SetArrowColor, GetArrowColor and ResetArrowColors", function(t)
+  local A = GN.API
+  t.cleanup(function() A.ResetArrowColors() end)
+  t.check((A.revision or 0) >= 3, "revision 3 is announced", tostring(A.revision))
+  local r, g, b = A.GetArrowColor("route"); t.check(r == 1 and g == 0.82 and b == 0.1, "the route arrow starts gold", format("%s %s %s", r, g, b))
+  r, g, b = A.GetArrowColor("direct"); t.check(r == 1 and g == 0.5 and b == 0.15, "the direct arrow starts orange")
+  local pr, pwhy = A.GetArrowColor("party"); t.check(pr == nil and pwhy == "class", "the party arrows start with class colours", tostring(pwhy))
+  t.check(A.SetArrowColor("route", 0, 1, 0) == true, "route: a colour is accepted")
+  r, g, b = A.GetArrowColor("route"); t.check(r == 0 and g == 1 and b == 0, "...and read back")
+  t.check(A.SetArrowColor("direct", { 0.3, 0.4, 0.5 }) == true and select(2, A.GetArrowColor("direct")) == 0.4, "direct: a table is accepted")
+  t.check(A.SetArrowColor("party", 0.9, 0.8, 0.7) == true and select(3, A.GetArrowColor("party")) == 0.7, "party: one colour for all")
+  local fn = function() return 1, 0, 0 end
+  t.check(A.SetArrowColor("party", fn) == true, "party: a function is accepted")
+  local fr, fwhy = A.GetArrowColor("party"); t.check(fr == nil and fwhy == "function", "...and reported as a function", tostring(fwhy))
+  local ok, why = A.SetArrowColor("wings", 1, 1, 1); t.check(ok == false and why == "bad_kind", "an unknown kind is refused", tostring(why))
+  ok, why = A.SetArrowColor(nil, 1, 1, 1); t.check(ok == false and why == "bad_kind", "no kind is refused", tostring(why))
+  ok, why = A.SetArrowColor("route", "a", 1, 1); t.check(ok == false and why == "bad_args", "text for a colour is refused", tostring(why))
+  ok, why = A.SetArrowColor("party", 1, 1); t.check(ok == false and why == "bad_args", "party: two numbers are refused", tostring(why))
+  r, g, b = A.GetArrowColor("route"); t.check(r == 0 and g == 1 and b == 0, "a refused call leaves the colour as it was")
+  t.check(A.GetArrowColor("wings") == nil, "an unknown kind reads as nothing")
+  t.check(A.SetArrowColor("route", nil) == true and select(2, A.GetArrowColor("route")) == 0.82, "nil gives one kind its default")
+  A.ResetArrowColors()
+  r, g, b = A.GetArrowColor("direct"); pr, pwhy = A.GetArrowColor("party")
+  t.check(r == 1 and g == 0.5 and pr == nil and pwhy == "class", "ResetArrowColors puts all three back")
+end)
+
 def("api", "Go is refused in combat", function(t)
   local saved = GN.Env.inCombat
   t.cleanup(function() GN.Env.inCombat = saved end)
@@ -1644,6 +1670,11 @@ def("edge", "every public call survives garbage arguments", function(t)
     { "Track with options as a number", function() return two(A.Track("auto test", there, 5)) end, "nil/bad_args" },
     { "Untrack(nil) and an unknown id", function() A.Untrack(nil); A.Untrack("never tracked"); return "done" end, "done" },
     { "Aim for an unknown id", function() return tostring(A.Aim("never tracked")) end, "nil" },
+    { "SetArrowColor with nothing", function() return two(A.SetArrowColor()) end, "false/bad_kind" },
+    { "SetArrowColor to NaN", function() return two(A.SetArrowColor("route", NAN, 1, 1)) end, "false/bad_args" },
+    { "SetArrowColor to infinity", function() return two(A.SetArrowColor("party", 1, INF, 1)) end, "false/bad_args" },
+    { "SetArrowColor with a function for route", function() return two(A.SetArrowColor("route", noop)) end, "false/bad_args" },
+    { "GetArrowColor with nothing", function() return tostring(A.GetArrowColor()) end, "nil" },
     { "On with an unknown event", function() return tostring(A.On("nope", noop)) end, "nil" },
     { "On with something that is no function", function() return tostring(A.On("route", 5)) end, "nil" },
     { "Off(nil) and Off(a stranger)", function() return two(A.Off(nil), A.Off({})) end, "false/false" },
@@ -2276,6 +2307,42 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   t.check(near(ax, 10) and near(ay, 30), "a line shorter than that aims at its end")
   t.check(A.Aim({ { x = 0, y = 0 } }, 15) == nil and A.Aim(nil, 15) == nil and A.Aim({}, 15) == nil, "no line, no aim")
   t.check(A.Aim({ { x = 0, y = 0 }, { x = 0 / 0, y = 1 } }, 15) == nil and A.Aim({ { x = 0, y = 0 }, "x" }, 15) == nil, "a damaged line gives no aim")
+  -- fading: a steady rate that never passes the wanted brightness
+  local dim = A.DIM_ALPHA
+  t.check(A.Fade(nil, dim, 0.05) == dim and A.Fade(0 / 0, 1, 0.05) == 1, "with nothing shown yet it starts at the wanted brightness")
+  local fa = 1
+  fa = A.Fade(fa, dim, 0.05)
+  t.check(fa < 1 and fa > 0.9, "one 50 ms step towards dim is a small step, not a jump", tostring(fa))
+  local secs = 0
+  while fa > dim and secs < 100 do fa = A.Fade(fa, dim, 0.05); secs = secs + 1 end
+  t.check(fa == dim and math.abs(secs * 0.05 - A.FADE_OUT) < 0.1, "dimming takes about FADE_OUT seconds and stops at the dim level", tostring(secs * 0.05))
+  secs = 0
+  while fa < 1 and secs < 100 do fa = A.Fade(fa, 1, 0.05); secs = secs + 1 end
+  t.check(fa == 1 and math.abs(secs * 0.05 - A.FADE_IN) < 0.1, "coming back takes about FADE_IN seconds and stops at full", tostring(secs * 0.05))
+  t.check(A.Fade(1, dim, 100) == dim and A.Fade(dim, 1, 100) == 1, "a very long frame ends at the wanted level, not past it")
+  t.check(A.Fade(0.6, dim, 0 / 0) == 0.6 and A.Fade(0.6, dim, -1) == 0.6 and A.Fade(0.6, dim, nil) == 0.6, "a bad frame time changes nothing")
+  local mid = A.Fade(1, dim, 0.3); t.check(A.Fade(mid, 1, 0.05) > mid, "turning back mid-fade goes up from where it is, not from the end")
+  -- colours: defaults, set, clear, refused
+  local r0, g0, b0 = A.Color("route")
+  t.check(r0 == 1 and g0 == 0.82 and b0 == 0.1, "the route arrow is gold by default")
+  t.check(A.Color("nope") == nil and A.Color(nil) == nil, "an unknown kind has no colour")
+  t.cleanup(function() GN.API.ResetArrowColors() end)
+  t.check(A.SetColor("route", 0.2, 0.4, 0.6) and select(2, A.Color("route")) == 0.4, "SetColor changes the route colour")
+  local rr, rg, rb = A.Color("direct"); t.check(rr == 1 and rg == 0.5, "...and leaves the direct arrow alone")
+  t.check(A.SetColor("route", { 0.1, 0.2, 0.3 }) and select(3, A.Color("route")) == 0.3, "a table { r, g, b } works")
+  t.check(A.SetColor("route", { r = 0.7, g = 0.8, b = 0.9 }) and select(1, A.Color("route")) == 0.7, "a table with r, g, b works")
+  A.SetColor("route", 5, -2, 0.5)
+  local cr, cg, cb = A.Color("route"); t.check(cr == 1 and cg == 0 and cb == 0.5, "values are brought into 0..1", format("%s %s %s", cr, cg, cb))
+  local ok1, w1 = A.SetColor("bogus", 1, 1, 1); t.check(ok1 == false and w1 == "bad_kind", "an unknown kind is refused", tostring(w1))
+  local before = select(1, A.Color("route"))
+  local bad = {}
+  for _, v in ipairs({ { "x", 1, 1 }, { 1, 1 }, { 0 / 0, 1, 1 }, { 1, 1 / 0, 1 }, { {}, 1, 1 }, { true, 1, 1 } }) do
+    local ok, why = A.SetColor("route", unpack(v, 1, 3))
+    if ok ~= false or why ~= "bad_args" then bad[#bad + 1] = tostring(v[1]) end
+  end
+  t.check(#bad == 0 and select(1, A.Color("route")) == before, "text, nil, NaN, infinity, a bare table and true are refused and change nothing", table.concat(bad, ","))
+  A.SetColor("route", nil)
+  r0, g0, b0 = A.Color("route"); t.check(r0 == 1 and g0 == 0.82 and b0 == 0.1, "nil gives the default back")
   t.check(near(A.Ease(0, 1, 0.05), 0.6), "the arrow turns part of the way each frame", tostring(A.Ease(0, 1, 0.05)))
   t.check(near(A.Ease(0, 1, 1), 1), "a long frame reaches the bearing and does not pass it")
   local e = A.Ease(3.0, -3.0, 0.05)
@@ -2418,6 +2485,19 @@ def("options", "party arrows: size, bearing, class colour, the tile found and wh
   swap(t, "UnitClass", nil)
   cr, cg, cb = P.ClassColor("party1")
   t.check(cr == 1 and cg == 1 and cb == 1, "no UnitClass is white")
+  -- a colour from another addon: one for everyone, a function per unit, a bad function falls back to the class colour
+  t.cleanup(function() P.SetColor(nil) end)
+  swap(t, "UnitClass", function() return "Mage", "MAGE" end)
+  local mr, mg, mb = P.ClassColor("party1")
+  t.check(P.GetColor() == nil and near(select(1, P.Color("party1")), mr), "without an override the class colour is used")
+  t.check(P.SetColor({ 0.1, 0.2, 0.3 }) and near(select(2, P.Color("party2")), 0.2) and near(select(1, P.GetColor()), 0.1), "one colour for every member")
+  t.check(P.SetColor(function(u) return u == "party1" and 1 or 0, 0.5, 0 end) and near(select(1, P.Color("party1")), 1) and near(select(1, P.Color("party2")), 0), "a function answers per unit")
+  t.check(P.SetColor(function() error("boom") end) and near(select(1, P.Color("party1")), mr) and near(select(3, P.Color("party1")), mb), "a function that errors falls back to the class colour")
+  t.check(P.SetColor(function() return "x", 1, 1 end) and near(select(2, P.Color("party1")), mg), "a function that answers text falls back to the class colour")
+  local bok, bwhy = P.SetColor("text"); t.check(bok == false and bwhy == "bad_args", "text is refused", tostring(bwhy))
+  bok, bwhy = P.SetColor({ 1, 0 / 0, 1 }); t.check(bok == false and bwhy == "bad_args", "a NaN is refused", tostring(bwhy))
+  t.check(P.SetColor(nil) and P.GetColor() == nil, "nil clears it")
+  swap(t, "UnitClass", nil)
   -- finding the tile: stand-in frames, FlareUI's first, then the game's own
   local made = {}
   local function tile(unit, withPortrait)

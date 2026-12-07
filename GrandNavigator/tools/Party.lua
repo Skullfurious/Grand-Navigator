@@ -59,6 +59,37 @@ function Party.ClassColor(unit)
   return 1, 1, 1
 end
 
+-- A colour another addon asked for (GrandNavigatorAPI.SetArrowColor("party", ...)): { r, g, b } for every arrow, or a function(unit) -> r, g, b. Not saved.
+local override
+function Party.SetColor(c)
+  if c == nil then override = nil; return true end
+  if type(c) == "function" then override = c; return true end
+  if type(c) ~= "table" then return false, "bad_args" end
+  local r, g, b = Arrow.CleanColor(c[1] or c.r, c[2] or c.g, c[3] or c.b)
+  if not r then return false, "bad_args" end
+  override = { r, g, b }
+  return true
+end
+-- What the arrow of `unit` is painted: the colour set by another addon, else the class colour. A function that fails or answers badly falls back to the class colour.
+function Party.Color(unit)
+  if type(override) == "function" then
+    local ok, r, g, b = pcall(override, unit)
+    if ok then
+      r, g, b = Arrow.CleanColor(r, g, b)
+      if r then return r, g, b end
+    end
+  elseif override then
+    return override[1], override[2], override[3]
+  end
+  return Party.ClassColor(unit)
+end
+-- The colour set for every party arrow: r, g, b, or the function, or nil while the class colours are used.
+function Party.GetColor()
+  if type(override) == "function" then return override end
+  if override then return override[1], override[2], override[3] end
+  return nil
+end
+
 -- How the aim at `unit` looks from the player: radians from straight ahead (positive to the left, as Arrow.Angle) and the yards. nil and a reason when
 -- there is nothing to draw: no position or another map.
 function Party.Bearing(unit, uiMap, map, px, py, facing)
@@ -180,7 +211,7 @@ function Party.Update()
           local s = slot(m.slot)
           attach(s, tile, anchor)
           paint(s, rel)
-          local r, g, b = Party.ClassColor(m.unit)
+          local r, g, b = Party.Color(m.unit)
           if s.r ~= r or s.g ~= g or s.b ~= b then s.r, s.g, s.b = r, g, b; s.tex:SetVertexColor(r, g, b) end
           local alpha = m.dead and 0.5 or 1
           if s.alpha ~= alpha then s.alpha = alpha; s:SetAlpha(alpha) end
