@@ -45,26 +45,26 @@ The TOC loads, in order:
 | `RoadData.lua` | data | Painted road coverage per tile (generated) |
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
 | `Gates.lua` | 242 | Baked tile-border crossings and legs for very long routes |
-| `Search.lua` | 1008 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
-| `Api.lua` | 374 | Public API, tracked routes, current route, events |
-| `Transport.lua` | 722 | Trip planner (rides, flights, portals), trip following |
+| `Search.lua` | 1009 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
+| `Api.lua` | 408 | Public API, tracked routes, current route, events |
+| `Transport.lua` | 724 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |
-| `tools/Overlay.lua` | 635 | Draws routes, dots, mesh, player arrow on the maps |
-| `tools/Test.lua` | 513 | Test mode: waypoints, click handling |
+| `tools/Overlay.lua` | 847 | Draws routes, dots, mesh, player arrow on the maps |
+| `tools/Test.lua` | 519 | Test mode: waypoints, click handling |
 | `tools/Nav.lua` | 837 | Autopath: destination, planning loop, status line, pin handling |
-| `tools/Goals.lua` | 332 | Goals besides the pin: `/gn way`, corpse route, arrival distance, tolerance, tracker line |
+| `tools/Goals.lua` | 336 | Goals besides the pin: `/gn way`, corpse route, arrival distance, tolerance, tracker line |
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
-| `tools/Quest.lua` | 299 | Follows the focused quest when no other goal is set |
-| `tools/Services.lua` | 243 | `/gn near`: nearest repair vendor, inn, flight master and so on |
-| `tools/Arrow.lua` | 372 | Direction arrow on the screen |
-| `tools/Party.lua` | 204 | Arrows on the party members' portraits |
+| `tools/Quest.lua` | 306 | Follows the focused quest when no other goal is set |
+| `tools/Services.lua` | 245 | `/gn near`: nearest repair vendor, inn, flight master and so on |
+| `tools/Arrow.lua` | 410 | Direction arrow on the screen |
+| `tools/Party.lua` | 235 | Arrows on the party members' portraits |
 | `tools/Menu.lua` | 153 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
 | `media/arrow_*.tga` | - | Sprite sheets for the arrow (classic, dart, chevron, circle): 1024 x 1024, slots of 128 px, 7 per row (the art is 896 px wide at the top left), 48 frames used, 7.5 degrees apart, frame 0 pointing down the screen, counter-clockwise, frame 24 straight ahead |
-| `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
+| `tools/Debug.lua` | 861 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 646 | `/gn` slash commands (`GN.Commands` is the table) |
-| `tools/Suite.lua` | 429 | In-game suite of hard routes |
-| `tools/AutoTest.lua` | 3795 | Automatic tests, run in game and in the offline harness |
-| `tools/Bar.lua` | 282 | Action bar |
+| `tools/Suite.lua` | 430 | In-game suite of hard routes |
+| `tools/AutoTest.lua` | 3875 | Automatic tests, run in game and in the offline harness |
+| `tools/Bar.lua` | 295 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.
 
