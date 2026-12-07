@@ -85,7 +85,7 @@ The offline harness cannot judge drawing, click handling or the client's API beh
 - The arrows (2026-12-07): `tools/Arrow.lua` is the route arrow (gold; orange while no line exists; fades to a dim look over about a second when the aim is behind you), five shapes (flat plus four 48-frame sprite sheets in `media/`), and `tools/Party.lua` draws class-coloured arrows on the party portraits (FlareUI's tiles first, then Blizzard's). `GrandNavigatorAPI.SetArrowColor/GetArrowColor/ResetArrowColors` (revision 3) recolour them. The arrow smoothing options were tried and removed (they wobbled and flickered): more frames was the answer.
 - Nav staleness: the drawn line is the player plus the old plan; repairs and easing never re-plan the whole route. The local `stale` in `tools/Nav.lua` (the 2026-12-05 short-route rule plus the 2026-12-07 ratio rule, with a 45 s backoff) triggers a full search when the line is clearly longer than a fresh one would be. Reproduced and fixed offline against the Wetlands report; not yet seen working in game.
 - Everything drawn or clicked in the last two days (party arrows, sprite sheets, fade, gold arrow, menu entries, stale-line replans) has been tested offline only. The in-game checklist is in `grand_navigator_HANDOVER`.
-- The tooling repository (`gn-tools`) is separate and local, with the benchmark and the route gate under `harness/bench`. Publishing the addon without it leaves the data unreproducible; decide whether to publish it too.
+- The tooling repository (`gn-tools`) is agent-only tooling, separate and local, with the benchmark and the route gate under `harness/bench`. It is never shipped with the addon and never goes into the AddOns folder. Its own `CLAUDE.md` says how to run it (`python3 harness/run_checks.py`).
 
 ## Release checklist
 
@@ -94,5 +94,5 @@ The offline harness cannot judge drawing, click handling or the client's API beh
 3. Syntax-check and lint every file; confirm every file named in a TOC exists.
 4. Run the regression routes, trip plans and Suite; record the results.
 5. Confirm `NOTICE.md` matches the data headers.
-6. Build the zip from `git archive` so it has no `.git`.
+6. Build the zip from `git archive` so it has no `.git`. `gn-tools` is not part of it: it lives outside the addon repository and must not be copied into the zip.
 7. Push, tag and publish only when the user asks.

@@ -232,7 +232,7 @@ end
 
 ## Data generation
 
-The data is built by a separate tooling repository (`gn-tools`: baker driver, tile export, gate and patch graph builders, road extractor, transport exporter, offline test harness). This repository holds the generated output and the addon code only. Each tile file records the client build and the baker recipe it came from.
+The data is built by a separate tooling repository (`gn-tools`, agent-only tooling that is not shipped with the addon: baker driver, tile export, gate and patch graph builders, road extractor, transport exporter, offline test harness). This repository holds the generated output and the addon code only. Each tile file records the client build and the baker recipe it came from.
 
 ## License
 
