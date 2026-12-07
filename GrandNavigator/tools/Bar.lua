@@ -59,6 +59,11 @@ local DEFS = {
     tip = { "Route style", "Fastest cuts across fields and goes straight over hills. Balanced takes roads when they are not much longer and goes round steep hills (the default). Click to switch between them; the route on screen is planned again.", "/gn style", right = "back to Balanced" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "style balanced" or "style next") end,
     lit = function() return GN.Search.StyleName() ~= "balanced" end },
+  { id = "look", label = "Solid", group = "route", w = 56,
+    textf = function() local n = GN.Overlay.Look(); return n:sub(1, 1):upper() .. n:sub(2) end, -- the button names the look in use
+    tip = { "Line look", "How the route lines are drawn on the minimap and the world map: solid, dots (short thin rectangles) or dashes (longer ones). Click to step through them; right-click for solid.", "/gn look" },
+    click = function(btn, mouse) cmd(mouse == "RightButton" and "look solid" or "look next") end,
+    lit = function() return GN.Overlay.Look() ~= "solid" end },
   { id = "reset", label = "Reset", group = "route", w = 46,
     tip = { "Reset all routes", "Removes the route, the destination and every drawn line. Ctrl+Shift+Left-click on the minimap, World Map or OpenMap, or setting a pin on the world map, starts a new route from where you stand.", "/gn clear" },
     click = function() GN.Reset() end, lit = function() return GN.Nav and GN.Nav.dest ~= nil end },

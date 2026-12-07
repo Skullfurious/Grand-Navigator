@@ -137,7 +137,64 @@ local function Seg(pool, anchor, x0, y0, x1, y1, c, thick, plain)
   l.line:Show()
 end
 
-local function Label(pool, anchor, x, y, text)
+-- Line looks ---------------------------------------------------------------------------------------------------------------------
+-- Route lines can be drawn solid, as dots (very short thin rectangles) or as dashes (longer ones). Saved in GrandNavigatorDB.opts.look
+-- (solid, the default, is not saved). The pattern runs on along a layer's corners, so a dash is not cut at each corner.
+Overlay.LOOKS = { "solid", "dots", "dashes" }
+function Overlay.Look()
+  local db = GrandNavigatorDB
+  local l = db and db.opts and db.opts.look
+  return (l == "dots" or l == "dashes") and l or "solid"
+end
+function Overlay.SetLook(name)
+  local db = GrandNavigatorDB
+  if not (db and db.opts) then return false end
+  if name ~= "solid" and name ~= "dots" and name ~= "dashes" then return false end
+  db.opts.look = name ~= "solid" and name or nil
+  return true
+end
+-- The dashes of a stretch of line len long, for a line thick wide: { { from, to }, ... } and the pattern position after it. phase is where in the
+-- pattern the stretch starts (0 at the start of a layer). Solid is one span. Pure arithmetic, so the tests can check it.
+function Overlay.DashSpans(len, thick, look, phase, maxSpans)
+  if look ~= "dots" and look ~= "dashes" then return { { 0, len } }, phase or 0 end
+  local D, G
+  if look == "dots" then D, G = max(thick * 1.1, 1.2), max(thick * 2.4, 3) else D, G = max(thick * 5, 6), max(thick * 3, 4) end
+  local period = D + G
+  local out, pos, ph = {}, 0, phase or 0
+  maxSpans = maxSpans or 400
+  while pos < len and #out < maxSpans do
+    local m = ph % period
+    if m < D - 1e-7 then
+      local d = min(D - m, len - pos)
+      out[#out + 1] = { pos, pos + d }
+      pos, ph = pos + d, ph + d
+    else
+      local d = min(period - m, len - pos)
+      pos, ph = pos + d, ph + d
+    end
+  end
+  return out, ph + max(0, len - pos) -- (a stretch cut short by maxSpans still moves the pattern on)
+end
+local strokePhase = 0
+local function StrokeStart() strokePhase = 0 end
+-- Seg, in the chosen look.
+local function Stroke(pool, anchor, x0, y0, x1, y1, c, thick, plain)
+  local look = Overlay.Look()
+  if look == "solid" then return Seg(pool, anchor, x0, y0, x1, y1, c, thick, plain) end
+  local dx, dy = x1 - x0, y1 - y0
+  local len = sqrt(dx * dx + dy * dy)
+  if len < 1e-6 then return end
+  local spans
+  spans, strokePhase = Overlay.DashSpans(len, thick, look, strokePhase)
+  for _, sp in ipairs(spans) do
+    local a, b = sp[1] / len, sp[2] / len
+    Seg(pool, anchor, x0 + dx * a, y0 + dy * a, x0 + dx * b, y0 + dy * b, c, thick, plain or look == "dots")
+  end
+end
+
+-- k: the label's scale. On the world map the canvas is zoomed, and a label on it grows with it unless it is scaled by 1 / the zoom (as the dots and
+-- the line widths are); the offsets are in the label's own scaled units.
+local function Label(pool, anchor, x, y, text, k)
   if pool.ns >= MAX_LABELS then return end
   pool.ns = pool.ns + 1
   local fs = pool.labels[pool.ns]
@@ -146,8 +203,10 @@ local function Label(pool, anchor, x, y, text)
     fs:SetTextColor(1, 1, 1, 1)
     pool.labels[pool.ns] = fs
   end
+  k = (k and k > 0) and k or 1
+  fs:SetScale(k)
   fs:ClearAllPoints()
-  fs:SetPoint("BOTTOMLEFT", pool.frame, anchor, x + 3, y + 3)
+  fs:SetPoint("BOTTOMLEFT", pool.frame, anchor, x / k + 3, y / k + 3)
   fs:SetText(text)
   fs:Show()
 end
@@ -254,6 +313,7 @@ local function DrawMini(map, wx, wy)
     if square then return ClipBox(ax, ay, bx, by, hw * EDGE, hh * EDGE) end
     return ClipCircle(ax, ay, bx, by, hw * EDGE)
   end
+  mini.max = Overlay.Look() ~= "solid" and 1500 or nil -- (a dashed line is many short ones)
   -- mesh view first, so paths lie over it
   if Overlay.mesh and meshpool.edges and meshpool.map == map then
     for _, e in ipairs(meshpool.edges) do
@@ -267,13 +327,14 @@ local function DrawMini(map, wx, wy)
     local layer = item[2]
     local pts = layer.points
     if pts and pts[1] and (layer.map == nil or layer.map == map) then
+      StrokeStart()
       for i = 1, #pts - 1 do
         local a, b = pts[i], pts[i + 1]
         if not (a.kind == "drop" and b.kind == "land") then
           local ax, ay = Raw(a.x, a.y)
           local bx, by = Raw(b.x, b.y)
           local x0, y0, x1, y1 = Clip(ax, ay, bx, by)
-          if x0 then Seg(mini, "CENTER", x0, y0, x1, y1, a.wet and Overlay.WATER or layer.color, layer.thick, layer.plain) end
+          if x0 then Stroke(mini, "CENTER", x0, y0, x1, y1, a.wet and Overlay.WATER or layer.color, layer.thick, layer.plain) end
         end
       end
       if layer.dots then
@@ -318,6 +379,20 @@ local function SetLevel(pool, level)
   if pool.frame:GetFrameLevel() ~= level then pool.frame:SetFrameLevel(level) end -- (compared with the real level: another addon may have re-levelled the frame)
 end
 
+-- The part of the world map's canvas the scroll window shows: { xmin, xmax, ymin, ymax } in the units the lines are drawn in (x right, y up, the canvas's
+-- top left at 0, 0), or nil when the frames give no numbers.
+function Overlay.VisibleBox(wm, canvas)
+  local sc = wm and wm.ScrollContainer
+  if type(sc) ~= "table" or type(canvas) ~= "table" or not (sc.GetLeft and canvas.GetLeft) then return nil end
+  local cs, ss = canvas:GetEffectiveScale(), sc:GetEffectiveScale()
+  local cl, ct, sl, sr, st, sb = canvas:GetLeft(), canvas:GetTop(), sc:GetLeft(), sc:GetRight(), sc:GetTop(), sc:GetBottom()
+  for _, v in ipairs({ cs, ss, cl, ct, sl, sr, st, sb }) do if type(v) ~= "number" or v ~= v then return nil end end
+  if cs <= 0 or ss <= 0 or sr <= sl or st <= sb then return nil end
+  local x0, x1 = (sl * ss - cl * cs) / cs, (sr * ss - cl * cs) / cs
+  local y1, y0 = (st * ss - ct * cs) / cs, (sb * ss - ct * cs) / cs
+  return { x0, x1, y0, y1 }
+end
+
 local function DrawWorld(map)
   Clear(world)
   local wm = WorldMapFrame
@@ -336,6 +411,20 @@ local function DrawWorld(map)
   local stitched = OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched() and true or false
   local over = stitched and 1000 or 0.2
   local hw, hh = cw * (0.5 + over), ch * (0.5 + over)
+  local bcx, bcy = cw / 2, -ch / 2 -- the clip box's centre
+  local look = Overlay.Look()
+  world.max = look ~= "solid" and 1500 or nil
+  if look ~= "solid" then
+    -- a dashed line is many short ones, so only the part on screen is drawn: the map's scroll window in canvas units, with a margin
+    local okV, vb = pcall(Overlay.VisibleBox, wm, canvas)
+    if not okV then vb = nil end
+    if vb then
+      local mx, my = (vb[2] - vb[1]) * 0.1, (vb[4] - vb[3]) * 0.1
+      bcx, bcy, hw, hh = (vb[1] + vb[2]) / 2, (vb[3] + vb[4]) / 2, (vb[2] - vb[1]) / 2 + mx, (vb[4] - vb[3]) / 2 + my
+    else
+      hw, hh = cw * 2, ch * 2
+    end
+  end
   local dhw, dhh = cw * (0.5 + (stitched and 3 or 0.2)), ch * (0.5 + (stitched and 3 or 0.2)) -- dots and labels: a few canvases around
   local function Project(lm, x, y)
     local u, v = Overlay.CanvasPoint(lm, x, y)
@@ -350,16 +439,17 @@ local function DrawWorld(map)
     -- a layer is projected with its own map: a trip's far leg lies on another continent than the player, and shows when that continent's map is open
     if pts then
       local lm = layer.map or map
+      StrokeStart()
       local prevX, prevY
       for i = 1, #pts do
         local x, y = Project(lm, pts[i].x, pts[i].y)
         if prevX and x and not (pts[i - 1].kind == "drop" and pts[i].kind == "land") then
-          local cx0, cy0, cx1, cy1 = ClipBox(prevX - cw / 2, prevY + ch / 2, x - cw / 2, y + ch / 2, hw, hh)
-          if cx0 then Seg(world, "TOPLEFT", cx0 + cw / 2, cy0 - ch / 2, cx1 + cw / 2, cy1 - ch / 2, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
+          local cx0, cy0, cx1, cy1 = ClipBox(prevX - bcx, prevY - bcy, x - bcx, y - bcy, hw, hh)
+          if cx0 then Stroke(world, "TOPLEFT", cx0 + bcx, cy0 + bcy, cx1 + bcx, cy1 + bcy, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
         end
         if x and Inside(x, y) and layer.dots and (layer.dots ~= "ends" or i == 1 or i == #pts) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })
-          if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].label or i) end
+          if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].label or i, px) end
         end
         prevX, prevY = x, y
       end
@@ -626,7 +716,9 @@ local function Draw(dt)
   local viewKey
   if wmv and wmv:IsShown() and wmv.GetCanvasScale then
     local cv = wmv.GetCanvas and wmv:GetCanvas()
-    viewKey = format("%.4f|%.1f|%.1f|%s", wmv:GetCanvasScale() or 1, cv and cv:GetWidth() or 0, cv and cv:GetHeight() or 0, tostring(wmv.GetMapID and wmv:GetMapID()))
+    local cl, ct = cv and cv.GetLeft and cv:GetLeft(), cv and cv.GetTop and cv:GetTop()
+    viewKey = format("%.4f|%.1f|%.1f|%s|%d|%d", wmv:GetCanvasScale() or 1, cv and cv:GetWidth() or 0, cv and cv:GetHeight() or 0, tostring(wmv.GetMapID and wmv:GetMapID()),
+      type(cl) == "number" and floor(cl * 2) or 0, type(ct) == "number" and floor(ct * 2) or 0) -- (a pan moves the canvas under the dashes' visible window)
   end
   local viewMoved = viewKey ~= worldViewKey or worldDirty
   worldViewKey, worldDirty = viewKey, false

@@ -35,7 +35,7 @@ local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group 
 -- What a plain /gn auto (and a left-click on the bar's Auto tests button) runs: every test whose "group / name" contains one of these words (lower case).
 -- It is changed to whatever the work in hand needs checked in game; /gn auto full runs everything. An empty list runs the quick set.
 Auto.focus = {
-  "azurelode", "world map lines", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
+  "azurelode", "world map lines", "route lines can be solid", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
 }
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
@@ -1114,6 +1114,42 @@ def("api", "world map lines are clipped, not dropped", function(t)
   t.check(O.ClipBox(-5000, 900, 5000, 900, 700, 500) == nil, "a line beside the box is dropped")
   x0, y0, x1, y1 = O.ClipBox(0, 0, 3000, 0, 700, 500)
   t.check(x0 == 0 and abs(x1 - 700) < 1e-6, "a line from inside to far outside is cut at the edge")
+end)
+
+def("api", "route lines can be solid, dots or dashes", function(t)
+  local O = GN.Overlay
+  local sp, ph = O.DashSpans(100, 2, "solid", 0)
+  t.check(#sp == 1 and sp[1][1] == 0 and sp[1][2] == 100, "solid is one span")
+  local function covered(list) local n = 0 for _, e in ipairs(list) do n = n + e[2] - e[1] end return n end
+  sp = O.DashSpans(1000, 2, "dashes", 0)
+  t.check(covered(sp) / 1000 > 0.55 and covered(sp) / 1000 < 0.7, "dashes cover about 5/8 of a line", format("%.2f", covered(sp) / 1000))
+  local dots = O.DashSpans(1000, 2, "dots", 0)
+  t.check(covered(dots) / 1000 > 0.25 and covered(dots) / 1000 < 0.38 and #dots > #sp, "dots are shorter and more", format("%.2f, %d against %d", covered(dots) / 1000, #dots, #sp))
+  local a, p1 = O.DashSpans(50, 2, "dashes", 0)
+  local b = O.DashSpans(50, 2, "dashes", p1)
+  t.check(abs(covered(a) + covered(b) - covered(O.DashSpans(100, 2, "dashes", 0))) < 1e-6, "the pattern runs on across a corner", format("%.1f + %.1f", covered(a), covered(b)))
+  local many, ph2 = O.DashSpans(1e6, 2, "dots", 0, 400)
+  t.check(#many <= 400 and ph2 >= 1e6 - 1, "a very long stretch is capped and still moves the pattern on", #many .. " spans")
+  -- the visible part of a zoomed canvas: canvas at 100, 800 (scale 2, so 200, 1600 on screen), a scroll window from 150 to 650 across and 700 to 300 down
+  local function fake(l, tp, r, b, sc) return { GetLeft = function() return l end, GetTop = function() return tp end, GetRight = function() return r end, GetBottom = function() return b end, GetEffectiveScale = function() return sc end } end
+  local vb = O.VisibleBox({ ScrollContainer = fake(150, 700, 650, 300, 1) }, fake(100, 800, 0, 0, 2))
+  t.check(vb and abs(vb[1] + 25) < 1e-6 and abs(vb[2] - 225) < 1e-6 and abs(vb[3] + 650) < 1e-6 and abs(vb[4] + 450) < 1e-6, "the visible part of a zoomed canvas is found in canvas units", vb and format("%.1f..%.1f, %.1f..%.1f", vb[1], vb[2], vb[3], vb[4]) or "nil")
+  t.check(O.VisibleBox({}, fake(0, 0, 0, 0, 1)) == nil, "no scroll window gives no box")
+  local old = O.Look()
+  t.check(O.SetLook("dashes") and O.Look() == "dashes", "the look can be set")
+  t.check(not O.SetLook("wavy") and O.Look() == "dashes", "an unknown look is refused")
+  local map, px, py = GN.PlayerWorld()
+  if map then
+    O.Set("look_test", { { x = px, y = py, z = 0 }, { x = px + 40, y = py, z = 0 }, { x = px + 40, y = py + 40, z = 0 } }, { map = map, color = { 1, 1, 1 }, thick = 2, plain = true })
+    t.sleep(0.4)
+    local nd = O.Stats().mini[2]
+    O.SetLook("solid")
+    t.sleep(0.4)
+    local ns = O.Stats().mini[2]
+    t.check(nd >= ns, "a dashed line is drawn from at least as many pieces as a solid one", format("%d against %d", nd, ns))
+    O.Clear("look_test")
+  end
+  O.SetLook(old)
 end)
 
 def("api", "CanWalk answers from the tile graph", function(t)

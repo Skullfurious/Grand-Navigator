@@ -133,6 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
+  P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram and portals (no numbers: your map pin)")
@@ -174,6 +175,20 @@ function C.style(args)
   local cur = S.StyleName()
   P("route style: %s. %s%s", GN.StyleTag(cur), STYLE_TEXT[cur][2], (want and want ~= "") and "" or "  (/gn style fastest | balanced)")
   if want and want ~= "" and GN.Nav and GN.Nav.dest then P("the route is planned again in this style") end
+end
+
+-- /gn look [solid | dots | dashes | next]: how the route lines are drawn (saved).
+local LOOK_TEXT = { solid = "unbroken lines", dots = "short thin rectangles with gaps", dashes = "longer thin rectangles with gaps" }
+function C.look(args)
+  local O = GN.Overlay
+  local want = (args or ""):lower():match("^%s*(%S*)")
+  if want == "next" then
+    local cur = O.Look()
+    for i, name in ipairs(O.LOOKS) do if name == cur then want = O.LOOKS[i % #O.LOOKS + 1] break end end
+  end
+  if want and want ~= "" and not O.SetLook(want) then return P("unknown look '%s': solid, dots or dashes", want) end
+  local cur = O.Look()
+  P("route lines: %s (%s)%s", cur, LOOK_TEXT[cur], (want and want ~= "") and "" or "  (/gn look solid | dots | dashes)")
 end
 
 function C.suite() if GN.Suite then GN.Suite.Open() end end

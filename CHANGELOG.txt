@@ -3,6 +3,8 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- Line look: /gn look solid | dots | dashes | next (and a Look button on the bar) draws route lines on the minimap and the world map as dots or dashes (thin rectangles) instead of unbroken lines. Saved. Dashed lines on the world map are drawn only for the part the scroll window shows.
+- World map labels (the "Flight 2:07" on the green line) are scaled against the map's zoom, so they no longer grow huge when you zoom in.
 - A repair search after you step off the line now waits until easing back has failed for 0.8 s (was 3 ticks), because the floor tracker or a tile can need a moment after a step; the easing-back test chooses a spot with a straight walk back and no longer fails now and then.
 - Pin events: the client sends USER_WAYPOINT_UPDATED once per change, but another addon that also sets a pin on a Ctrl+click can make it arrive twice for one spot; a repeat at the same spot within 0.3 s no longer starts the route again, and the route info report lists the last pin events (with repeats marked).
 - World map on OpenMap's stitched map: lines are clipped to a box 1000 canvas widths wide (as Pathlab's), not 20% of the canvas, which cut the green ride line at the edge of the host map; the lines redraw at once when OpenMap says its view moved or the stitched map switched on (no waiting for the next 0.1 s pass); the frame level is compared with the real one each pass.
