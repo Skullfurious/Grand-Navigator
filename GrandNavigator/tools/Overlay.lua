@@ -315,7 +315,7 @@ local function WorldLevel(wm, canvas)
   return level
 end
 local function SetLevel(pool, level)
-  if pool.level ~= level then pool.level = level; pool.frame:SetFrameLevel(level) end
+  if pool.frame:GetFrameLevel() ~= level then pool.frame:SetFrameLevel(level) end -- (compared with the real level: another addon may have re-levelled the frame)
 end
 
 local function DrawWorld(map)
@@ -330,14 +330,19 @@ local function DrawWorld(map)
   if not (cw and ch and cw > 0 and scale and scale > 0) then return end
   SetLevel(world, WorldLevel(wm, canvas))
   -- A point's canvas position, even far outside the map (a flight leg or a long route runs past the shown zone); nil only when it has
-  -- no position on this map at all. Segments are clipped to the visible box below instead of being dropped when one end is outside.
-  local hw, hh = cw * 0.7, ch * 0.7 -- a box 20% larger than the canvas each way, centred on it
+  -- no position on this map at all. Segments are clipped to a box instead of being dropped when one end is outside. On OpenMap's stitched
+  -- map the view shows far beyond the canvas rectangle (the map's own is only the host map), so the box is 1000 canvas widths each way
+  -- (the same as Pathlab's); on Blizzard's map it is the canvas and 20% more.
+  local stitched = OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched() and true or false
+  local over = stitched and 1000 or 0.2
+  local hw, hh = cw * (0.5 + over), ch * (0.5 + over)
+  local dhw, dhh = cw * (0.5 + (stitched and 3 or 0.2)), ch * (0.5 + (stitched and 3 or 0.2)) -- dots and labels: a few canvases around
   local function Project(lm, x, y)
     local u, v = Overlay.CanvasPoint(lm, x, y)
-    if not (u and v) or u ~= u or v ~= v or u < -50 or u > 51 or v < -50 or v > 51 then return nil end
+    if not (u and v) or u ~= u or v ~= v or u < -over - 50 or u > over + 51 or v < -over - 50 or v > over + 51 then return nil end
     return u * cw, -v * ch
   end
-  local function Inside(x, y) return x >= cw / 2 - hw and x <= cw / 2 + hw and y >= -ch / 2 - hh and y <= -ch / 2 + hh end
+  local function Inside(x, y) return x >= cw / 2 - dhw and x <= cw / 2 + dhw and y >= -ch / 2 - dhh and y <= -ch / 2 + dhh end
   local px = 1 / scale
   for _, item in ipairs(Ordered()) do
     local layer = item[2]
@@ -586,7 +591,7 @@ function Overlay.DrawWorldMesh(map, wx, wy)
 end
 
 -- Frames ---------------------------------------------------------------------------------------------------------------------
-local elapsed, worldElapsed, worldViewKey = 0, 0, nil
+local elapsed, worldElapsed, worldViewKey, worldDirty, openMapWatched = 0, 0, nil, false, false
 
 local function Active() return next(layers) ~= nil or Overlay.mesh ~= nil end
 
@@ -623,8 +628,15 @@ local function Draw(dt)
     local cv = wmv.GetCanvas and wmv:GetCanvas()
     viewKey = format("%.4f|%.1f|%.1f|%s", wmv:GetCanvasScale() or 1, cv and cv:GetWidth() or 0, cv and cv:GetHeight() or 0, tostring(wmv.GetMapID and wmv:GetMapID()))
   end
-  local viewMoved = viewKey ~= worldViewKey
-  worldViewKey = viewKey
+  local viewMoved = viewKey ~= worldViewKey or worldDirty
+  worldViewKey, worldDirty = viewKey, false
+  if OpenMapAPI and OpenMapAPI.RegisterCallback and not openMapWatched then
+    -- OpenMap moves and re-hosts its stitched view without changing the canvas's scale or size: it says so, and the line is redrawn at once
+    openMapWatched = true
+    local mark = function() worldDirty = true end
+    pcall(OpenMapAPI.RegisterCallback, Overlay, "OpenMap_ViewChanged", mark)
+    pcall(OpenMapAPI.RegisterCallback, Overlay, "OpenMap_StitchedChanged", mark)
+  end
   if worldElapsed > 0.1 or viewMoved then
     worldElapsed = 0
     DrawWorld(map)
