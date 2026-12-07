@@ -281,35 +281,63 @@ function Arrow.Reset()
   if frame then place() end
 end
 
+-- A saved record of every change in what the arrow does (shown, held through a gap, hidden and why), newest last, for /gn info and the saved variables:
+-- a vanishing arrow can then be explained afterwards. Entries are plain text.
+Arrow.LOG_MAX = 40
+local lastKey
+local function trace(key, detail)
+  if key == lastKey then return end
+  lastKey = key
+  local db = GN.DB()
+  if type(db.arrowLog) ~= "table" then db.arrowLog = {} end
+  local log = db.arrowLog
+  local r, d = GN.lastRoute, Nav.dest
+  local ctx = format("route %s, goal %s", r and (r.ok and ((type(r.points) == "table" and #r.points or 0) .. " pts") or "failed") or "none", d and tostring(d.src) or "none")
+  log[#log + 1] = format("%s  %s%s  [%s]", date and date("%H:%M:%S") or "?", key, detail and (" - " .. detail) or "", ctx)
+  while #log > Arrow.LOG_MAX do table.remove(log, 1) end
+end
+function Arrow.Log() return GN.DB().arrowLog or {} end
+
 local acc = 0
 local function update(dt)
   acc = acc + dt
   if acc < 0.05 then return end
   dt, acc = acc, 0
   if unlocked then return end
-  local state, why
+  local state, why, detail
   local now = GetTime()
+  local restricted, rwhy = false, nil
+  if GN.Restricted then restricted, rwhy = GN.Restricted() end
   if not Arrow.On() then why = "off"
-  elseif not Nav.dest then why = "goal"
+  elseif not Nav.dest then
+    why = "goal"
+    local st = Nav.lastStop
+    if st then detail = format("last stop %s%s %s", st.at, st.quiet and " (quiet)" or "", st.from or "") end
   elseif Nav.IsCarried and Nav.IsCarried() then why = "carried"
-  elseif GN.Restricted and GN.Restricted() then why = "restricted"
+  elseif restricted then why, detail = "restricted", rwhy
   else
     local facing = GN.Facing()
     local map, px, py = GN.PlayerWorld()
     if not map then why = "position"
     elseif not facing then why = "facing"
-    else state, why = Arrow.Compute(Nav.dest, GN.lastRoute, map, px, py, facing) end
+    else
+      state, why = Arrow.Compute(Nav.dest, GN.lastRoute, map, px, py, facing)
+      if why == "map" then detail = format("you are on map %s, the goal (%s) on map %s", tostring(map), tostring(Nav.dest.src), tostring(Nav.dest.map)) end
+    end
   end
   Arrow.last = state
   if state then
     Arrow.lastGood, Arrow.why, Arrow.held, Arrow.hiddenAt = now, nil, false, nil
+    trace("shown")
   else
     -- A passing gap (a map border, a zone change, a loading screen) keeps a shown arrow where it is instead of blinking it out.
     if frame and frame:IsShown() and Arrow.Holds(why, Arrow.lastGood and now - Arrow.lastGood, true) then
       Arrow.why, Arrow.held = why, true
+      trace("held " .. why, detail)
       return
     end
     Arrow.why, Arrow.held, Arrow.hiddenAt = why, false, Arrow.hiddenAt or now
+    trace("hidden " .. why, detail)
     if frame and frame:IsShown() then frame:Hide() end
     shownRel = nil
     return

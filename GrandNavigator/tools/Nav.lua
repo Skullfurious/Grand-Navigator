@@ -378,6 +378,10 @@ end
 function Nav.Stop(quiet)
   if not quiet and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   local had = Nav.dest ~= nil
+  if had then -- who ended the route, for the arrow's log in /gn info
+    local ok, from = pcall(function() return debugstack and debugstack(2, 2, 0) end)
+    Nav.lastStop = { at = date("%H:%M:%S"), quiet = quiet and true or false, from = ok and type(from) == "string" and (from:gsub("%s+", " "):sub(1, 140)) or nil }
+  end
   if Nav.dest and not quiet then P("autopath stopped") end
   Nav.dest = nil
   GN.DB().dest = nil

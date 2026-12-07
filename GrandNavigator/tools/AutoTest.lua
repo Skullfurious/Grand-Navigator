@@ -2274,6 +2274,7 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   local l, _, tp = A.TexCoords(0); local l8, _, tp8 = A.TexCoords(8)
   t.check(near(l, 0.5 / 1024) and near(tp, 0.5 / 1024) and near(l8, 0.5 / 1024) and near(tp8, 0.125 + 0.5 / 1024), "frame 0 is the first slot, frame 8 starts the second row")
   t.check(A.TexCoords(36) == A.TexCoords(0) and A.TexCoords(nil) == A.TexCoords(18), "a frame number wraps; no number is straight ahead")
+  t.check(type(A.Log()) == "table" and A.LOG_MAX >= 10, "the arrow keeps a log of what it did")
   local oldShape = db.opts.arrowShape
   t.cleanup(function() db.opts.arrowShape = oldShape end)
   db.opts.arrowShape = nil

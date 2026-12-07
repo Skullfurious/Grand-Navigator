@@ -75,6 +75,7 @@ A setting equal to its default is removed from the file.
 | `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
 | `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved or centred (menu: Center it on the screen / left-right). |
 | `arrowShape`, `arrowSize`, `arrowLabel`, `arrowDim` | the arrow's menu | Shape (default `classic`, not saved); Size in pixels (default 44); `false` when the distance label or the dimming is off. |
+| `arrowLog` (in the saved variables, not an option) | `/gn info` | The last 40 changes of the arrow's state as text lines. |
 | `minimapMenu` | the menu | `false` when a right-click on the minimap no longer opens the menu. |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |

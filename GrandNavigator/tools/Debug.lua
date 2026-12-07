@@ -832,6 +832,11 @@ function Debug.RouteInfo(note)
         elseif A.why then
           L("arrow: %s - %s%s", A.held and "held through a gap" or "hidden", A.WHY[A.why] or tostring(A.why), (not A.held and A.hiddenAt) and format(" (for %.0f s)", now - A.hiddenAt) or "")
         else L("arrow: not run yet") end
+        local log = A.Log()
+        if #log > 0 then
+          L("arrow log (every change, newest last):")
+          for i = max(1, #log - 11), #log do L("  %s", log[i]) end
+        end
       end
     end
     -- the walk so far if recording
