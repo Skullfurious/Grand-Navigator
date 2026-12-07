@@ -3,6 +3,8 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- A repair search after you step off the line now waits until easing back has failed for 0.8 s (was 3 ticks), because the floor tracker or a tile can need a moment after a step; the easing-back test chooses a spot with a straight walk back and no longer fails now and then.
+- Pin events: the client sends USER_WAYPOINT_UPDATED once per change, but another addon that also sets a pin on a Ctrl+click can make it arrive twice for one spot; a repeat at the same spot within 0.3 s no longer starts the route again, and the route info report lists the last pin events (with repeats marked).
 - World map on OpenMap's stitched map: lines are clipped to a box 1000 canvas widths wide (as Pathlab's), not 20% of the canvas, which cut the green ride line at the edge of the host map; the lines redraw at once when OpenMap says its view moved or the stitched map switched on (no waiting for the next 0.1 s pass); the frame level is compared with the real one each pass.
 - World map: the lines sit above the map's own area layers (exploration, fog of war, quest blob, highlight) and OpenMap's art, as Pathlab's do, so a fast zoom out no longer leaves the left part of a long green line hidden underneath them. The frame level is only set when it changes.
 - World map: a line with an end outside the shown map (a flight leg between flight masters, a long route) is clipped to the map instead of being dropped, so the green ride lines show; while you zoom or pan the lines are redrawn every frame, so their width no longer pulses thick and thin (the yellow route lines flickered).

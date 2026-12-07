@@ -408,6 +408,7 @@ Nav.FRESH_MAX = 500                    -- straight yards to the pin up to which 
 Nav.STALE_RATIO, Nav.STALE_YD = 1.25, 15 -- the line is stale when it is longer than STALE_RATIO times the straight way plus STALE_YD
 Nav.FRESH_EVERY = 4
 local offTicks = 0
+local offSince -- when the easing back last failed to find a straight walk (the repair waits for it to keep failing: the floor tracker and tiles may need a moment)
 -- The point `Nav.REPAIR` yards along the line from q, the nearest point of segment bi to the player (inside a long segment when need be; a corner 300 yd
 -- ahead made a 45 yd repair a 430 yd search). Returns the point and the index of the last line point before it, or nil when less than that is left.
 local function repairTarget(base, bi, q, dist)
@@ -460,6 +461,7 @@ end
 -- ground it is slower than walking towards a point of the line further on): the drawn line runs from him to a point of the planned line ahead, 2.5 times
 -- as far along as he is off it (14 to 90 yd), then follows the planned line. That needs no search. It is used when the straight way to that point is
 -- walkable (ground followed sample by sample, no slope over about 40 degrees, no tile that is not loaded); otherwise the repair search below runs.
+Nav.REPAIR_WAIT = 0.8 -- seconds the easing back must keep failing before a repair search starts
 Nav.BLEND = 3                          -- yards off the line from which it eases back in
 Nav.BLEND_MIN, Nav.BLEND_MAX = 14, 90  -- how far along the line the easing aims
 local function straightWalk(map, x0, y0, z0, target)
@@ -510,6 +512,8 @@ local function blendTarget(route, base, bi, q, off, px, py, map)
       if not target then target, tj = last() end
       if not c.tx or (c.tx ~= target.x or c.ty ~= target.y) then
         local ok = straightWalk(map, px, py, z0, target)
+        -- the floor tracker may hold another layer for a moment (it follows the mesh as you move): the line's own height here is the next guess
+        if not ok and q.z and z0 and abs(q.z - z0) > 1 then ok = straightWalk(map, px, py, q.z, target) end
         if ok then c.tx, c.ty, c.tj, c.ok = target.x, target.y, tj, true c.target = target break end
         c.tx, c.ty = target.x, target.y
         c.ok = false
@@ -628,7 +632,7 @@ function Nav.Install()
       Nav.planToken = (Nav.planToken or 0) + 1
       planning, planKind, Nav.calcSince = false, nil, nil
       if status.state == "calc" then Nav.Status(nil) end
-      if kind == "repair" then offTicks = 0; acc = 0; return plan(false) end
+      if kind == "repair" then offTicks = 0; offSince = nil; acc = 0; return plan(false) end
       d.failed, d.reason = true, "timeout"
       lastPlan, lastX, lastY = GetTime(), select(2, GN.PlayerWorld()) or 0, select(3, GN.PlayerWorld()) or 0
       Nav.Status("fail", "The route search took too long and was stopped; it will try again after you move on")
@@ -676,10 +680,11 @@ function Nav.Install()
     if off > Nav.BLEND then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
     if off > Nav.OFF and not combat and not blendT then
       offTicks = offTicks + 1
-      if offTicks >= 3 then offTicks = 0; return repair(route, bi, px, py, q) end
+      offSince = offSince or GetTime()
+      if offTicks >= 3 and GetTime() - offSince >= Nav.REPAIR_WAIT then offTicks = 0; offSince = nil; return repair(route, bi, px, py, q) end
       return
     end
-    if not combat then offTicks = 0 end
+    if not combat then offTicks = 0; offSince = nil end
     if left <= (d.arrive or Nav.ARRIVE) then
       if combat then return end
       if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); GN.API.Fire("arrived"); return Nav.Stop(true) end
@@ -732,9 +737,19 @@ GN.On("PLAYER_ENTERING_WORLD", function()
 end)
 
 -- A pin set on the world map becomes the destination at once; removing the pin stops that route.
+Nav.pinEvents = {} -- the last few pin events the client sent (shown in the route info report)
+local lastPin
 GN.On("USER_WAYPOINT_UPDATED", function()
   local pin = GN.MapPin and GN.MapPin()
   if pin then
+    -- Another addon that also sets a pin on a Ctrl+click makes the client send this event twice for one spot: the second does not start the route again.
+    local now = GetTime()
+    local dup = lastPin and lastPin.map == pin.map and abs(lastPin.x - pin.x) < 1 and abs(lastPin.y - pin.y) < 1 and now - lastPin.t < 0.3
+    lastPin = { map = pin.map, x = pin.x, y = pin.y, t = now }
+    local ev = Nav.pinEvents
+    ev[#ev + 1] = { at = date("%H:%M:%S"), map = pin.map, x = floor(pin.x), y = floor(pin.y), repeated = dup and true or false }
+    if #ev > 6 then table.remove(ev, 1) end
+    if dup then return end
     local wpc = C_Map.GetUserWaypoint()
     if wpc and wpc.position and (wpc.position.x <= 0.0005 or wpc.position.y <= 0.0005 or wpc.position.x >= 0.9995 or wpc.position.y >= 0.9995) then
       -- the client clamps a pin set beyond a map's edge onto the edge; it is still where you pointed, so route there and say so
@@ -760,6 +775,10 @@ GN.On("USER_WAYPOINT_UPDATED", function()
     end
     Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
   elseif Nav.dest and Nav.dest.src == "pin" then
+    lastPin = nil
+    local ev = Nav.pinEvents
+    ev[#ev + 1] = { at = date("%H:%M:%S"), cleared = true }
+    if #ev > 6 then table.remove(ev, 1) end
     Nav.Stop()
   end
 end)

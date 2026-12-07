@@ -820,6 +820,10 @@ function Debug.RouteInfo(note)
         if shownPins >= 4 then break end
       end
     end
+    L("pin events the client sent (a repeat within 0.3 s at the same spot starts no second route):")
+    for _, e in ipairs(GN.Nav and GN.Nav.pinEvents or {}) do
+      if e.cleared then L("  %s pin removed", e.at) else L("  %s pin on map %s at world %s, %s%s", e.at, tostring(e.map), tostring(e.x), tostring(e.y), e.repeated and "  (repeat, ignored)" or "") end
+    end
     -- the walk so far if recording
     if Rec.Active() then L("walk recorder is running ('%s')", tostring(Rec.Name())) end
     local text = table.concat(out, "\n")

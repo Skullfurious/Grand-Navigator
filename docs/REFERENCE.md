@@ -100,6 +100,7 @@ Change one only with a before and after on the route gate. Experiment runner: `h
 | `Search.LOOK`, `Search.STEP_DZ` | 24 points, 1.0 yd | `Search.lua` | Final smoothing: how many route points ahead a straight shortcut is tried, and the most rise or fall per yard walked along it. |
 | `Search.SECOND_STEPS`, `Search.SECOND_YD` | 12000 steps, 1500 yd | `Search.lua` | The second opinion: a search that cost no more than this many steps in all stages, between ends no further apart than this, is run again with the middle of each shared edge as its cost point (`opts.midEdge`) and the line that costs less (`Search.PathCost`, measured on the finished line) stands. `opts.single` turns it off. |
 | `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 5, 150 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
+| `Nav.REPAIR_WAIT` | 0.8 s | `tools/Nav.lua` | How long easing back must keep failing before a repair search starts. |
 | `Quest.ARRIVE`, `Quest.SAME_SPOT`, `Quest.IN_AREA`, `Quest.RETRY` | 15, 40, 60 yd, 30 s | `tools/Quest.lua` | Quest following. |
 | `Mesh.maxTiles` | 14 | `Mesh.lua` | Decoded tile cache. |
 

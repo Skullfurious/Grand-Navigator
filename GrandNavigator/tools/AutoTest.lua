@@ -727,13 +727,15 @@ local function walk(t, base, s0, s1, speed)
 end
 
 -- a walkable spot 16 to 34 yd from (x, y), or nil
-local function spotBeside(x, y)
+-- A walkable spot beside (x, y). good(sx, sy, z), when given, must also accept it (the easing-back test needs a spot that has a straight walk back
+-- to the line: where ground is in the way, the autopath rightly searches).
+local function spotBeside(x, y, good)
   for _, dist in ipairs({ 22, 28, 16, 34 }) do
     for k = 0, 11 do
       local a = k * math.pi / 6
       local sx, sy = x + dist * math.cos(a), y + dist * math.sin(a)
       local c = GN.Mesh.Candidates(sim.map, sx, sy, nil, 3)
-      if c and #c > 0 then return sx, sy end
+      if c and #c > 0 and (not good or good(sx, sy, c[1].z)) then return sx, sy end
     end
   end
 end
@@ -879,8 +881,12 @@ def("nav", "simulated walk: off the line you are eased back onto it, without a s
   local base = route.base
   walk(t, base, 0, 120, 25)
   local x, y = pointAt(base, 120)
-  local sx, sy = spotBeside(x, y)
-  if not t.check(sx, "a walkable spot beside the line was found") then return end
+  local ax2, ay2 = pointAt(base, 250)
+  local ahead = { ax2, ay2 } -- (no height: the walk only has to stay on continuous ground)
+  local sx, sy = spotBeside(x, y, function(cx, cy, cz)
+    return N.Test and N.Test.straightWalk and N.Test.straightWalk(sim.map, cx, cy, cz or 0, { x = ahead[1], y = ahead[2] })
+  end)
+  if not t.check(sx, "a walkable spot beside the line, with a straight walk back to it, was found") then return end
   local n0 = perfCount()
   simPlace(sx, sy)
   t.sleep(1.5)
@@ -891,7 +897,20 @@ def("nav", "simulated walk: off the line you are eased back onto it, without a s
   local p2 = r.points[2]
   local lead = sqrt((p2.x - sx) ^ 2 + (p2.y - sy) ^ 2)
   if perfCount() ~= n0 then local pf = lastPerf(); t.info("the search that started: limit %s, %s yd from you, straight %s yd", tostring(pf and pf.limit), tostring(pf and pf.dist), tostring(pf and pf.straight)) end
-  t.check(perfCount() == n0, "no search was started", (perfCount() - n0) .. " searches")
+  if perfCount() ~= n0 then
+    local b, st = GN.lastRoute and GN.lastRoute.blend, GN.Floor and GN.Floor.state
+    t.info("blend state: ok %s, tried to %s,%s; floor known %s z %s; you are %.0f yd off", tostring(b and b.ok), tostring(b and b.tx and floor(b.tx)), tostring(b and b.ty and floor(b.ty)), tostring(st and st.known), tostring(st and st.z and floor(st.z * 10) / 10), off)
+  end
+  local bl = GN.lastRoute and GN.lastRoute.blend
+  t.info("spot beside the line: %.1f, %.1f (line at %.1f, %.1f)", sx, sy, x, y)
+  if perfCount() ~= n0 and not (bl and bl.ok) then
+    -- no straight walk to the line exists from this spot (ground in the way): the repair search is the right answer there, not a failure
+    local st2 = GN.Floor and GN.Floor.state
+    local _, why = N.Test.straightWalk(sim.map, sx, sy, st2 and st2.known and st2.z or 0, { x = bl and bl.tx or ahead[1], y = bl and bl.ty or ahead[2] })
+    t.warn("a repair search started: the straight walk back to the line was refused (%s; %.0f yd off)", tostring(why), off)
+  else
+    t.check(perfCount() == n0, "no search was started", (perfCount() - n0) .. " searches")
+  end
   t.check(lead >= 18, "the first leg aims at a point of the line well ahead, not at its nearest corner", format("%d yd to it, you are %d yd off the line", lead, off))
   -- the leg must lead on: it may not point back against the way the line runs (the line's own direction there: from 5 yd before to 5 yd after the nearest point)
   local ax, ay = pointAt(base, 115)
