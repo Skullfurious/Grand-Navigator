@@ -1229,6 +1229,7 @@ def("api", "the right-click menu holds the tools and the arrow settings", functi
   t.check(ownerSeen == UIParent and ownerSeen ~= nil, "the menu belongs to UIParent, so it stays when the arrow hides")
   local L2 = labels(M.Entries("arrow"))
   t.check(L2["Center it on the screen"] and L2["Center it left-right (keep its height)"], "the arrow menu has both Center buttons")
+  t.check(L2["Cross-fade two frames"] and L2["Turn the frame by the leftover angle"] and L2["3D classic"], "the arrow menu has the smoothing and shape choices")
   L2["Center it on the screen"].fn(); t.check(GN.DB().opts.arrowAt and GN.DB().opts.arrowAt[1] == "CENTER", "the Center button centres it")
   L2["Put it back at the top"].fn(); t.check(GN.DB().opts.arrowAt == nil, "the Put-it-back button forgets the place")
   MenuUtil = { CreateContextMenu = function() error("boom") end }
@@ -2278,6 +2279,35 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   local l, _, tp = A.TexCoords(0); local l8, _, tp8 = A.TexCoords(8)
   t.check(near(l, 0.5 / 1024) and near(tp, 0.5 / 1024) and near(l8, 0.5 / 1024) and near(tp8, 0.125 + 0.5 / 1024), "frame 0 is the first slot, frame 8 starts the second row")
   t.check(A.TexCoords(36) == A.TexCoords(0) and A.TexCoords(nil) == A.TexCoords(18), "a frame number wraps; no number is straight ahead")
+  local function deg(x) return x * pi / 180 end
+  local function blend(rel) local a, b, tt, n, r = A.Blend(rel); return a, b, tt, n, r end
+  local a, b, tt, n, r = blend(0)
+  t.check(a == 18 and b == 19 and near(tt, 0) and n == 18 and near(r, 0), "blend: straight ahead is frame 18 exactly", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  a, b, tt, n, r = blend(deg(3))
+  t.check(a == 18 and b == 19 and near(tt, 0.3) and n == 18 and near(r, deg(3)), "blend: 3 degrees left is 30% toward frame 19, nearest 18, leftover +3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  a, b, tt, n, r = blend(deg(7))
+  t.check(a == 18 and b == 19 and near(tt, 0.7) and n == 19 and near(r, deg(-3)), "blend: 7 degrees left: nearest 19, leftover -3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  a, b, tt, n, r = blend(deg(-3))
+  t.check(a == 17 and b == 18 and near(tt, 0.7) and n == 18 and near(r, deg(-3)), "blend: 3 degrees right is between 17 and 18, leftover -3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  a, b, tt, n, r = blend(deg(175))
+  t.check(a == 35 and b == 0 and near(tt, 0.5) and n == 0 and near(r, deg(-5)), "blend: wraps from 35 to 0", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  t.check(select(4, blend(pi)) == 0 and select(4, blend(nil)) == 18 and select(4, blend(0 / 0)) == 18, "blend: behind is frame 0; no number is straight ahead")
+  local worst = 0
+  for k = -720, 720 do
+    local rel = deg(k / 4)
+    local _, _, w, nn, rr = A.Blend(rel)
+    if nn ~= A.Frame(rel) or math.abs(rr) > deg(5) + 1e-9 or w < 0 or w >= 1 then worst = worst + 1 end
+  end
+  t.check(worst == 0, "blend: the nearest frame always agrees with Frame and the leftover is within 5 degrees", worst .. " off")
+  local oldSmooth = db.opts.arrowSmooth
+  t.cleanup(function() db.opts.arrowSmooth = oldSmooth end)
+  db.opts.arrowSmooth = nil
+  t.check(A.Smooth() == "turn", "smoothing defaults to turning the frame")
+  t.check(A.SetSmooth("Fade") and A.Smooth() == "fade" and db.opts.arrowSmooth == "fade", "smoothing can be set (any case) and is saved")
+  t.check(A.SetSmooth("turn") and db.opts.arrowSmooth == nil, "the default is not saved")
+  t.check(not A.SetSmooth("blur") and not A.SetSmooth(nil) and A.Smooth() == "turn", "an unknown smoothing is refused")
+  db.opts.arrowSmooth = "junk"
+  t.check(A.Smooth() == "turn", "a damaged saved smoothing reads as the default")
   t.check(type(A.Log()) == "table" and A.LOG_MAX >= 10, "the arrow keeps a log of what it did")
   local oldShape = db.opts.arrowShape
   t.cleanup(function() db.opts.arrowShape = oldShape end)

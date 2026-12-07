@@ -31,8 +31,8 @@ Arrow.SHEET_PX, Arrow.CELL_PX, Arrow.COLS = 1024, 128, 8
 function Arrow.SheetPath(shape) return "Interface\\AddOns\\GrandNavigator\\media\\arrow_" .. tostring(shape) end
 -- The frame that shows an aim `rel` radians from straight ahead (positive to the left): the nearest 10 degrees. Anything that is not a number is straight ahead.
 function Arrow.Frame(rel)
-  if type(rel) ~= "number" or not GN.Finite(rel) then return Arrow.UP_FRAME end
-  return (Arrow.UP_FRAME + floor(rel * 180 / pi / Arrow.STEP + 0.5)) % Arrow.FRAMES
+  local _, _, _, n = Arrow.Blend(rel) -- one calculation for both, so they cannot disagree at a half step
+  return n
 end
 -- left, right, top, bottom texture coordinates of a frame, pulled in half a texel so a neighbouring frame never bleeds in.
 function Arrow.TexCoords(i)
@@ -141,6 +141,34 @@ function Arrow.LabelOn() return GN.DB().opts.arrowLabel ~= false end
 function Arrow.SetLabel(on) if on then GN.DB().opts.arrowLabel = nil else GN.DB().opts.arrowLabel = false end if Arrow.Apply then Arrow.Apply() end return Arrow.LabelOn() end
 function Arrow.DimOn() return GN.DB().opts.arrowDim ~= false end
 function Arrow.SetDim(on) if on then GN.DB().opts.arrowDim = nil else GN.DB().opts.arrowDim = false end return Arrow.DimOn() end
+-- The aim as a position between two frames: the frame below (a), the one above (b), how far past a it is (t, 0 to 1), the nearest frame (n) and the
+-- angle in radians the aim is from that frame (resid, within half a step, positive to the left as the frames turn).
+function Arrow.Blend(rel)
+  if type(rel) ~= "number" or not GN.Finite(rel) then rel = 0 end
+  local f = (Arrow.UP_FRAME + rel * 180 / pi / Arrow.STEP) % Arrow.FRAMES
+  local a = floor(f)
+  local n = floor(f + 0.5)
+  return a % Arrow.FRAMES, (a + 1) % Arrow.FRAMES, f - a, n % Arrow.FRAMES, (f - n) * Arrow.STEP * pi / 180
+end
+-- Smoothing between the frames: "off" shows the nearest frame, "turn" also turns it by the leftover angle, "fade" fades between the two frames around the aim.
+Arrow.SMOOTHS = { { "off", "Off: the nearest frame" }, { "turn", "Turn the frame by the leftover angle" }, { "fade", "Cross-fade two frames" } }
+Arrow.SMOOTH_DEFAULT = "turn"
+function Arrow.Smooth()
+  local v = GN.DB().opts.arrowSmooth
+  for _, e in ipairs(Arrow.SMOOTHS) do if e[1] == v then return v end end
+  return Arrow.SMOOTH_DEFAULT
+end
+function Arrow.SetSmooth(name)
+  if type(name) ~= "string" then return false end
+  name = name:lower()
+  for _, e in ipairs(Arrow.SMOOTHS) do
+    if e[1] == name then
+      GN.DB().opts.arrowSmooth = name ~= Arrow.SMOOTH_DEFAULT and name or nil
+      return true
+    end
+  end
+  return false
+end
 function Arrow.Shape()
   local v = GN.DB().opts.arrowShape
   for _, e in ipairs(Arrow.SHAPES) do if e[1] == v then return v end end
@@ -180,18 +208,52 @@ local function place()
   frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
 end
 
--- Puts the picture for the aim `rel` on the arrow: the rotated flat texture, or the frame of the sheet nearest to it. The texture is swapped only when the shape changes.
-local texShape, texIdx
-local function paint(rel)
+-- Puts the picture for the aim `rel` on the arrow, `alpha` being the dimming. "flat": the rotated texture. A sheet: the frame nearest to the aim (turned by the
+-- leftover angle with Smooth "turn"), or two frames laid over each other with Smooth "fade" (the second texture). The textures are swapped only when the
+-- shape changes, and a frame, rotation or alpha is set only when it differs from what the texture shows.
+local texShape, idxA, idxB, rotA, alphaA, alphaB
+local function setRot(rot) if rot ~= rotA then frame.tex:SetRotation(rot); rotA = rot end end
+local function setAlphas(a, b)
+  if a ~= alphaA then frame.tex:SetAlpha(a); alphaA = a end
+  if b ~= alphaB then
+    alphaB = b
+    if b > 0.01 then frame.tex2:SetAlpha(b); frame.tex2:Show() else frame.tex2:Hide() end
+  end
+end
+local function paint(rel, alpha)
+  alpha = alpha or 1
   local shape = Arrow.Shape()
   if shape == "flat" then
-    if texShape ~= "flat" then frame.tex:SetTexture(Arrow.TEXTURE); frame.tex:SetTexCoord(0, 1, 0, 1); texShape, texIdx = "flat", nil end
-    frame.tex:SetRotation(rel)
-  else
-    if texShape ~= shape then frame.tex:SetTexture(Arrow.SheetPath(shape)); frame.tex:SetRotation(0); texShape, texIdx = shape, nil end
-    local i = Arrow.Frame(rel)
-    if i ~= texIdx then frame.tex:SetTexCoord(Arrow.TexCoords(i)); texIdx = i end
+    if texShape ~= "flat" then
+      frame.tex:SetTexture(Arrow.TEXTURE); frame.tex:SetTexCoord(0, 1, 0, 1)
+      texShape, idxA, idxB, rotA, alphaA, alphaB = "flat", nil, nil, nil, nil, nil
+    end
+    setRot(rel); setAlphas(alpha, 0)
+    return
   end
+  if texShape ~= shape then
+    local path = Arrow.SheetPath(shape)
+    frame.tex:SetTexture(path); frame.tex2:SetTexture(path)
+    texShape, idxA, idxB, rotA, alphaA, alphaB = shape, nil, nil, nil, nil, nil
+    frame.tex2:SetRotation(0)
+  end
+  local a, b, t, n, resid = Arrow.Blend(rel)
+  local mode = Arrow.Smooth()
+  if mode == "fade" then
+    setRot(0)
+    if a ~= idxA then frame.tex:SetTexCoord(Arrow.TexCoords(a)); idxA = a end
+    if b ~= idxB then frame.tex2:SetTexCoord(Arrow.TexCoords(b)); idxB = b end
+    setAlphas((1 - t) * alpha, t * alpha)
+  else
+    setRot(mode == "turn" and resid or 0)
+    if n ~= idxA then frame.tex:SetTexCoord(Arrow.TexCoords(n)); idxA = n end
+    setAlphas(alpha, 0)
+  end
+end
+-- The colour of both textures (the second one only matters while fading).
+local function tint(r, g, b)
+  frame.tex:SetVertexColor(r, g, b)
+  frame.tex2:SetVertexColor(r, g, b)
 end
 
 local function build()
@@ -206,6 +268,10 @@ local function build()
   frame.tex = frame:CreateTexture(nil, "ARTWORK")
   frame.tex:SetSize(size, size)
   frame.tex:SetPoint("TOP", 0, 0)
+  frame.tex2 = frame:CreateTexture(nil, "ARTWORK", nil, 1) -- the second frame while cross-fading, above the first
+  frame.tex2:SetSize(size, size)
+  frame.tex2:SetPoint("TOP", 0, 0)
+  frame.tex2:Hide()
   frame.label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   frame.label:SetPoint("TOP", frame.tex, "BOTTOM", 0, -2)
   frame:SetScript("OnDragStart", function(self) self:StartMoving() end) -- always movable by the left button (it used to need /gn arrow unlock)
@@ -237,6 +303,7 @@ function Arrow.Apply()
   local size = Arrow.GetSize()
   frame:SetSize(size + 20, size + Arrow.LABEL_ROOM)
   frame.tex:SetSize(size, size)
+  frame.tex2:SetSize(size, size)
   texShape = nil -- the shape may have changed: paint() puts the right texture on at the next frame
   if frame:IsShown() then paint(shownRel or 0) end
   if not Arrow.LabelOn() then frame.label:SetText("") end
@@ -248,7 +315,7 @@ function Arrow.Unlock(on)
   build()
   if not frame then return unlocked end
   if unlocked then
-    frame.tex:SetVertexColor(0.5, 0.8, 1); frame.tex:SetAlpha(1); paint(0)
+    tint(0.5, 0.8, 1); paint(0, 1)
     frame.label:SetText("drag me; right-click for the menu, or /gn arrow lock")
     frame:Show()
   elseif not Arrow.last then
@@ -345,9 +412,8 @@ local function update(dt)
   build()
   if not frame then return end
   shownRel = Arrow.Ease(shownRel, state.rel, dt)
-  paint(shownRel)
-  if state.mode == "route" then frame.tex:SetVertexColor(0.3, 1, 0.4) else frame.tex:SetVertexColor(1, 0.75, 0.2) end
-  frame.tex:SetAlpha(state.dim and Arrow.DimOn() and 0.35 or 1)
+  paint(shownRel, state.dim and Arrow.DimOn() and 0.35 or 1)
+  if state.mode == "route" then tint(0.3, 1, 0.4) else tint(1, 0.75, 0.2) end
   frame.label:SetText(Arrow.LabelOn() and format("%d yd", floor(state.dist + 0.5)) or "")
   if not frame:IsShown() then frame:Show() end
 end
