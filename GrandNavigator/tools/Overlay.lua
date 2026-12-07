@@ -157,23 +157,28 @@ end
 -- pattern the stretch starts (0 at the start of a layer). Solid is one span. Pure arithmetic, so the tests can check it.
 function Overlay.DashSpans(len, thick, look, phase, maxSpans)
   if look ~= "dots" and look ~= "dashes" then return { { 0, len } }, phase or 0 end
+  if type(thick) ~= "number" or thick ~= thick or thick < 0 or thick > 1e6 then return {}, 0 end
   local D, G
   if look == "dots" then D, G = max(thick * 1.1, 1.2), max(thick * 2.4, 3) else D, G = max(thick * 5, 6), max(thick * 3, 4) end
   local period = D + G
   local out, pos, ph = {}, 0, phase or 0
   maxSpans = maxSpans or 400
-  while pos < len and #out < maxSpans do
+  -- (a remainder too small to move pos, or a NaN, must end the loop: gaps add no span, so the span cap alone does not stop it. This looped for ever once.)
+  local guard = 0
+  if not (len == len and len < 1e9 and ph == ph and ph > -1e9 and ph < 1e12) then return {}, 0 end
+  while len - pos > 1e-6 and #out < maxSpans and guard < 4 * maxSpans + 8 do
+    guard = guard + 1
     local m = ph % period
     if m < D - 1e-7 then
       local d = min(D - m, len - pos)
       out[#out + 1] = { pos, pos + d }
-      pos, ph = pos + d, ph + d
+      pos, ph = pos + d, (ph + d) % period
     else
       local d = min(period - m, len - pos)
-      pos, ph = pos + d, ph + d
+      pos, ph = pos + d, (ph + d) % period
     end
   end
-  return out, ph + max(0, len - pos) -- (a stretch cut short by maxSpans still moves the pattern on)
+  return out, (ph + max(0, len - pos)) % period -- (a stretch cut short still moves the pattern on; the phase is kept small so no step is lost to rounding)
 end
 local strokePhase = 0
 local function StrokeStart() strokePhase = 0 end

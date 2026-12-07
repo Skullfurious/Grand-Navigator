@@ -3,6 +3,7 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- Fixed a freeze when the line look was set to dots (or dashes): the dash arithmetic could loop for ever on a segment whose last bit was too small to move the position; it now ends at once on any length, width or phase, and a test feeds it odd values.
 - Line look: /gn look solid | dots | dashes | next (and a Look button on the bar) draws route lines on the minimap and the world map as dots or dashes (thin rectangles) instead of unbroken lines. Saved. Dashed lines on the world map are drawn only for the part the scroll window shows.
 - World map labels (the "Flight 2:07" on the green line) are scaled against the map's zoom, so they no longer grow huge when you zoom in.
 - A repair search after you step off the line now waits until easing back has failed for 0.8 s (was 3 ticks), because the floor tracker or a tile can need a moment after a step; the easing-back test chooses a spot with a straight walk back and no longer fails now and then.

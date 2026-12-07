@@ -1129,7 +1129,21 @@ def("api", "route lines can be solid, dots or dashes", function(t)
   local b = O.DashSpans(50, 2, "dashes", p1)
   t.check(abs(covered(a) + covered(b) - covered(O.DashSpans(100, 2, "dashes", 0))) < 1e-6, "the pattern runs on across a corner", format("%.1f + %.1f", covered(a), covered(b)))
   local many, ph2 = O.DashSpans(1e6, 2, "dots", 0, 400)
-  t.check(#many <= 400 and ph2 >= 1e6 - 1, "a very long stretch is capped and still moves the pattern on", #many .. " spans")
+  t.check(#many <= 400 and ph2 >= 0 and ph2 < 8, "a very long stretch is capped and ends", #many .. " spans")
+  -- 2026-12-07: a segment whose last bit was too small to move the position looped for ever in a gap and froze the game: every odd input must end at once
+  local c0 = os.clock()
+  local odd = 0
+  for _, len in ipairs({ 0, 1e-9, 1e-7, 0.5, 7.0000001, 123456.789, 99999999.5, 0 / 0, 1 / 0, -5 }) do
+    for _, th in ipairs({ 0, 1e-9, 0.24, 1.2, 4, 1e5, 0 / 0 }) do
+      for _, look in ipairs({ "dots", "dashes" }) do
+        for _, phase in ipairs({ 0, 3.7, 1e6 }) do
+          local r = O.DashSpans(len, th, look, phase)
+          odd = odd + #r
+        end
+      end
+    end
+  end
+  t.check(os.clock() - c0 < 1, "odd lengths, widths and phases all end at once", format("%d spans in %.2f s", odd, os.clock() - c0))
   -- the visible part of a zoomed canvas: canvas at 100, 800 (scale 2, so 200, 1600 on screen), a scroll window from 150 to 650 across and 700 to 300 down
   local function fake(l, tp, r, b, sc) return { GetLeft = function() return l end, GetTop = function() return tp end, GetRight = function() return r end, GetBottom = function() return b end, GetEffectiveScale = function() return sc end } end
   local vb = O.VisibleBox({ ScrollContainer = fake(150, 700, 650, 300, 1) }, fake(100, 800, 0, 0, 2))
