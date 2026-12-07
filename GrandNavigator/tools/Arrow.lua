@@ -2,7 +2,8 @@
 --   /gn arrow [on | off | unlock | lock | reset]
 -- It aims at the point 15 yards along the drawn line (the line starts where you stand), so it turns into a bend before you reach it. While no line
 -- exists yet (a search is running or has failed) it points straight at the goal in orange, as Shortest Path Forever does; a goal on another map or a ride
--- in progress hides it. When the aim is behind you the arrow dims. The picture is Blizzard's own minimap arrow, rotated; the maths below is plain and tested.
+-- in progress hides it. A gap of up to 3 s in the player's position or facing (a map border, a zone change) does not hide a shown arrow; /gn info says
+-- why it is hidden. When the aim is behind you the arrow dims. The picture is Blizzard's own minimap arrow, rotated; the maths below is plain and tested.
 -- The idea follows the arrows of Shortest Path Forever and Polestar; the code is written for this add-on.
 
 local GN = GrandNavigator
@@ -59,10 +60,13 @@ function Arrow.Ease(cur, want, dt)
   return cur + step
 end
 
--- What the arrow shows now: nil (hidden) or { rel, dist, mode = "route" | "straight", dim }.
+-- What the arrow shows now: nil (hidden) plus the reason (a key of Arrow.WHY), or { rel, dist, mode = "route" | "straight", dim }.
 -- dest is Nav.dest, route is GN.lastRoute, (px, py, map) the player, facing the player's facing.
 function Arrow.Compute(dest, route, map, px, py, facing)
-  if type(dest) ~= "table" or map ~= dest.map or not GN.Finite(facing) or not GN.GoodXY(px, py) or not GN.GoodXY(dest.x, dest.y) then return nil end
+  if type(dest) ~= "table" or not GN.GoodXY(dest.x, dest.y) then return nil, "goal" end
+  if map ~= dest.map then return nil, map == nil and "position" or "map" end
+  if not GN.Finite(facing) then return nil, "facing" end
+  if not GN.GoodXY(px, py) then return nil, "position" end
   local tx, ty, mode, left
   if route and route.ok and route.map == dest.map and type(route.points) == "table" and #route.points >= 2 then
     tx, ty = Arrow.Aim(route.points, Arrow.AHEAD)
@@ -70,10 +74,24 @@ function Arrow.Compute(dest, route, map, px, py, facing)
   end
   if not tx then tx, ty, mode = dest.x, dest.y, "straight" end
   local rel, dist = Arrow.Angle(px, py, facing, tx, ty)
-  if not rel then return nil end
+  if not rel then return nil, "angle" end
   local out = { rel = rel, mode = mode, dim = abs(rel) > Arrow.BEHIND }
   out.dist = (mode == "route" and type(left) == "number" and GN.Finite(left)) and left or sqrt((dest.x - px) ^ 2 + (dest.y - py) ^ 2)
   return out
+end
+
+-- Why the arrow is hidden, in words for /gn info. The first group is meant (switched off, nothing to aim at, a ride, combat or an instance) and hides it
+-- at once. The second group is what the client reports for a moment when you cross a map border, zone or load: the arrow stays up for Arrow.GRACE seconds.
+Arrow.WHY = {
+  off = "switched off (/gn arrow on)", goal = "no goal is set", carried = "you are being carried (flight, boat, zeppelin or tram)", restricted = "combat or an instance",
+  map = "the goal is on another map than you (the client may be switching maps)", facing = "the client gave no facing", position = "the client gave no position",
+  angle = "no bearing could be worked out",
+}
+Arrow.TRANSIENT = { map = true, facing = true, position = true, angle = true }
+Arrow.GRACE = 3
+-- Whether a shown arrow stays up through a gap: the reason is a passing one and the last good aim is at most Arrow.GRACE seconds old.
+function Arrow.Holds(why, sinceGood, shown)
+  return shown and Arrow.TRANSIENT[why] and type(sinceGood) == "number" and GN.Finite(sinceGood) and sinceGood >= 0 and sinceGood <= Arrow.GRACE and true or false
 end
 
 -- Settings ---------------------------------------------------------------------------------------------------------------------------
@@ -108,6 +126,7 @@ function Arrow.ValidPlace(p)
     and abs(p[3]) <= 4000 and abs(p[4]) <= 4000 and true or false
 end
 Arrow.DEFAULT_PLACE = { "TOP", "TOP", 0, -150 }
+Arrow.LABEL_ROOM = 18            -- the frame is this much taller than the arrow, for the distance
 
 -- The frame ----------------------------------------------------------------------------------------------------------------------------
 local frame, driver
@@ -125,7 +144,7 @@ local function build()
   if frame or not CreateFrame then return end
   frame = CreateFrame("Frame", "GrandNavigatorArrow", UIParent)
   local size = Arrow.GetSize()
-  frame:SetSize(size + 20, size + 18)
+  frame:SetSize(size + 20, size + Arrow.LABEL_ROOM)
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
@@ -146,7 +165,7 @@ local function build()
   -- Right-click: the menu with the arrow's settings and every tool of the action bar. Left-drag moves it.
   frame:EnableMouse(true)
   frame:SetScript("OnMouseUp", function(self, button)
-    if button == "RightButton" and GN.Menu then GN.Menu.Open("arrow", self) end
+    if button == "RightButton" and GN.Menu then GN.Menu.Open("arrow") end
   end)
   frame:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -163,7 +182,7 @@ end
 function Arrow.Apply()
   if not frame then return end
   local size = Arrow.GetSize()
-  frame:SetSize(size + 20, size + 18)
+  frame:SetSize(size + 20, size + Arrow.LABEL_ROOM)
   frame.tex:SetSize(size, size)
   if not Arrow.LabelOn() then frame.label:SetText("") end
 end
@@ -182,6 +201,25 @@ function Arrow.Unlock(on)
   end
   return unlocked
 end
+-- Puts the arrow in the middle of the screen (the arrow itself, with its distance under it), or only in the middle left-right and where it is vertically.
+-- Saved like a drag, so it stays after a /reload. Returns the saved place.
+function Arrow.Center(horizontalOnly)
+  local y = -(Arrow.LABEL_ROOM / 2) -- the frame is the arrow plus the room for the distance below it: this puts the arrow itself on the middle
+  if horizontalOnly then
+    build()
+    if frame and frame.GetCenter and UIParent and UIParent.GetCenter then
+      local ok, _, fy = pcall(frame.GetCenter, frame)
+      local ok2, _, uy = pcall(UIParent.GetCenter, UIParent)
+      if ok and ok2 and type(fy) == "number" and type(uy) == "number" and GN.Finite(fy) and GN.Finite(uy) then y = floor(fy - uy + 0.5) end
+    end
+  end
+  local p = { "CENTER", "CENTER", 0, y }
+  if not Arrow.ValidPlace(p) then p = { "CENTER", "CENTER", 0, 0 } end
+  GN.DB().opts.arrowAt = p
+  build()
+  if frame then place() end
+  return p
+end
 function Arrow.Reset()
   GN.DB().opts.arrowAt = nil
   build()
@@ -194,14 +232,29 @@ local function update(dt)
   if acc < 0.05 then return end
   dt, acc = acc, 0
   if unlocked then return end
-  local state
-  if Arrow.On() and Nav.dest and not (Nav.IsCarried and Nav.IsCarried()) and not (GN.Restricted and GN.Restricted()) then
+  local state, why
+  local now = GetTime()
+  if not Arrow.On() then why = "off"
+  elseif not Nav.dest then why = "goal"
+  elseif Nav.IsCarried and Nav.IsCarried() then why = "carried"
+  elseif GN.Restricted and GN.Restricted() then why = "restricted"
+  else
     local facing = GN.Facing()
     local map, px, py = GN.PlayerWorld()
-    if map and facing then state = Arrow.Compute(Nav.dest, GN.lastRoute, map, px, py, facing) end
+    if not map then why = "position"
+    elseif not facing then why = "facing"
+    else state, why = Arrow.Compute(Nav.dest, GN.lastRoute, map, px, py, facing) end
   end
   Arrow.last = state
-  if not state then
+  if state then
+    Arrow.lastGood, Arrow.why, Arrow.held, Arrow.hiddenAt = now, nil, false, nil
+  else
+    -- A passing gap (a map border, a zone change, a loading screen) keeps a shown arrow where it is instead of blinking it out.
+    if frame and frame:IsShown() and Arrow.Holds(why, Arrow.lastGood and now - Arrow.lastGood, true) then
+      Arrow.why, Arrow.held = why, true
+      return
+    end
+    Arrow.why, Arrow.held, Arrow.hiddenAt = why, false, Arrow.hiddenAt or now
     if frame and frame:IsShown() then frame:Hide() end
     shownRel = nil
     return

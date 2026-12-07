@@ -55,8 +55,8 @@ The TOC loads, in order:
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 299 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 243 | `/gn near`: nearest repair vendor, inn, flight master and so on |
-| `tools/Arrow.lua` | 222 | Direction arrow on the screen |
-| `tools/Menu.lua` | 137 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
+| `tools/Arrow.lua` | 275 | Direction arrow on the screen |
+| `tools/Menu.lua` | 141 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
 | `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 607 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 429 | In-game suite of hard routes |
@@ -186,7 +186,7 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 - `QuestieData` (`GN.QDB`) is the only code that touches QuestieDB. It reads the library `LibQuestieDB` (contract 2) when it is loaded and ready and gives `nil, reason` otherwise. Spawn areas are turned into maps with QuestieDB's own zone tables. Every field is type-checked before use.
 - `Quest` follows the focused quest. `Quest.Focused()` reads the focus (Questie's tracker, then the game's super-tracked quest), `Quest.Resolve` finds the places (objective while open, turn-in when complete; the game's own quest pins when QuestieDB is absent), and `Quest.Step` runs from a timer (`Quest.EVERY`, 1 s): it sets a goal only when there is none, never replaces a pin, `/gn way`, `/gn go` or corpse run, and looks again at a quest with no place after `Quest.RETRY` (30) seconds. Arrival is `Quest.ARRIVE` (15 yd). This is the `quest focus` driver of `Nav`.
 - `Services` answers `/gn near`: it filters NPCs by service flag (`Enum.npcFlags` masks, which differ by client flavor), faction and name, builds its list in slices over a few frames on first use, keeps it in memory only, and routes to the nearest. `Services.Find(kind, cb)` and `Services.Go` are usable by other code.
-- `Arrow` draws one texture on the screen. `Arrow.Compute` (the maths from player position, facing and the line) and `Arrow.Ease` (smooth turning) are plain functions that accept any input and return `nil` when it is unusable.
+- `Arrow` draws one texture on the screen. `Arrow.Compute` (the maths from player position, facing and the line) and `Arrow.Ease` (smooth turning) are plain functions that accept any input and return `nil` when it is unusable. `Arrow.Compute` also returns why it shows nothing (`Arrow.WHY`). A passing reason (no position, no facing, another map) keeps a shown arrow up for `Arrow.GRACE` = 3 s (`Arrow.Holds`); meant reasons (off, no goal, carried, combat/instance) hide it at once. The reason is kept in `Arrow.why` and printed by `/gn info`. `Arrow.Center` saves a centred place. `Menu.Open` always uses `UIParent` as the menu owner so the menu survives the arrow hiding.
 
 ## 6. Saved variables (`GrandNavigatorDB`)
 

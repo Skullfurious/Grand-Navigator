@@ -1,7 +1,7 @@
 -- Grand Navigator menu: one right-click menu that holds every tool of the action bar, the route style, the line look, the trip switches and the
 -- arrow's settings. Right-click the arrow (its settings come first) or the minimap. /gn menu opens it at the cursor.
 --   Menu.Entries(context)   the menu as plain data (title / button / check / radio / divider / sub), so it can be tested without a client
---   Menu.Open(context, owner)   shows it with the client's own menu (MenuUtil), or UIDropDownMenu on a client without that
+--   Menu.Open(context)   shows it with the client's own menu (MenuUtil), or UIDropDownMenu on a client without that
 -- The minimap's own right-click (the tracking menu) is closed when this one opens; the menu has a switch to leave the minimap alone.
 
 local GN = GrandNavigator
@@ -26,6 +26,8 @@ local function arrowItems()
     { kind = "check", text = "Dim it while the way is behind you", get = function() return A.DimOn() end, set = function() A.SetDim(not A.DimOn()) end },
     { kind = "sub", text = "Size", items = sizes },
     { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end },
+    { kind = "button", text = "Center it on the screen", fn = function() A.Center() end },
+    { kind = "button", text = "Center it left-right (keep its height)", fn = function() A.Center(true) end },
     { kind = "button", text = "Put it back at the top", fn = function() A.Reset() end },
   }
 end
@@ -108,11 +110,13 @@ local function legacyAdd(items, level)
   end
 end
 
-function Menu.Open(context, owner)
+-- `owner` is accepted for old callers and ignored: the menu belongs to UIParent. A menu owned by the arrow was closed by the client the moment the arrow
+-- hid itself, and the arrow hides whenever its aim is missing for a moment.
+function Menu.Open(context)
   local items = Menu.Entries(context)
   if CloseDropDownMenus then pcall(CloseDropDownMenus) end
   if MenuUtil and MenuUtil.CreateContextMenu then
-    local ok, err = pcall(MenuUtil.CreateContextMenu, owner or UIParent, function(_, root) Menu.Fill(root, items) end)
+    local ok, err = pcall(MenuUtil.CreateContextMenu, UIParent, function(_, root) Menu.Fill(root, items) end)
     if ok then return true end
     GN.Fail("menu", err)
   end

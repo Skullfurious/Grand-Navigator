@@ -824,6 +824,16 @@ function Debug.RouteInfo(note)
     for _, e in ipairs(GN.Nav and GN.Nav.pinEvents or {}) do
       if e.cleared then L("  %s pin removed", e.at) else L("  %s pin on map %s at world %s, %s%s", e.at, tostring(e.map), tostring(e.x), tostring(e.y), e.repeated and "  (repeat, ignored)" or "") end
     end
+    do
+      local A = GN.Arrow
+      if A then
+        local now = GetTime()
+        if A.last then L("arrow: showing (%s, %d yd)", A.last.mode, math.floor((A.last.dist or 0) + 0.5))
+        elseif A.why then
+          L("arrow: %s - %s%s", A.held and "held through a gap" or "hidden", A.WHY[A.why] or tostring(A.why), (not A.held and A.hiddenAt) and format(" (for %.0f s)", now - A.hiddenAt) or "")
+        else L("arrow: not run yet") end
+      end
+    end
     -- the walk so far if recording
     if Rec.Active() then L("walk recorder is running ('%s')", tostring(Rec.Name())) end
     local text = table.concat(out, "\n")

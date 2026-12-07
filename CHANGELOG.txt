@@ -3,6 +3,9 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- The right-click menu no longer closes when the arrow hides: it belongs to the screen, not to the arrow (the client closes a menu whose owner hides, and the arrow hides whenever its aim is missing for a moment).
+- The arrow no longer blinks out for a gap in what the client reports (no position, no facing or another map for a moment, as when you cross a map border or zone leaving a city): a shown arrow stays up for 3 s of such a gap. Combat, an instance, a ride, a switched-off arrow and no goal still hide it at once. /gn info has a line "arrow: showing / held through a gap / hidden - <why>" so a vanishing arrow can be explained.
+- Arrow menu: "Center it on the screen" and "Center it left-right (keep its height)" (Arrow.Center). Saved like a drag.
 - The arrow can be moved with the left button at any time (it needed /gn arrow unlock before); the unlock switch now shows a placeholder arrow so it can be placed when there is no route.
 - Right-click menu (tools/Menu.lua): right-click the arrow (its settings first: show, distance, dimming, size, unlock to move, reset position) or the minimap, or /gn menu, for every tool of the action bar, the route style, the line look and the trip switches. The action bar is hidden once because of it (a menu switch and /gn bar bring it back). Right-click on the minimap closes the client's tracking menu when it opens this one; a menu switch turns that off.
 - Line look: dots are now small round beads with a dark rim (they were short rectangles), dashes are 1.5 times thicker, and every size follows the line width (a fixed size in map units grew with the zoom on the world map); changing the look redraws both maps at once.

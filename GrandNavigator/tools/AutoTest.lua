@@ -1217,7 +1217,16 @@ def("api", "the right-click menu holds the tools and the arrow settings", functi
   t.check(seen.title == 1 and seen.button > 8 and seen.check >= 6 and seen.radio >= 6 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks, %d radios", seen.button, seen.check, seen.radio))
   local savedMU, opened = MenuUtil, false
   MenuUtil = { CreateContextMenu = function(owner, gen) opened = true; gen(owner, node()) end }
-  t.check(M.Open("arrow", nil) and opened, "Open uses MenuUtil when the client has it")
+  local ownerSeen
+  local savedAt = GN.DB().opts.arrowAt
+  t.cleanup(function() GN.DB().opts.arrowAt = savedAt end)
+  MenuUtil = { CreateContextMenu = function(owner, gen) opened = true; ownerSeen = owner; gen(owner, node()) end }
+  t.check(M.Open("arrow", { fake = "the arrow frame" }) and opened, "Open uses MenuUtil when the client has it")
+  t.check(ownerSeen == UIParent and ownerSeen ~= nil, "the menu belongs to UIParent, so it stays when the arrow hides")
+  local L2 = labels(M.Entries("arrow"))
+  t.check(L2["Center it on the screen"] and L2["Center it left-right (keep its height)"], "the arrow menu has both Center buttons")
+  L2["Center it on the screen"].fn(); t.check(GN.DB().opts.arrowAt and GN.DB().opts.arrowAt[1] == "CENTER", "the Center button centres it")
+  L2["Put it back at the top"].fn(); t.check(GN.DB().opts.arrowAt == nil, "the Put-it-back button forgets the place")
   MenuUtil = { CreateContextMenu = function() error("boom") end }
   local ne, nc, ns = #GN.errors, GN.errorCount, #(GN.DB().errors or {})
   local ok = pcall(M.Open, "arrow", nil)
@@ -2221,6 +2230,16 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   t.check(s and s.mode == "straight", "a line on another map is not followed")
   t.check(A.Compute(dest, route, 1, 0, 0, 0) == nil, "a player on another map than the goal sees nothing")
   t.check(A.Compute(dest, route, 0, 0, 0, nil) == nil and A.Compute(nil, route, 0, 0, 0, 0) == nil, "no facing or no goal shows nothing")
+  local _, why = A.Compute(dest, route, 0, 0, 0, nil); t.check(why == "facing", "no facing says so", tostring(why))
+  _, why = A.Compute(nil, route, 0, 0, 0, 0); t.check(why == "goal", "no goal says so", tostring(why))
+  _, why = A.Compute(dest, route, 1, 0, 0, 0); t.check(why == "map", "another map says so", tostring(why))
+  _, why = A.Compute(dest, route, nil, 0, 0, 0); t.check(why == "position", "no map from the client counts as no position", tostring(why))
+  _, why = A.Compute(dest, route, 0, 0 / 0, 0, 0); t.check(why == "position", "a bad position says so", tostring(why))
+  for k in pairs(A.TRANSIENT) do t.check(A.WHY[k], "every passing reason has words for /gn info: " .. k) end
+  for _, k in ipairs({ "off", "goal", "carried", "restricted" }) do t.check(A.WHY[k] and not A.TRANSIENT[k], "a meant reason hides at once and has words: " .. k) end
+  t.check(A.Holds("position", 0.5, true) and A.Holds("facing", A.GRACE, true) and A.Holds("map", 0, true), "a shown arrow rides out a short gap")
+  t.check(not A.Holds("position", A.GRACE + 0.1, true) and not A.Holds("position", nil, true) and not A.Holds("position", 0 / 0, true), "a long or unknown gap hides it")
+  t.check(not A.Holds("position", 0.5, false) and not A.Holds("carried", 0.5, true) and not A.Holds("off", 0, true) and not A.Holds("restricted", 0, true) and not A.Holds("goal", 0, true), "nothing hidden stays hidden-then-shown, and meant reasons do not hold")
   local db = GN.DB()
   local saved, savedAt = db.opts.arrow, db.opts.arrowAt
   t.cleanup(function() db.opts.arrow, db.opts.arrowAt = saved, savedAt end)
@@ -2232,6 +2251,12 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   for _, bad in ipairs({ "x", { "NOWHERE", "TOP", 0, 0 }, { "TOP", "TOP", 0 / 0, 0 }, { "TOP", "TOP", "a", 0 }, { "TOP", "TOP", 99999, 0 }, { "TOP", "TOP", 0, 1 / 0 }, {} }) do
     t.check(not A.ValidPlace(bad), "a damaged place is refused: " .. (type(bad) == "table" and (tostring(bad[1]) .. " " .. tostring(bad[3])) or tostring(bad)))
   end
+  local p = A.Center()
+  t.check(A.ValidPlace(p) and p[1] == "CENTER" and p[3] == 0 and db.opts.arrowAt == p, "Center puts the arrow in the middle and saves it", tostring(p[4]))
+  p = A.Center(true)
+  t.check(A.ValidPlace(p) and p[3] == 0 and db.opts.arrowAt == p, "Center left-right keeps a valid place with x = 0", tostring(p[4]))
+  A.Reset()
+  t.check(db.opts.arrowAt == nil, "Reset forgets the place")
 end)
 
 -- Quests: focus, places from the client and from QuestieDB, following ---------------------------------------------------------------

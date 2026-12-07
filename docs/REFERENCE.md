@@ -73,7 +73,7 @@ A setting equal to its default is removed from the file.
 | `style` | `/gn style` | `fastest` or `balanced` (default). A saved `roads` (the style was removed 2026-12-06) reads as balanced. |
 | `look` | `/gn look` | `dots` or `dashes` (solid, the default, is not saved). |
 | `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
-| `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved. |
+| `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved or centred (menu: Center it on the screen / left-right). |
 | `arrowSize`, `arrowLabel`, `arrowDim` | the arrow's menu | Size in pixels (default 44); `false` when the distance label or the dimming is off. |
 | `minimapMenu` | the menu | `false` when a right-click on the minimap no longer opens the menu. |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
