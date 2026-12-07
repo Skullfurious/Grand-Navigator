@@ -3,6 +3,7 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- World map: the lines sit above the map's own area layers (exploration, fog of war, quest blob, highlight) and OpenMap's art, as Pathlab's do, so a fast zoom out no longer leaves the left part of a long green line hidden underneath them. The frame level is only set when it changes.
 - World map: a line with an end outside the shown map (a flight leg between flight masters, a long route) is clipped to the map instead of being dropped, so the green ride lines show; while you zoom or pan the lines are redrawn every frame, so their width no longer pulses thick and thin (the yellow route lines flickered).
 - The Roads style is gone: Fastest and Balanced remain (Balanced already takes roads when they are not much longer). /gn style roads says so. Roads can return when there is more road data.
 - The second-opinion search counts its own steps per call (a shared counter made the choice depend on other searches running at the same time).

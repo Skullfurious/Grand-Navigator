@@ -293,6 +293,31 @@ end
 
 -- World map ---------------------------------------------------------------------------------------------------------------------
 
+-- The frame level the world-map lines sit at: above everything that covers ground (the map's own exploration, fog of war, quest blob,
+-- scenario blob and highlight layers, which are pins raised while the map zooms, and OpenMap's stitched art), below the icons. A level
+-- only 30 above the canvas let those layers cover the line's left part after a fast zoom out. Set only when it changes: a level change
+-- re-levels every child frame.
+local AREA_PINS = { "PIN_FRAME_LEVEL_MAP_EXPLORATION", "PIN_FRAME_LEVEL_FOG_OF_WAR", "PIN_FRAME_LEVEL_QUEST_BLOB", "PIN_FRAME_LEVEL_SCENARIO_BLOB", "PIN_FRAME_LEVEL_MAP_HIGHLIGHT" }
+local function WorldLevel(wm, canvas)
+  local level = canvas:GetFrameLevel() + 500
+  local mgr = wm.GetPinFrameLevelsManager and wm:GetPinFrameLevelsManager()
+  if mgr and mgr.GetFrameLevelStart and mgr.GetFrameLevelRange then
+    for _, kind in ipairs(AREA_PINS) do
+      local ok1, start = pcall(mgr.GetFrameLevelStart, mgr, kind)
+      local ok2, range = pcall(mgr.GetFrameLevelRange, mgr, kind)
+      if ok1 and ok2 and type(start) == "number" and type(range) == "number" and level < start + range then level = start + range end
+    end
+  end
+  if OpenMapAPI and OpenMapAPI.ArtTopLevel then
+    local ok, top = pcall(OpenMapAPI.ArtTopLevel)
+    if ok and type(top) == "number" and level <= top then level = top + 1 end
+  end
+  return level
+end
+local function SetLevel(pool, level)
+  if pool.level ~= level then pool.level = level; pool.frame:SetFrameLevel(level) end
+end
+
 local function DrawWorld(map)
   Clear(world)
   local wm = WorldMapFrame
@@ -303,7 +328,7 @@ local function DrawWorld(map)
   local cw, ch = canvas:GetWidth(), canvas:GetHeight()
   local scale = (wm.GetCanvasScale and wm:GetCanvasScale()) or 1
   if not (cw and ch and cw > 0 and scale and scale > 0) then return end
-  world.frame:SetFrameLevel(max(canvas:GetFrameLevel() + 30, (OpenMapAPI and OpenMapAPI.ArtTopLevel and OpenMapAPI.ArtTopLevel() or 0) + 2))
+  SetLevel(world, WorldLevel(wm, canvas))
   -- A point's canvas position, even far outside the map (a flight leg or a long route runs past the shown zone); nil only when it has
   -- no position on this map at all. Segments are clipped to the visible box below instead of being dropped when one end is outside.
   local hw, hh = cw * 0.7, ch * 0.7 -- a box 20% larger than the canvas each way, centred on it
@@ -542,6 +567,7 @@ function Overlay.DrawWorldMesh(map, wx, wy)
   local cw, ch = canvas:GetWidth(), canvas:GetHeight()
   local stitched = OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched() and true or false
   local key = format("%d|%s|%s|%.0f|%.0f", meshpool.ver, tostring(wm:GetMapID()), tostring(stitched), cw, ch)
+  SetLevel(meshWorld, WorldLevel(wm, canvas) - 1)
   if key == worldKey then return end
   local S = 400
   local u0, v0 = Overlay.CanvasPoint(map, wx, wy)
@@ -553,7 +579,6 @@ function Overlay.DrawWorldMesh(map, wx, wy)
   local a, c, b, d = (u1 - u0) / S, (v1 - v0) / S, (u2 - u0) / S, (v2 - v0) / S
   local scale = (wm.GetCanvasScale and wm:GetCanvasScale()) or 1
   local thick = 1.4 / max(scale, 0.01)
-  meshWorld.frame:SetFrameLevel(max(canvas:GetFrameLevel() + 29, (OpenMapAPI and OpenMapAPI.ArtTopLevel and OpenMapAPI.ArtTopLevel() or 0) + 1))
   for _, e in ipairs(meshpool.edges) do
     local dx1, dy1, dx2, dy2 = e[1] - wx, e[2] - wy, e[3] - wx, e[4] - wy
     Seg(meshWorld, "TOPLEFT", (u0 + a * dx1 + b * dy1) * cw, -(v0 + c * dx1 + d * dy1) * ch, (u0 + a * dx2 + b * dy2) * cw, -(v0 + c * dx2 + d * dy2) * ch, e[5], thick, true)
