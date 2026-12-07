@@ -58,7 +58,7 @@ The TOC loads, in order:
 | `tools/Services.lua` | 243 | `/gn near`: nearest repair vendor, inn, flight master and so on |
 | `tools/Arrow.lua` | 424 | Direction arrow on the screen |
 | `tools/Menu.lua` | 146 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
-| `media/arrow_*.tga` | - | Sprite sheets for the arrow (classic, dart, chevron, circle): 1024 x 1024, 8 x 8 slots of 128 px, 36 frames used, 10 degrees apart, frame 0 pointing down the screen, counter-clockwise, frame 18 straight ahead |
+| `media/arrow_*.tga` | - | Sprite sheets for the arrow (classic, dart, chevron, circle): 1024 x 1024, slots of 128 px, 7 per row (the art is 896 px wide at the top left), 48 frames used, 7.5 degrees apart, frame 0 pointing down the screen, counter-clockwise, frame 24 straight ahead |
 | `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 607 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 429 | In-game suite of hard routes |

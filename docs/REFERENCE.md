@@ -23,7 +23,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `arrive [yards]` | How close counts as arrived (5 to 50, default 5). |
 | `tolerance [yards]` | How far off the line before the route is planned again (5 to 100, default 8). |
 | `tracker [on\|off]` | The line under the bar with yards and time left. |
-| `arrow [on\|off\|unlock\|lock\|reset\|shape [name]\|smooth [name]]` | The direction arrow. `shape` shows or sets its picture: `flat` (the game's minimap arrow), `classic`, `dart`, `chevron` or `circle` (3D sprite sheets, 36 frames 10 degrees apart). `smooth` shows or sets how the arrow moves between frames: `off`, `turn` (default) or `fade`. |
+| `arrow [on\|off\|unlock\|lock\|reset\|shape [name]\|smooth [name]]` | The direction arrow. `shape` shows or sets its picture: `flat` (the game's minimap arrow), `classic`, `dart`, `chevron` or `circle` (3D sprite sheets, 48 frames 7.5 degrees apart). `smooth` shows or sets how the arrow moves between frames: `off` (default), `turn` or `fade`; with 48 frames `off` looks right, the others were made for 36. |
 | `menu` | The right-click menu at the cursor (also: right-click the arrow or the minimap). |
 
 ### Test and debug
@@ -74,7 +74,7 @@ A setting equal to its default is removed from the file.
 | `look` | `/gn look` | `dots` or `dashes` (solid, the default, is not saved). |
 | `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
 | `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved or centred (menu: Center it on the screen / left-right). |
-| `arrowShape`, `arrowSmooth`, `arrowSize`, `arrowLabel`, `arrowDim` | the arrow's menu | Shape (default `classic`) and smoothing (default `turn`), defaults not saved; Size in pixels (default 44); `false` when the distance label or the dimming is off. |
+| `arrowShape`, `arrowSmooth`, `arrowSize`, `arrowLabel`, `arrowDim` | the arrow's menu | Shape (default `classic`) and smoothing (default `off`), defaults not saved; Size in pixels (default 44); `false` when the distance label or the dimming is off. |
 | `arrowLog` (in the saved variables, not an option) | `/gn info` | The last 40 changes of the arrow's state as text lines. |
 | `minimapMenu` | the menu | `false` when a right-click on the minimap no longer opens the menu. |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |

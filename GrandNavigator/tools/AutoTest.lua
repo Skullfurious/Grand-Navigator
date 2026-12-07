@@ -2271,51 +2271,52 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   A.Reset()
   t.check(db.opts.arrowAt == nil, "Reset forgets the place")
   -- the sprite sheet: which frame shows which aim, and where it sits on the sheet
-  t.check(A.Frame(0) == 18 and A.Frame(pi / 2) == 27 and A.Frame(-pi / 2) == 9 and A.Frame(pi) == 0, "frames: straight ahead 18, left 27, right 9, behind 0",
+  t.check(A.Frame(0) == 24 and A.Frame(pi / 2) == 36 and A.Frame(-pi / 2) == 12 and A.Frame(pi) == 0, "frames: straight ahead 24, left 36, right 12, behind 0",
     format("%d %d %d %d", A.Frame(0), A.Frame(pi / 2), A.Frame(-pi / 2), A.Frame(pi)))
-  t.check(A.Frame(0.04) == 18 and A.Frame(0.09) == 19 and A.Frame(-0.09) == 17 and A.Frame(2 * pi) == 18, "the nearest 10 degrees is chosen")
-  t.check(A.Frame(nil) == 18 and A.Frame(0 / 0) == 18 and A.Frame(1 / 0) == 18 and A.Frame("x") == 18, "an aim that is not a number is straight ahead")
+  t.check(A.Frame(0.04) == 24 and A.Frame(0.09) == 25 and A.Frame(-0.09) == 23 and A.Frame(2 * pi) == 24, "the nearest 7.5 degrees is chosen")
+  t.check(A.Frame(nil) == 24 and A.Frame(0 / 0) == 24 and A.Frame(1 / 0) == 24 and A.Frame("x") == 24, "an aim that is not a number is straight ahead")
   local seen, bad = {}, 0
-  for i = 0, 35 do
+  for i = 0, 47 do
     local l, r, tp, b = A.TexCoords(i)
     if not (l and l >= 0 and r <= 1 and tp >= 0 and b <= 1 and r > l and b > tp and near(r - l, 0.125 - 1 / 1024) and near(b - tp, 0.125 - 1 / 1024)) then bad = bad + 1 end
+    if r > 7 * 0.125 or b > 7 * 0.125 then bad = bad + 1 end -- the art fills 7 x 7 slots of the sheet
     seen[format("%.4f,%.4f", l, tp)] = true
   end
   local distinct = 0
   for _ in pairs(seen) do distinct = distinct + 1 end
-  t.check(bad == 0 and distinct == 36, "36 frames sit on 36 different slots of the 8 x 8 sheet, inside it", format("%d bad, %d distinct", bad, distinct))
-  local l, _, tp = A.TexCoords(0); local l8, _, tp8 = A.TexCoords(8)
-  t.check(near(l, 0.5 / 1024) and near(tp, 0.5 / 1024) and near(l8, 0.5 / 1024) and near(tp8, 0.125 + 0.5 / 1024), "frame 0 is the first slot, frame 8 starts the second row")
-  t.check(A.TexCoords(36) == A.TexCoords(0) and A.TexCoords(nil) == A.TexCoords(18), "a frame number wraps; no number is straight ahead")
+  t.check(bad == 0 and distinct == 48, "48 frames sit on 48 different slots of the 7 x 7 art on the sheet, inside it", format("%d bad, %d distinct", bad, distinct))
+  local l, _, tp = A.TexCoords(0); local l7, _, tp7 = A.TexCoords(7)
+  t.check(near(l, 0.5 / 1024) and near(tp, 0.5 / 1024) and near(l7, 0.5 / 1024) and near(tp7, 0.125 + 0.5 / 1024), "frame 0 is the first slot, frame 7 starts the second row")
+  t.check(A.TexCoords(48) == A.TexCoords(0) and A.TexCoords(nil) == A.TexCoords(24), "a frame number wraps; no number is straight ahead")
   local function deg(x) return x * pi / 180 end
   local function blend(rel) local a, b, tt, n, r = A.Blend(rel); return a, b, tt, n, r end
   local a, b, tt, n, r = blend(0)
-  t.check(a == 18 and b == 19 and near(tt, 0) and n == 18 and near(r, 0), "blend: straight ahead is frame 18 exactly", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  t.check(a == 24 and b == 25 and near(tt, 0) and n == 24 and near(r, 0), "blend: straight ahead is frame 24 exactly", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
   a, b, tt, n, r = blend(deg(3))
-  t.check(a == 18 and b == 19 and near(tt, 0.3) and n == 18 and near(r, deg(3)), "blend: 3 degrees left is 30% toward frame 19, nearest 18, leftover +3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
-  a, b, tt, n, r = blend(deg(7))
-  t.check(a == 18 and b == 19 and near(tt, 0.7) and n == 19 and near(r, deg(-3)), "blend: 7 degrees left: nearest 19, leftover -3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  t.check(a == 24 and b == 25 and near(tt, 0.4) and n == 24 and near(r, deg(3)), "blend: 3 degrees left is 40% toward frame 25, nearest 24, leftover +3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  a, b, tt, n, r = blend(deg(5))
+  t.check(a == 24 and b == 25 and near(tt, 5 / 7.5) and n == 25 and near(r, deg(-2.5)), "blend: 5 degrees left: nearest 25, leftover -2.5", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
   a, b, tt, n, r = blend(deg(-3))
-  t.check(a == 17 and b == 18 and near(tt, 0.7) and n == 18 and near(r, deg(-3)), "blend: 3 degrees right is between 17 and 18, leftover -3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
-  a, b, tt, n, r = blend(deg(175))
-  t.check(a == 35 and b == 0 and near(tt, 0.5) and n == 0 and near(r, deg(-5)), "blend: wraps from 35 to 0", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
-  t.check(select(4, blend(pi)) == 0 and select(4, blend(nil)) == 18 and select(4, blend(0 / 0)) == 18, "blend: behind is frame 0; no number is straight ahead")
+  t.check(a == 23 and b == 24 and near(tt, 0.6) and n == 24 and near(r, deg(-3)), "blend: 3 degrees right is between 23 and 24, leftover -3", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  a, b, tt, n, r = blend(deg(177))
+  t.check(a == 47 and b == 0 and near(tt, 0.6) and n == 0 and near(r, deg(-3)), "blend: wraps from 47 to 0", format("%d %d %.2f %d %.3f", a, b, tt, n, r))
+  t.check(select(4, blend(pi)) == 0 and select(4, blend(nil)) == 24 and select(4, blend(0 / 0)) == 24, "blend: behind is frame 0; no number is straight ahead")
   local worst = 0
   for k = -720, 720 do
     local rel = deg(k / 4)
     local _, _, w, nn, rr = A.Blend(rel)
-    if nn ~= A.Frame(rel) or math.abs(rr) > deg(5) + 1e-9 or w < 0 or w >= 1 then worst = worst + 1 end
+    if nn ~= A.Frame(rel) or math.abs(rr) > deg(3.75) + 1e-9 or w < 0 or w >= 1 then worst = worst + 1 end
   end
-  t.check(worst == 0, "blend: the nearest frame always agrees with Frame and the leftover is within 5 degrees", worst .. " off")
+  t.check(worst == 0, "blend: the nearest frame always agrees with Frame and the leftover is within 3.75 degrees", worst .. " off")
   local oldSmooth = db.opts.arrowSmooth
   t.cleanup(function() db.opts.arrowSmooth = oldSmooth end)
   db.opts.arrowSmooth = nil
-  t.check(A.Smooth() == "turn", "smoothing defaults to turning the frame")
+  t.check(A.Smooth() == "off", "smoothing defaults to off: with 48 frames the nearest one is enough")
   t.check(A.SetSmooth("Fade") and A.Smooth() == "fade" and db.opts.arrowSmooth == "fade", "smoothing can be set (any case) and is saved")
-  t.check(A.SetSmooth("turn") and db.opts.arrowSmooth == nil, "the default is not saved")
-  t.check(not A.SetSmooth("blur") and not A.SetSmooth(nil) and A.Smooth() == "turn", "an unknown smoothing is refused")
+  t.check(A.SetSmooth("off") and db.opts.arrowSmooth == nil, "the default is not saved")
+  t.check(not A.SetSmooth("blur") and not A.SetSmooth(nil) and A.Smooth() == "off", "an unknown smoothing is refused")
   db.opts.arrowSmooth = "junk"
-  t.check(A.Smooth() == "turn", "a damaged saved smoothing reads as the default")
+  t.check(A.Smooth() == "off", "a damaged saved smoothing reads as the default")
   t.check(type(A.Log()) == "table" and A.LOG_MAX >= 10, "the arrow keeps a log of what it did")
   local oldShape = db.opts.arrowShape
   t.cleanup(function() db.opts.arrowShape = oldShape end)

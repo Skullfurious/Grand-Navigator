@@ -20,16 +20,16 @@ Arrow.SIZE = 44
 Arrow.EASE = 12                  -- how fast the arrow turns to a new bearing (the share of the remaining turn taken each second, capped at 1 a frame)
 Arrow.TEXTURE = "Interface\\Minimap\\MinimapArrow"
 
--- Shapes. "flat" is the game's own minimap arrow, rotated. The others are sprite sheets in media/: 1024 x 1024 px, 8 x 8 slots of 128 px, the first 36 used,
--- frames 10 degrees apart. Frame 0 points at the viewer (down the screen) and every next frame is turned 10 degrees counter-clockwise (the way the game
--- counts), so frame 18 points away (up the screen, straight ahead), 27 points left and 9 points right. The art is light grey with a dark outline and is
+-- Shapes. "flat" is the game's own minimap arrow, rotated. The others are sprite sheets in media/: 1024 x 1024 px, slots of 128 px, 7 to a row (the art is 896 px wide
+-- and sits at the top left), the first 48 used, frames 7.5 degrees apart. Frame 0 points at the viewer (down the screen) and every next frame is turned 7.5
+-- degrees counter-clockwise (the way the game counts), so frame 24 points away (up the screen, straight ahead), 36 points left and 12 points right. The art is light grey with a dark outline and is
 -- tinted in game like the flat arrow (green for the route, orange for straight at the goal).
 Arrow.SHAPES = { { "flat", "Flat arrow" }, { "classic", "3D classic" }, { "dart", "3D dart" }, { "chevron", "3D chevron" }, { "circle", "3D teardrop" } }
 Arrow.SHAPE_DEFAULT = "classic"
-Arrow.FRAMES, Arrow.STEP, Arrow.UP_FRAME = 36, 10, 18
-Arrow.SHEET_PX, Arrow.CELL_PX, Arrow.COLS = 1024, 128, 8
+Arrow.FRAMES, Arrow.STEP, Arrow.UP_FRAME = 48, 7.5, 24
+Arrow.SHEET_PX, Arrow.CELL_PX, Arrow.COLS = 1024, 128, 7
 function Arrow.SheetPath(shape) return "Interface\\AddOns\\GrandNavigator\\media\\arrow_" .. tostring(shape) end
--- The frame that shows an aim `rel` radians from straight ahead (positive to the left): the nearest 10 degrees. Anything that is not a number is straight ahead.
+-- The frame that shows an aim `rel` radians from straight ahead (positive to the left): the nearest 7.5 degrees. Anything that is not a number is straight ahead.
 function Arrow.Frame(rel)
   local _, _, _, n = Arrow.Blend(rel) -- one calculation for both, so they cannot disagree at a half step
   return n
@@ -152,7 +152,7 @@ function Arrow.Blend(rel)
 end
 -- Smoothing between the frames: "off" shows the nearest frame, "turn" also turns it by the leftover angle, "fade" fades between the two frames around the aim.
 Arrow.SMOOTHS = { { "off", "Off: the nearest frame" }, { "turn", "Turn the frame by the leftover angle" }, { "fade", "Cross-fade two frames" } }
-Arrow.SMOOTH_DEFAULT = "turn"
+Arrow.SMOOTH_DEFAULT = "off"
 function Arrow.Smooth()
   local v = GN.DB().opts.arrowSmooth
   for _, e in ipairs(Arrow.SMOOTHS) do if e[1] == v then return v end end
