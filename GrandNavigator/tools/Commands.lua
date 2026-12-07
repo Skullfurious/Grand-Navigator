@@ -128,7 +128,7 @@ function C.help()
   P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
   P("  Ctrl+Shift+Left-click the minimap / world map / OpenMap: autopath from you to that spot (stop: /gn stop)")
   P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
-  P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|smooth [name]|party [on|off]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
+  P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|smooth [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
   P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
@@ -341,10 +341,10 @@ function C.tracker(args)
   P("tracker: the line with the distance and time left is %s (/gn tracker on|off)", GN.Goals.TrackerOn() and "on" or "off")
 end
 
--- /gn arrow [on|off|unlock|lock|reset|shape [name]|smooth [name]|party [on|off]]: the direction arrow (tools/Arrow.lua) and the party arrows (tools/Party.lua)
+-- /gn arrow [on|off|unlock|lock|reset|shape [name]|smooth [name]|party [on|off|size [name]]]: the direction arrow (tools/Arrow.lua) and the party arrows (tools/Party.lua)
 function C.arrow(args)
   local A = GN.Arrow
-  local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
+  local v, rest, rest2 = (args or ""):lower():match("^%s*(%S*)%s*(%S*)%s*(%S*)")
   if v == "on" or v == "off" then A.SetOn(v == "on")
   elseif v == "smooth" then
     local names = {}
@@ -352,8 +352,14 @@ function C.arrow(args)
     if rest ~= "" and not A.SetSmooth(rest) then return P("arrow: smoothing is %s", table.concat(names, ", ")) end
     return P("arrow: smoothing is %s (/gn arrow smooth %s)", A.Smooth(), table.concat(names, "|"))
   elseif v == "party" then
+    local names = {}
+    for _, e in ipairs(GN.Party.SCALES) do names[#names + 1] = e[1] end
+    if rest == "size" then
+      if rest2 ~= "" and not GN.Party.SetScale(rest2) then return P("arrow: party arrow sizes are %s", table.concat(names, ", ")) end
+      return P("arrow: the party arrows are %s (/gn arrow party size %s)", GN.Party.Scale(), table.concat(names, "|"))
+    end
     if rest == "on" or rest == "off" then GN.Party.SetOn(rest == "on") end
-    return P("arrow: the arrows on the party portraits are %s (/gn arrow party on|off)", GN.Party.On() and "on" or "off")
+    return P("arrow: the arrows on the party portraits are %s, size %s (/gn arrow party on|off|size)", GN.Party.On() and "on" or "off", GN.Party.Scale())
   elseif v == "shape" then
     local names = {}
     for _, e in ipairs(A.SHAPES) do names[#names + 1] = e[1] end

@@ -24,6 +24,10 @@ local function arrowItems()
   for _, e in ipairs(A.SHAPES) do
     shapes[#shapes + 1] = { kind = "radio", text = e[2], get = function() return A.Shape() == e[1] end, set = function() A.SetShape(e[1]) end }
   end
+  local partySizes = {}
+  for _, e in ipairs(GN.Party and GN.Party.SCALES or {}) do
+    partySizes[#partySizes + 1] = { kind = "radio", text = e[1]:sub(1, 1):upper() .. e[1]:sub(2), get = function() return GN.Party.Scale() == e[1] end, set = function() GN.Party.SetScale(e[1]) end }
+  end
   local smooths = {}
   for _, e in ipairs(A.SMOOTHS) do
     smooths[#smooths + 1] = { kind = "radio", text = e[2], get = function() return A.Smooth() == e[1] end, set = function() A.SetSmooth(e[1]) end }
@@ -36,6 +40,7 @@ local function arrowItems()
     { kind = "sub", text = "Smoothing (3D shapes)", items = smooths },
     { kind = "sub", text = "Size", items = sizes },
     { kind = "check", text = "Arrows on the party portraits", get = function() return GN.Party and GN.Party.On() end, set = function() GN.Party.SetOn(not GN.Party.On()) end },
+    { kind = "sub", text = "Size of the party arrows", items = partySizes },
     { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end },
     { kind = "button", text = "Center it on the screen", fn = function() A.Center() end },
     { kind = "button", text = "Center it left-right (keep its height)", fn = function() A.Center(true) end },

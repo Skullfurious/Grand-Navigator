@@ -2341,7 +2341,16 @@ def("options", "party arrows: size, bearing, class colour, the tile found and wh
   local P, A, db = GN.Party, GN.Arrow, GN.DB()
   local pi = math.pi
   local function near(a, b) return a and b and math.abs(a - b) < 1e-6 end
-  t.check(P and P.Size(100) == 40 and P.Size(10) == 14 and P.Size(30) == 21 and P.Size(nil) == 14 and P.Size(0 / 0) == 14, "the arrow is 70% of the portrait, between 14 and 40 px")
+  local oldScale = db.opts.partyArrowScale
+  t.cleanup(function() db.opts.partyArrowScale = oldScale end)
+  db.opts.partyArrowScale = nil
+  t.check(P and P.Scale() == "medium" and P.Size(30) == 30 and P.Size(10) == 14 and P.Size(200) == 72 and P.Size(nil) == 14 and P.Size(0 / 0) == 14, "the arrow is as wide as the portrait by default, between 14 and 72 px")
+  t.check(P.SetScale("Large") and P.Scale() == "large" and P.Size(30) == 39 and db.opts.partyArrowScale == "large", "a size can be chosen (any case) and is saved")
+  t.check(P.SetScale("small") and P.Size(30) == 21, "small is 70% of the portrait")
+  t.check(P.SetScale("medium") and db.opts.partyArrowScale == nil and not P.SetScale("giant") and not P.SetScale(nil) and P.Scale() == "medium", "the default is not saved; an unknown size is refused")
+  db.opts.partyArrowScale = "junk"
+  t.check(P.Scale() == "medium", "a damaged saved size reads as the default")
+  db.opts.partyArrowScale = nil
   -- the bearing from stand-in positions (x north, y west; facing 0 is north)
   local target = { map = 0, x = 100, y = 0 }
   local oldWorld = GN.UnitWorld

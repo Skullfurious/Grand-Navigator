@@ -13,8 +13,10 @@ local min, max, floor = math.min, math.max, math.floor
 Party.MIN_YARDS = 6      -- closer than this the member is beside you and no arrow is drawn
 Party.TICK = 0.1         -- seconds between two updates
 Party.MAX = 4            -- party1 to party4
-Party.FRACTION = 0.7     -- the arrow's size as a share of the portrait's width
-Party.SIZE_MIN, Party.SIZE_MAX = 14, 40
+Party.SIZE_MIN, Party.SIZE_MAX = 14, 72
+-- The arrow's size as a share of the portrait's width (the art fills about three quarters of its square, so 100% is a little under the portrait's width).
+Party.SCALES = { { "small", 0.7 }, { "medium", 1.0 }, { "large", 1.3 }, { "huge", 1.6 } }
+Party.SCALE_DEFAULT = "medium"
 
 function Party.On() return GN.DB().opts.partyArrows ~= false end
 -- Switches the arrows; returns the new state. Off hides them at once.
@@ -69,10 +71,27 @@ function Party.Bearing(unit, uiMap, map, px, py, facing)
   return rel, dist
 end
 
+-- The chosen size name (damaged saved values read as the default) and its share of the portrait.
+function Party.Scale()
+  local v = GN.DB().opts.partyArrowScale
+  for _, e in ipairs(Party.SCALES) do if e[1] == v then return v, e[2] end end
+  for _, e in ipairs(Party.SCALES) do if e[1] == Party.SCALE_DEFAULT then return e[1], e[2] end end
+end
+-- Chooses the size by name (any case); false for a name that is not one. The default is not saved.
+function Party.SetScale(name)
+  if type(name) ~= "string" then return false end
+  name = name:lower()
+  for _, e in ipairs(Party.SCALES) do
+    if e[1] == name then GN.DB().opts.partyArrowScale = name ~= Party.SCALE_DEFAULT and name or nil; return true end
+  end
+  return false
+end
+
 -- The size of the arrow over a region `width` wide.
 function Party.Size(width)
   if type(width) ~= "number" or not GN.Finite(width) then return Party.SIZE_MIN end
-  return floor(min(Party.SIZE_MAX, max(Party.SIZE_MIN, width * Party.FRACTION)) + 0.5)
+  local _, share = Party.Scale()
+  return floor(min(Party.SIZE_MAX, max(Party.SIZE_MIN, width * share)) + 0.5)
 end
 
 -- The frames ----------------------------------------------------------------------------------------------------------------------------
