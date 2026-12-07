@@ -82,6 +82,25 @@ function Arrow.SetOn(on)
   if on == false then GN.DB().opts.arrow = false else GN.DB().opts.arrow = nil end
   return Arrow.On()
 end
+-- Look settings (right-click the arrow): size in pixels, the distance under it, dimming while the aim is behind you. Defaults are not saved.
+Arrow.SIZES = { { "Small", 30 }, { "Normal", 44 }, { "Large", 64 }, { "Huge", 88 } }
+function Arrow.GetSize()
+  local n = GN.DB().opts.arrowSize
+  if type(n) == "number" and GN.Finite(n) and n >= 16 and n <= 160 then return n end
+  return Arrow.SIZE
+end
+function Arrow.SetSize(n)
+  if type(n) ~= "number" or not GN.Finite(n) then return false end
+  n = max(16, min(160, floor(n + 0.5)))
+  GN.DB().opts.arrowSize = n ~= Arrow.SIZE and n or nil
+  Arrow.Apply()
+  return true
+end
+function Arrow.LabelOn() return GN.DB().opts.arrowLabel ~= false end
+function Arrow.SetLabel(on) if on then GN.DB().opts.arrowLabel = nil else GN.DB().opts.arrowLabel = false end if Arrow.Apply then Arrow.Apply() end return Arrow.LabelOn() end
+function Arrow.DimOn() return GN.DB().opts.arrowDim ~= false end
+function Arrow.SetDim(on) if on then GN.DB().opts.arrowDim = nil else GN.DB().opts.arrowDim = false end return Arrow.DimOn() end
+function Arrow.Unlocked() return Arrow.isUnlocked and true or false end
 -- A saved place is { point, relPoint, x, y } with the point names of the game; anything else is the default.
 local POINTS = { TOP = 1, BOTTOM = 1, LEFT = 1, RIGHT = 1, CENTER = 1, TOPLEFT = 1, TOPRIGHT = 1, BOTTOMLEFT = 1, BOTTOMRIGHT = 1 }
 function Arrow.ValidPlace(p)
@@ -105,37 +124,58 @@ end
 local function build()
   if frame or not CreateFrame then return end
   frame = CreateFrame("Frame", "GrandNavigatorArrow", UIParent)
-  frame:SetSize(Arrow.SIZE + 20, Arrow.SIZE + 18)
+  local size = Arrow.GetSize()
+  frame:SetSize(size + 20, size + 18)
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
   frame:RegisterForDrag("LeftButton")
   frame.tex = frame:CreateTexture(nil, "ARTWORK")
-  frame.tex:SetSize(Arrow.SIZE, Arrow.SIZE)
+  frame.tex:SetSize(size, size)
   frame.tex:SetPoint("TOP", 0, 0)
   frame.tex:SetTexture(Arrow.TEXTURE)
   frame.label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   frame.label:SetPoint("TOP", frame.tex, "BOTTOM", 0, -2)
-  frame:SetScript("OnDragStart", function(self) if unlocked then self:StartMoving() end end)
+  frame:SetScript("OnDragStart", function(self) self:StartMoving() end) -- always movable by the left button (it used to need /gn arrow unlock)
   frame:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local point, _, relPoint, x, y = self:GetPoint()
     local p = { point, relPoint, x, y }
     if Arrow.ValidPlace(p) then GN.DB().opts.arrowAt = p end
   end)
-  frame:EnableMouse(false)
+  -- Right-click: the menu with the arrow's settings and every tool of the action bar. Left-drag moves it.
+  frame:EnableMouse(true)
+  frame:SetScript("OnMouseUp", function(self, button)
+    if button == "RightButton" and GN.Menu then GN.Menu.Open("arrow", self) end
+  end)
+  frame:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:SetText("Grand Navigator arrow", 1, 1, 1)
+    GameTooltip:AddLine("Drag it with the left button to move it. Right-click for its settings and the tools.", 0.85, 0.85, 0.85, true)
+    GameTooltip:Show()
+  end)
+  frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
   place()
   frame:Hide()
 end
 
+-- Applies the size and label settings to the frame (called when one changes).
+function Arrow.Apply()
+  if not frame then return end
+  local size = Arrow.GetSize()
+  frame:SetSize(size + 20, size + 18)
+  frame.tex:SetSize(size, size)
+  if not Arrow.LabelOn() then frame.label:SetText("") end
+end
+
 function Arrow.Unlock(on)
   unlocked = on and true or false
+  Arrow.isUnlocked = unlocked
   build()
   if not frame then return unlocked end
-  frame:EnableMouse(unlocked)
   if unlocked then
     frame.tex:SetVertexColor(0.5, 0.8, 1); frame.tex:SetAlpha(1); frame.tex:SetRotation(0)
-    frame.label:SetText("drag me; /gn arrow lock")
+    frame.label:SetText("drag me; right-click for the menu, or /gn arrow lock")
     frame:Show()
   elseif not Arrow.last then
     frame:Hide()
@@ -171,8 +211,8 @@ local function update(dt)
   shownRel = Arrow.Ease(shownRel, state.rel, dt)
   frame.tex:SetRotation(shownRel)
   if state.mode == "route" then frame.tex:SetVertexColor(0.3, 1, 0.4) else frame.tex:SetVertexColor(1, 0.75, 0.2) end
-  frame.tex:SetAlpha(state.dim and 0.35 or 1)
-  frame.label:SetText(format("%d yd", floor(state.dist + 0.5)))
+  frame.tex:SetAlpha(state.dim and Arrow.DimOn() and 0.35 or 1)
+  frame.label:SetText(Arrow.LabelOn() and format("%d yd", floor(state.dist + 0.5)) or "")
   if not frame:IsShown() then frame:Show() end
 end
 

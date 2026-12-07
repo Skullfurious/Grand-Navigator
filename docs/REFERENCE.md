@@ -24,6 +24,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `tolerance [yards]` | How far off the line before the route is planned again (5 to 100, default 8). |
 | `tracker [on\|off]` | The line under the bar with yards and time left. |
 | `arrow [on\|off\|unlock\|lock\|reset]` | The direction arrow. |
+| `menu` | The right-click menu at the cursor (also: right-click the arrow or the minimap). |
 
 ### Test and debug
 
@@ -73,6 +74,9 @@ A setting equal to its default is removed from the file.
 | `look` | `/gn look` | `dots` or `dashes` (solid, the default, is not saved). |
 | `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
 | `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved. |
+| `arrowSize`, `arrowLabel`, `arrowDim` | the arrow's menu | Size in pixels (default 44); `false` when the distance label or the dimming is off. |
+| `minimapMenu` | the menu | `false` when a right-click on the minimap no longer opens the menu. |
+| `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |
 | `arrive`, `tolerance` | `/gn arrive`, `/gn tolerance` | Yards. |
 | `corpseAuto` | `/gn corpse auto` | `false` when the automatic corpse route is off. |

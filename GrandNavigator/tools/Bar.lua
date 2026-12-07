@@ -61,7 +61,7 @@ local DEFS = {
     lit = function() return GN.Search.StyleName() ~= "balanced" end },
   { id = "look", label = "Solid", group = "route", w = 56,
     textf = function() local n = GN.Overlay.Look(); return n:sub(1, 1):upper() .. n:sub(2) end, -- the button names the look in use
-    tip = { "Line look", "How the route lines are drawn on the minimap and the world map: solid, dots (short thin rectangles) or dashes (longer ones). Click to step through them; right-click for solid.", "/gn look" },
+    tip = { "Line look", "How the route lines are drawn on the minimap and the world map: solid, dots (small round beads) or dashes (thicker rectangles with gaps). Click to step through them; right-click for solid.", "/gn look" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "look solid" or "look next") end,
     lit = function() return GN.Overlay.Look() ~= "solid" end },
   { id = "reset", label = "Reset", group = "route", w = 46,
@@ -233,6 +233,12 @@ function Bar.Build()
     Bar.Update()
   end))
   if pos and pos.hidden then frame:Hide() end
+  -- 2026-12-07: the tools moved into a right-click menu (the arrow or the minimap), so the bar is hidden once; its menu entry and /gn bar show it again
+  local o = GN.DB().opts
+  if not o.barMenu then
+    o.barMenu = 1
+    if frame:IsShown() then frame:Hide(); savePos(); P("the action bar is now in the right-click menu of the arrow and the minimap (the menu has a switch for the bar; /gn bar shows it)") end
+  end
   -- the progress line follows the run even while the bar itself is hidden
   local pd, pacc = CreateFrame("Frame"), 0
   pd:SetScript("OnUpdate", GN.Timed("bar progress", function(_, dt)

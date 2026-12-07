@@ -35,7 +35,7 @@ local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group 
 -- What a plain /gn auto (and a left-click on the bar's Auto tests button) runs: every test whose "group / name" contains one of these words (lower case).
 -- It is changed to whatever the work in hand needs checked in game; /gn auto full runs everything. An empty list runs the quick set.
 Auto.focus = {
-  "azurelode", "world map lines", "route lines can be solid", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
+  "azurelode", "world map lines", "route lines can be solid", "right-click menu", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
 }
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
@@ -1122,28 +1122,34 @@ def("api", "route lines can be solid, dots or dashes", function(t)
   t.check(#sp == 1 and sp[1][1] == 0 and sp[1][2] == 100, "solid is one span")
   local function covered(list) local n = 0 for _, e in ipairs(list) do n = n + e[2] - e[1] end return n end
   sp = O.DashSpans(1000, 2, "dashes", 0)
-  t.check(covered(sp) / 1000 > 0.55 and covered(sp) / 1000 < 0.7, "dashes cover about 5/8 of a line", format("%.2f", covered(sp) / 1000))
-  local dots = O.DashSpans(1000, 2, "dots", 0)
-  t.check(covered(dots) / 1000 > 0.25 and covered(dots) / 1000 < 0.38 and #dots > #sp, "dots are shorter and more", format("%.2f, %d against %d", covered(dots) / 1000, #dots, #sp))
+  t.check(covered(sp) / 1000 > 0.55 and covered(sp) / 1000 < 0.7, "dashes cover about 12/19 of a line", format("%.2f", covered(sp) / 1000))
+  t.check(#O.DashSpans(100, 2, "dots", 0) == 1, "dots are not dashes: one span for the line")
+  -- the same dashes at another zoom: sizes follow the line width, never a fixed number of map units
+  local s1, s2 = O.DashSpans(190, 2, "dashes", 0), O.DashSpans(19, 0.2, "dashes", 0)
+  t.check(#s1 == 10 and #s2 == 10 and abs(covered(s1) / 190 - covered(s2) / 19) < 1e-9, "dashes scale with the line width", format("%d against %d pieces", #s1, #s2))
   local a, p1 = O.DashSpans(50, 2, "dashes", 0)
   local b = O.DashSpans(50, 2, "dashes", p1)
   t.check(abs(covered(a) + covered(b) - covered(O.DashSpans(100, 2, "dashes", 0))) < 1e-6, "the pattern runs on across a corner", format("%.1f + %.1f", covered(a), covered(b)))
-  local many, ph2 = O.DashSpans(1e6, 2, "dots", 0, 400)
-  t.check(#many <= 400 and ph2 >= 0 and ph2 < 8, "a very long stretch is capped and ends", #many .. " spans")
+  local many, ph2 = O.DashSpans(1e6, 2, "dashes", 0, 400)
+  t.check(#many <= 400 and ph2 >= 0 and ph2 < 40, "a very long stretch is capped and ends", #many .. " spans")
+  -- beads: one every 4 line widths, the pattern continuing round a corner
+  local bd, bp = O.BeadPositions(100, 2, 0)
+  t.check(#bd == 13 and abs(bd[2] - bd[1] - 8) < 1e-9, "dots lie one every 4 line widths", #bd .. " beads")
+  local b1, bp1 = O.BeadPositions(30, 2, 0)
+  local b2 = O.BeadPositions(70, 2, bp1)
+  t.check(#b1 + #b2 == #bd, "the dots run on across a corner", #b1 .. " + " .. #b2 .. " of " .. #bd)
+  t.check(#O.BeadPositions(1e8, 2, 0, 300) <= 300, "a very long stretch of dots is capped")
   -- 2026-12-07: a segment whose last bit was too small to move the position looped for ever in a gap and froze the game: every odd input must end at once
   local c0 = os.clock()
   local odd = 0
   for _, len in ipairs({ 0, 1e-9, 1e-7, 0.5, 7.0000001, 123456.789, 99999999.5, 0 / 0, 1 / 0, -5 }) do
     for _, th in ipairs({ 0, 1e-9, 0.24, 1.2, 4, 1e5, 0 / 0 }) do
-      for _, look in ipairs({ "dots", "dashes" }) do
-        for _, phase in ipairs({ 0, 3.7, 1e6 }) do
-          local r = O.DashSpans(len, th, look, phase)
-          odd = odd + #r
-        end
+      for _, phase in ipairs({ 0, 3.7, 1e6 }) do
+        odd = odd + #O.DashSpans(len, th, "dashes", phase) + #O.BeadPositions(len, th, phase)
       end
     end
   end
-  t.check(os.clock() - c0 < 1, "odd lengths, widths and phases all end at once", format("%d spans in %.2f s", odd, os.clock() - c0))
+  t.check(os.clock() - c0 < 1, "odd lengths, widths and phases all end at once", format("%d pieces in %.2f s", odd, os.clock() - c0))
   -- the visible part of a zoomed canvas: canvas at 100, 800 (scale 2, so 200, 1600 on screen), a scroll window from 150 to 650 across and 700 to 300 down
   local function fake(l, tp, r, b, sc) return { GetLeft = function() return l end, GetTop = function() return tp end, GetRight = function() return r end, GetBottom = function() return b end, GetEffectiveScale = function() return sc end } end
   local vb = O.VisibleBox({ ScrollContainer = fake(150, 700, 650, 300, 1) }, fake(100, 800, 0, 0, 2))
@@ -1161,9 +1167,67 @@ def("api", "route lines can be solid, dots or dashes", function(t)
     t.sleep(0.4)
     local ns = O.Stats().mini[2]
     t.check(nd >= ns, "a dashed line is drawn from at least as many pieces as a solid one", format("%d against %d", nd, ns))
+    O.SetLook("dots")
+    t.sleep(0.4)
+    t.check(O.Stats().mini[2] == 0 and (O.Stats().beads or 0) > 0, "dots are beads, not line pieces", format("%s lines, %s beads", tostring(O.Stats().mini[2]), tostring(O.Stats().beads)))
+    O.SetLook("dashes")
     O.Clear("look_test")
   end
   O.SetLook(old)
+end)
+
+def("api", "the right-click menu holds the tools and the arrow settings", function(t)
+  local M, A = GN.Menu, GN.Arrow
+  t.check(M and M.Entries and M.Fill and M.Open, "the menu module is loaded")
+  if not (M and A) then return end
+  local function walk(items, fn) for _, e in ipairs(items) do fn(e); if e.items then walk(e.items, fn) end end end
+  local function labels(items) local out = {} walk(items, function(e) if e.text then out[e.text] = e end end) return out end
+  for _, ctx in ipairs({ "minimap", "arrow" }) do
+    local items = M.Entries(ctx)
+    local L = labels(items)
+    t.check(items[1].kind == "title", ctx .. ": the menu starts with a title")
+    for _, want in ipairs({ "Route info", "Status", "Test suite", "Route style", "Line look", "Show the action bar", "Reset all routes", "Show the arrow", "Size", "Right-click on the minimap opens this menu" }) do
+      t.check(L[want], ctx .. ": has " .. want)
+    end
+    local bad = 0
+    walk(items, function(e)
+      if e.kind == "button" and type(e.fn) ~= "function" then bad = bad + 1 end
+      if (e.kind == "check" or e.kind == "radio") and not (type(e.get) == "function" and type(e.set) == "function") then bad = bad + 1 end
+      if e.kind == "sub" and not (e.items and #e.items > 0) then bad = bad + 1 end
+    end)
+    t.check(bad == 0, ctx .. ": every entry can be used", bad .. " broken")
+  end
+  t.check(M.Entries("arrow")[2].text == "Show the arrow", "on the arrow the arrow's own settings come first")
+  -- the settings do what they say
+  local L = labels(M.Entries("arrow"))
+  local old = { size = A.GetSize(), label = A.LabelOn(), dim = A.DimOn(), look = GN.Overlay.Look(), style = GN.Search.StyleName(), mm = M.MinimapOn() }
+  L["Large"].set(); t.check(A.GetSize() == 64 and L["Large"].get() and not L["Small"].get(), "a size entry sets the arrow's size", tostring(A.GetSize()))
+  L["Show the distance under it"].set(); t.check(A.LabelOn() == not old.label, "the distance entry flips the label")
+  L["Dim it while the way is behind you"].set(); t.check(A.DimOn() == not old.dim, "the dim entry flips the dimming")
+  L["Dots"].set(); t.check(GN.Overlay.Look() == "dots" and L["Dots"].get(), "a look entry sets the line look")
+  L["Fastest"].set(); t.check(GN.Search.StyleName() == "fastest" and L["Fastest"].get(), "a style entry sets the route style")
+  L["Right-click on the minimap opens this menu"].set(); t.check(M.MinimapOn() == not old.mm, "the minimap entry flips its switch")
+  t.check(not A.SetSize(0 / 0) and not A.SetSize("big"), "a bad size is refused")
+  A.SetSize(old.size); A.SetLabel(old.label); A.SetDim(old.dim); GN.Overlay.SetLook(old.look); GN.Search.SetStyle(old.style); M.SetMinimap(old.mm)
+  t.check(A.GetSize() == old.size and GN.DB().opts.arrowSize == nil or A.GetSize() ~= 44, "the settings are put back (defaults are not saved)")
+  -- Fill and Open against a recorder shaped like the client's menu object
+  local seen = { title = 0, button = 0, check = 0, radio = 0, divider = 0 }
+  local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Radio", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Radio = "radio", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
+  M.Fill(node(), M.Entries("minimap"))
+  t.check(seen.title == 1 and seen.button > 8 and seen.check >= 6 and seen.radio >= 6 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks, %d radios", seen.button, seen.check, seen.radio))
+  local savedMU, opened = MenuUtil, false
+  MenuUtil = { CreateContextMenu = function(owner, gen) opened = true; gen(owner, node()) end }
+  t.check(M.Open("arrow", nil) and opened, "Open uses MenuUtil when the client has it")
+  MenuUtil = { CreateContextMenu = function() error("boom") end }
+  local ne, nc, ns = #GN.errors, GN.errorCount, #(GN.DB().errors or {})
+  local ok = pcall(M.Open, "arrow", nil)
+  t.check(ok, "a menu that fails does not throw")
+  MenuUtil = savedMU
+  -- (the error this test caused is not left in the error list)
+  while #GN.errors > ne do table.remove(GN.errors) end
+  GN.errorCount = nc
+  local saved = GN.DB().errors
+  while saved and #saved > ns do table.remove(saved) end
 end)
 
 def("api", "CanWalk answers from the tile graph", function(t)

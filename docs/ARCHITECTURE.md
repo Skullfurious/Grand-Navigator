@@ -55,7 +55,8 @@ The TOC loads, in order:
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 299 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 243 | `/gn near`: nearest repair vendor, inn, flight master and so on |
-| `tools/Arrow.lua` | 182 | Direction arrow on the screen |
+| `tools/Arrow.lua` | 222 | Direction arrow on the screen |
+| `tools/Menu.lua` | 137 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
 | `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 607 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 429 | In-game suite of hard routes |
@@ -176,6 +177,8 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 ### 5.14 tools/Debug, Commands, Suite, Bar
 
 `Debug` provides `/debug` (recording), `/diag` (self-check report), the walk recorder, and `GN.AddonMemory()`. `Commands` implements `/gn`. `Suite` runs a list of hard routes (walled cities, long walks, flights, boats, tram, water), draws each, times it and asks for a verdict; its log is for pasting. `Bar` is the action bar; each button has a tooltip naming its slash command.
+
+`Menu` is one right-click menu: `Menu.Entries(context)` builds it as plain data (title, button, check, radio, divider, sub), `Menu.Fill` hands that to the client's menu object (`MenuUtil.CreateContextMenu`), and `Menu.Open` falls back to `UIDropDownMenu` on a client without it. Right-click on the arrow (its settings come first) or on the minimap (its own tracking menu is closed first; a switch in the menu leaves the minimap alone) opens it, and so does `/gn menu`. The action bar is hidden once (`opts.barMenu`) because everything on it is in the menu; a checkbox and `/gn bar` bring it back.
 
 ### 5.15 tools/Goals, QuestieData, Quest, Services, Arrow
 

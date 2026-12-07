@@ -133,6 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
+  P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
@@ -178,7 +179,7 @@ function C.style(args)
 end
 
 -- /gn look [solid | dots | dashes | next]: how the route lines are drawn (saved).
-local LOOK_TEXT = { solid = "unbroken lines", dots = "short thin rectangles with gaps", dashes = "longer thin rectangles with gaps" }
+local LOOK_TEXT = { solid = "unbroken lines", dots = "small round beads", dashes = "thicker rectangles with gaps" }
 function C.look(args)
   local O = GN.Overlay
   local want = (args or ""):lower():match("^%s*(%S*)")
@@ -191,6 +192,7 @@ function C.look(args)
   P("route lines: %s (%s)%s", cur, LOOK_TEXT[cur], (want and want ~= "") and "" or "  (/gn look solid | dots | dashes)")
 end
 
+function C.menu() if GN.Menu then GN.Menu.Open("minimap") end end
 function C.suite() if GN.Suite then GN.Suite.Open() end end
 -- /gn auto [full | data | engine | jobs | nav | api | trip | edge | options | report | env | list]: the automatic tests (tools/AutoTest.lua)
 function C.auto(args)

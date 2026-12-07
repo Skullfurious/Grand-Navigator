@@ -70,7 +70,7 @@ function Overlay.WhyText(n)
 end
 
 -- Pools ---------------------------------------------------------------------------------------------------------------------
-local function NewPool() return { dots = {}, nd = 0, lines = {}, nl = 0, labels = {}, ns = 0 } end
+local function NewPool() return { dots = {}, nd = 0, lines = {}, nl = 0, labels = {}, ns = 0, beads = {}, nb = 0 } end
 local mini, world, meshpool = NewPool(), NewPool(), NewPool()
 local meshMini, meshWorld = NewPool(), NewPool()
 meshMini.max, meshWorld.max = 900, 2600
@@ -79,7 +79,8 @@ local function Clear(pool)
   for i = 1, pool.nd do local d = pool.dots[i]; d.border:Hide(); d.fill:Hide() end
   for i = 1, pool.nl do local l = pool.lines[i]; l.case:Hide(); l.line:Hide() end
   for i = 1, pool.ns do pool.labels[i]:Hide() end
-  pool.nd, pool.nl, pool.ns = 0, 0, 0
+  for i = 1, pool.nb do pool.beads[i].rim:Hide(); pool.beads[i].tex:Hide() end
+  pool.nd, pool.nl, pool.ns, pool.nb = 0, 0, 0, 0
 end
 
 local function Dot(pool, anchor, x, y, size, c, rim)
@@ -138,9 +139,12 @@ local function Seg(pool, anchor, x0, y0, x1, y1, c, thick, plain)
 end
 
 -- Line looks ---------------------------------------------------------------------------------------------------------------------
--- Route lines can be drawn solid, as dots (very short thin rectangles) or as dashes (longer ones). Saved in GrandNavigatorDB.opts.look
--- (solid, the default, is not saved). The pattern runs on along a layer's corners, so a dash is not cut at each corner.
+-- Route lines can be solid, as dots (small round beads) or as dashes (thicker thin rectangles with gaps). Saved in GrandNavigatorDB.opts.look (solid, the
+-- default, is not saved). The pattern runs on along a layer's corners. Every size is a multiple of the line's width (which the world map already scales
+-- against the zoom): a size in map units would grow with the zoom.
 Overlay.LOOKS = { "solid", "dots", "dashes" }
+local DASH_BODY = 1.5 -- dashes are this much thicker than a solid line
+local BEAD_MAX = 700
 function Overlay.Look()
   local db = GrandNavigatorDB
   local l = db and db.opts and db.opts.look
@@ -151,15 +155,15 @@ function Overlay.SetLook(name)
   if not (db and db.opts) then return false end
   if name ~= "solid" and name ~= "dots" and name ~= "dashes" then return false end
   db.opts.look = name ~= "solid" and name or nil
+  Overlay.dirty = true -- both maps redraw on their next pass
   return true
 end
--- The dashes of a stretch of line len long, for a line thick wide: { { from, to }, ... } and the pattern position after it. phase is where in the
--- pattern the stretch starts (0 at the start of a layer). Solid is one span. Pure arithmetic, so the tests can check it.
+-- The dashes of a stretch of line len long, for a line thick wide: { { from, to }, ... } and the pattern position after it. phase is where in the pattern the
+-- stretch starts (0 at the start of a layer). Any look but dashes is one span. Pure arithmetic, so the tests can check it.
 function Overlay.DashSpans(len, thick, look, phase, maxSpans)
-  if look ~= "dots" and look ~= "dashes" then return { { 0, len } }, phase or 0 end
-  if type(thick) ~= "number" or thick ~= thick or thick < 0 or thick > 1e6 then return {}, 0 end
-  local D, G
-  if look == "dots" then D, G = max(thick * 1.1, 1.2), max(thick * 2.4, 3) else D, G = max(thick * 5, 6), max(thick * 3, 4) end
+  if look ~= "dashes" then return { { 0, len } }, phase or 0 end
+  if type(thick) ~= "number" or thick ~= thick or thick <= 0 or thick > 1e6 then return {}, 0 end
+  local D, G = thick * 6, thick * 3.5
   local period = D + G
   local out, pos, ph = {}, 0, phase or 0
   maxSpans = maxSpans or 400
@@ -180,20 +184,75 @@ function Overlay.DashSpans(len, thick, look, phase, maxSpans)
   end
   return out, (ph + max(0, len - pos)) % period -- (a stretch cut short still moves the pattern on; the phase is kept small so no step is lost to rounding)
 end
+-- Where the beads of the dotted look lie along a stretch len long: distances from its start, one every 4 line widths, the pattern continuing from phase.
+-- Returns the positions and the phase after the stretch. Closed form (no loop that can fail to advance).
+function Overlay.BeadPositions(len, thick, phase, maxN)
+  if type(thick) ~= "number" or thick ~= thick or thick <= 0 or thick > 1e6 then return {}, 0 end
+  if not (len == len and len > 0 and len < 1e9 and phase == phase and phase > -1e9 and phase < 1e12) then return {}, 0 end
+  local P = thick * 4
+  local first = (P - (phase % P)) % P
+  local out = {}
+  if first < len then
+    local n = min(floor((len - first) / P) + 1, maxN or 300)
+    for k = 0, n - 1 do out[#out + 1] = first + k * P end
+  end
+  return out, (phase + len) % P
+end
 local strokePhase = 0
 local function StrokeStart() strokePhase = 0 end
+
+-- One bead: a filled circle (a texture with the round mask), with a dark rim behind it unless the line is plain.
+local function Bead(pool, anchor, x, y, size, c, plain)
+  if pool.nb >= BEAD_MAX then return end
+  pool.nb = pool.nb + 1
+  local b = pool.beads[pool.nb]
+  if not b then
+    b = { rim = pool.frame:CreateTexture(nil, "OVERLAY", nil, 1), tex = pool.frame:CreateTexture(nil, "OVERLAY", nil, 2) }
+    for _, key in ipairs({ "rim", "tex" }) do
+      local tex = b[key]
+      tex:SetTexture(WHITE)
+      if pool.frame.CreateMaskTexture then
+        local m = pool.frame:CreateMaskTexture()
+        m:SetTexture(MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        tex:AddMaskTexture(m)
+        b[key .. "Mask"] = m
+      end
+    end
+    pool.beads[pool.nb] = b
+  end
+  b.tex:SetVertexColor(c[1], c[2], c[3], plain and 0.9 or 1)
+  b.tex:ClearAllPoints(); b.tex:SetSize(size, size); b.tex:SetPoint("CENTER", pool.frame, anchor, x, y)
+  if b.texMask then b.texMask:ClearAllPoints(); b.texMask:SetSize(size, size); b.texMask:SetPoint("CENTER", pool.frame, anchor, x, y) end
+  b.tex:Show()
+  if plain then
+    b.rim:Hide()
+  else
+    local rs = size * 1.45
+    b.rim:SetVertexColor(0, 0, 0, 1)
+    b.rim:ClearAllPoints(); b.rim:SetSize(rs, rs); b.rim:SetPoint("CENTER", pool.frame, anchor, x, y)
+    if b.rimMask then b.rimMask:ClearAllPoints(); b.rimMask:SetSize(rs, rs); b.rimMask:SetPoint("CENTER", pool.frame, anchor, x, y) end
+    b.rim:Show()
+  end
+end
+
 -- Seg, in the chosen look.
 local function Stroke(pool, anchor, x0, y0, x1, y1, c, thick, plain)
   local look = Overlay.Look()
   if look == "solid" then return Seg(pool, anchor, x0, y0, x1, y1, c, thick, plain) end
   local dx, dy = x1 - x0, y1 - y0
   local len = sqrt(dx * dx + dy * dy)
-  if len < 1e-6 then return end
+  if not (len > 1e-6) then return end
+  if look == "dots" then
+    local at
+    at, strokePhase = Overlay.BeadPositions(len, thick, strokePhase)
+    for _, d in ipairs(at) do Bead(pool, anchor, x0 + dx * d / len, y0 + dy * d / len, thick * 2.2, c, plain) end
+    return
+  end
   local spans
   spans, strokePhase = Overlay.DashSpans(len, thick, look, strokePhase)
   for _, sp in ipairs(spans) do
     local a, b = sp[1] / len, sp[2] / len
-    Seg(pool, anchor, x0 + dx * a, y0 + dy * a, x0 + dx * b, y0 + dy * b, c, thick, plain or look == "dots")
+    Seg(pool, anchor, x0 + dx * a, y0 + dy * a, x0 + dx * b, y0 + dy * b, c, thick * DASH_BODY, plain)
   end
 end
 
@@ -648,7 +707,7 @@ end
 
 -- Pool sizes and state, for /diag.
 function Overlay.Stats()
-  return { failed = failed and true or false, mini = { mini.nd, mini.nl, mini.ns }, world = { world.nd, world.nl, world.ns },
+  return { failed = failed and true or false, beads = mini.nb, mini = { mini.nd, mini.nl, mini.ns }, world = { world.nd, world.nl, world.ns },
     miniFrame = mini.frame ~= nil, worldFrame = world.frame ~= nil, meshEdges = meshpool.edges and #meshpool.edges or 0,
     meshMini = meshMini.nl, meshWorld = meshWorld.nl }
 end
@@ -725,8 +784,8 @@ local function Draw(dt)
     viewKey = format("%.4f|%.1f|%.1f|%s|%d|%d", wmv:GetCanvasScale() or 1, cv and cv:GetWidth() or 0, cv and cv:GetHeight() or 0, tostring(wmv.GetMapID and wmv:GetMapID()),
       type(cl) == "number" and floor(cl * 2) or 0, type(ct) == "number" and floor(ct * 2) or 0) -- (a pan moves the canvas under the dashes' visible window)
   end
-  local viewMoved = viewKey ~= worldViewKey or worldDirty
-  worldViewKey, worldDirty = viewKey, false
+  local viewMoved = viewKey ~= worldViewKey or worldDirty or Overlay.dirty
+  worldViewKey, worldDirty, Overlay.dirty = viewKey, false, nil
   if OpenMapAPI and OpenMapAPI.RegisterCallback and not openMapWatched then
     -- OpenMap moves and re-hosts its stitched view without changing the canvas's scale or size: it says so, and the line is redrawn at once
     openMapWatched = true
