@@ -162,14 +162,14 @@ end
 -- stretch starts (0 at the start of a layer). Any look but dashes is one span. Pure arithmetic, so the tests can check it.
 function Overlay.DashSpans(len, thick, look, phase, maxSpans)
   if look ~= "dashes" then return { { 0, len } }, phase or 0 end
-  if type(thick) ~= "number" or thick ~= thick or thick <= 0 or thick > 1e6 then return {}, 0 end
+  if type(thick) ~= "number" or not GN.Finite(thick) or thick <= 0 or thick > 1e6 then return {}, 0 end
   local D, G = thick * 6, thick * 3.5
   local period = D + G
   local out, pos, ph = {}, 0, phase or 0
   maxSpans = maxSpans or 400
   -- (a remainder too small to move pos, or a NaN, must end the loop: gaps add no span, so the span cap alone does not stop it. This looped for ever once.)
   local guard = 0
-  if not (len == len and len < 1e9 and ph == ph and ph > -1e9 and ph < 1e12) then return {}, 0 end
+  if not (GN.Finite(len) and len < 1e9 and GN.Finite(ph) and ph > -1e9 and ph < 1e12) then return {}, 0 end
   while len - pos > 1e-6 and #out < maxSpans and guard < 4 * maxSpans + 8 do
     guard = guard + 1
     local m = ph % period
@@ -187,8 +187,8 @@ end
 -- Where the beads of the dotted look lie along a stretch len long: distances from its start, one every 4 line widths, the pattern continuing from phase.
 -- Returns the positions and the phase after the stretch. Closed form (no loop that can fail to advance).
 function Overlay.BeadPositions(len, thick, phase, maxN)
-  if type(thick) ~= "number" or thick ~= thick or thick <= 0 or thick > 1e6 then return {}, 0 end
-  if not (len == len and len > 0 and len < 1e9 and phase == phase and phase > -1e9 and phase < 1e12) then return {}, 0 end
+  if type(thick) ~= "number" or not GN.Finite(thick) or thick <= 0 or thick > 1e6 then return {}, 0 end
+  if not (GN.Finite(len) and len > 0 and len < 1e9 and GN.Finite(phase) and phase > -1e9 and phase < 1e12) then return {}, 0 end
   local P = thick * 4
   local first = (P - (phase % P)) % P
   local out = {}

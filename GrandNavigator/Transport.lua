@@ -80,7 +80,8 @@ function T.Refresh()
 end
 
 local function playerFaction()
-  local f = UnitFactionGroup and UnitFactionGroup("player")
+  local fg = GN.Global("UnitFactionGroup")
+  local f = fg and fg("player")
   return f == "Horde" and "H" or f == "Alliance" and "A" or ""
 end
 
@@ -708,13 +709,14 @@ if CreateFrame then
         if here then local db = GN.DB(); db.taxiSeen = db.taxiSeen or {}; db.taxiSeen[here] = true end
         local n = 0
         for _ in pairs(T.Known()) do n = n + 1 end
-        if n > 0 and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffGN:|r |cff40e660" .. n .. " Flight masters available for routing.|r") end
+        local chat = GN.Global("DEFAULT_CHAT_FRAME")
+        if n > 0 and chat then chat:AddMessage("|cff66ccffGN:|r |cff40e660" .. n .. " Flight masters available for routing.|r") end
         local data = T.data
         local ts = GN.DB().taxiSeen or {}
-        if data and DEFAULT_CHAT_FRAME then
+        if data and chat then
           local missing = {}
           for _, m in ipairs({ 0, 1 }) do if not ts[m] then missing[#missing + 1] = MAP_NAME[m] or tostring(m) end end
-          if #missing > 0 then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffGN:|r Flight masters on " .. table.concat(missing, " and ") .. " are assumed available until you open a flight map there.") end
+          if #missing > 0 then chat:AddMessage("|cff66ccffGN:|r Flight masters on " .. table.concat(missing, " and ") .. " are assumed available until you open a flight map there.") end
         end
       end
     end)

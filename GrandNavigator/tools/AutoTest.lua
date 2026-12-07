@@ -96,15 +96,21 @@ end
 
 -- Helpers --------------------------------------------------------------------------------------------------------------------------
 -- Test helpers (also used by the groups further down) ----------------------------------------------------------------------------------
--- Replaces a global for one test and puts it back in the cleanup.
+-- Stands in for a client global for one test, through GN.fakes: the add-on reads these names with GN.Global, and the client's own table is never written
+-- (a global an add-on assigns stays tainted until /reload, even when the old value is put back). nil makes the name absent. Only names the add-on
+-- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
+local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
+  GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true }
 local function swap(t, name, value)
+  assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
   t.swapped = t.swapped or {}
   if not t.swapped[name] then -- only the first original is put back, whatever order the cleanups run in
     t.swapped[name] = true
-    local old = _G[name]
-    t.cleanup(function() _G[name] = old end)
+    local old = GN.fakes[name]
+    t.cleanup(function() GN.fakes[name] = old end)
   end
-  _G[name] = value
+  if value == nil then value = false end
+  GN.fakes[name] = value
 end
 -- Stands in for Nav.GoTo: records the call and sets a destination like the real one, without a search.
 local function fakeGoTo(t)
@@ -168,7 +174,7 @@ local function lineLength(base)
   return n
 end
 
-local function perfCount() return GN.perf and #GN.perf or 0 end
+local function perfCount() return GN.perfTotal or (GN.perf and #GN.perf or 0) end -- (#GN.perf is capped at 30 entries and stops moving once full: in a full run these counts never changed)
 local function lastPerf() return GN.perf and GN.perf[#GN.perf] end
 
 -- data ---------------------------------------------------------------------------------------------------------------------------
@@ -1120,6 +1126,8 @@ def("api", "world map lines are clipped, not dropped", function(t)
   t.check(x0 == 0 and abs(x1 - 700) < 1e-6, "a line from inside to far outside is cut at the edge")
 end)
 
+-- seconds on a clock that exists in the client (there is no `os` there)
+local function clockSec() return (debugprofilestop and debugprofilestop() or (GetTime() * 1000)) / 1000 end
 def("api", "route lines can be solid, dots or dashes", function(t)
   local O = GN.Overlay
   local sp, ph = O.DashSpans(100, 2, "solid", 0)
@@ -1144,7 +1152,7 @@ def("api", "route lines can be solid, dots or dashes", function(t)
   t.check(#b1 + #b2 == #bd, "the dots run on across a corner", #b1 .. " + " .. #b2 .. " of " .. #bd)
   t.check(#O.BeadPositions(1e8, 2, 0, 300) <= 300, "a very long stretch of dots is capped")
   -- 2026-12-07: a segment whose last bit was too small to move the position looped for ever in a gap and froze the game: every odd input must end at once
-  local c0 = os.clock()
+  local c0 = clockSec()
   local odd = 0
   for _, len in ipairs({ 0, 1e-9, 1e-7, 0.5, 7.0000001, 123456.789, 99999999.5, 0 / 0, 1 / 0, -5 }) do
     for _, th in ipairs({ 0, 1e-9, 0.24, 1.2, 4, 1e5, 0 / 0 }) do
@@ -1153,7 +1161,7 @@ def("api", "route lines can be solid, dots or dashes", function(t)
       end
     end
   end
-  t.check(os.clock() - c0 < 1, "odd lengths, widths and phases all end at once", format("%d pieces in %.2f s", odd, os.clock() - c0))
+  t.check(clockSec() - c0 < 1, "odd lengths, widths and phases all end at once", format("%d pieces in %.2f s", odd, clockSec() - c0))
   -- the visible part of a zoomed canvas: canvas at 100, 800 (scale 2, so 200, 1600 on screen), a scroll window from 150 to 650 across and 700 to 300 down
   local function fake(l, tp, r, b, sc) return { GetLeft = function() return l end, GetTop = function() return tp end, GetRight = function() return r end, GetBottom = function() return b end, GetEffectiveScale = function() return sc end } end
   local vb = O.VisibleBox({ ScrollContainer = fake(150, 700, 650, 300, 1) }, fake(100, 800, 0, 0, 2))
@@ -1219,12 +1227,12 @@ def("api", "the right-click menu holds the tools and the arrow settings", functi
   local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Radio", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Radio = "radio", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
   M.Fill(node(), M.Entries("minimap"))
   t.check(seen.title == 1 and seen.button > 8 and seen.check >= 6 and seen.radio >= 6 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks, %d radios", seen.button, seen.check, seen.radio))
-  local savedMU, opened = MenuUtil, false
-  MenuUtil = { CreateContextMenu = function(owner, gen) opened = true; gen(owner, node()) end }
+  local opened = false
+  swap(t, "MenuUtil", { CreateContextMenu = function(owner, gen) opened = true; gen(owner, node()) end })
   local ownerSeen
   local savedAt = GN.DB().opts.arrowAt
   t.cleanup(function() GN.DB().opts.arrowAt = savedAt end)
-  MenuUtil = { CreateContextMenu = function(owner, gen) opened = true; ownerSeen = owner; gen(owner, node()) end }
+  swap(t, "MenuUtil", { CreateContextMenu = function(owner, gen) opened = true; ownerSeen = owner; gen(owner, node()) end })
   t.check(M.Open("arrow", { fake = "the arrow frame" }) and opened, "Open uses MenuUtil when the client has it")
   t.check(ownerSeen == UIParent and ownerSeen ~= nil, "the menu belongs to UIParent, so it stays when the arrow hides")
   local L2 = labels(M.Entries("arrow"))
@@ -1232,11 +1240,10 @@ def("api", "the right-click menu holds the tools and the arrow settings", functi
   t.check(L2["Cross-fade two frames"] and L2["Turn the frame by the leftover angle"] and L2["3D classic"], "the arrow menu has the smoothing and shape choices")
   L2["Center it on the screen"].fn(); t.check(GN.DB().opts.arrowAt and GN.DB().opts.arrowAt[1] == "CENTER", "the Center button centres it")
   L2["Put it back at the top"].fn(); t.check(GN.DB().opts.arrowAt == nil, "the Put-it-back button forgets the place")
-  MenuUtil = { CreateContextMenu = function() error("boom") end }
+  swap(t, "MenuUtil", { CreateContextMenu = function() error("boom") end })
   local ne, nc, ns = #GN.errors, GN.errorCount, #(GN.DB().errors or {})
   local ok = pcall(M.Open, "arrow", nil)
   t.check(ok, "a menu that fails does not throw")
-  MenuUtil = savedMU
   -- (the error this test caused is not left in the error list)
   while #GN.errors > ne do table.remove(GN.errors) end
   GN.errorCount = nc
@@ -1450,7 +1457,8 @@ local X = {}
 X.NAN, X.INF = 0 / 0, 1 / 0
 -- The client's own functions as they were when this file loaded: a test that assigned to one would taint it for the client's secure code (the nameplate
 -- aura layout once failed with "Lua Taint: GrandNavigator" after a run); the env group checks they are still the same objects.
-X.clientNames = { "InCombatLockdown", "UnitAffectingCombat", "IsInInstance", "issecretvalue", "GetUnitSpeed", "UnitOnTaxi", "IsFalling", "GetTime", "UnitPosition", "tostring", "pcall" }
+X.clientNames = { "InCombatLockdown", "UnitAffectingCombat", "IsInInstance", "issecretvalue", "GetUnitSpeed", "UnitOnTaxi", "IsFalling", "GetTime", "UnitPosition", "tostring", "pcall",
+  "UnitClass", "UnitFactionGroup", "UnitIsGhost", "C_DeathInfo", "C_QuestLog", "C_SuperTrack", "GetQuestUiMapID", "MenuUtil", "DEFAULT_CHAT_FRAME" }
 X.clientFns = {}
 for _, n in ipairs(X.clientNames) do X.clientFns[n] = _G[n] end
 X.A, X.B = { x = -8855, y = 644 }, { x = -9464, y = 62 } -- Stormwind to Goldshire, 909 yd (CASES[1])

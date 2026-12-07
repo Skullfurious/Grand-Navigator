@@ -119,6 +119,7 @@ local function plan(from, to, opts)
   perf[#perf + 1] = { at = date and date("%H:%M:%S") or "?", ok = res.ok, reason = res.reason, ms = res.ms and math.floor(res.ms) or 0, exp = res.expansions, tiles = res.tiles,
     dist = math.floor(sqrt((f.x - t.x) ^ 2 + (f.y - t.y) ^ 2)), len = res.length and math.floor(res.length), limit = o.limit, hw = o.hweight, climbed = res.climbed, stitched = res.stitched, cliffs = o.cliffs and true or nil, memKB = math.floor(collectgarbage("count") - memBefore) }
   while #perf > 30 do table.remove(perf, 1) end
+  GN.perfTotal = (GN.perfTotal or 0) + 1 -- #perf stops moving once the list is full; the tests count searches with this
   res.map, res.floorKnown, res.floorGuess = map, floorKnown, floorGuess
   res.fromPt, res.toPt = f, t
   if res.ok and opts.audit ~= false then res.audit = GN.Audit.Path(map, res.points, 1) end
@@ -195,13 +196,13 @@ local function progress(points, from, px, py)
 end
 
 function API.Track(id, to, opts)
-  if id == nil or id ~= id then return nil, "bad_args" end
+  if id == nil or (type(id) == "number" and not GN.Finite(id)) then return nil, "bad_args" end -- (a NaN key raises; x ~= x cannot be trusted in the client)
   if type(to) ~= "table" or not GN.GoodXY(to.x, to.y) or (opts ~= nil and type(opts) ~= "table") then return nil, "bad_args" end
   tracked[id] = { id = id, to = to, opts = opts or {}, planned = -huge, next = 2 }
   GN.Floor.want = true
   return tracked[id]
 end
-function API.Untrack(id) if id ~= nil and id == id then tracked[id] = nil end end
+function API.Untrack(id) if id ~= nil and (type(id) ~= "number" or GN.Finite(id)) then tracked[id] = nil end end
 
 -- East/north offset, distance and bearing to the tracked route's next vertex, plus the distance left along it.
 function API.Aim(id)

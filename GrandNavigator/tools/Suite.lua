@@ -68,7 +68,8 @@ Suite.cases = CASES
 
 -- Stops are looked up for your faction: a Horde flight master is never a start or a goal for an Alliance player (and the other way round).
 local function myFaction()
-  local f = UnitFactionGroup and UnitFactionGroup("player")
+  local fg = GN.Global("UnitFactionGroup")
+  local f = fg and fg("player")
   return f == "Horde" and "H" or f == "Alliance" and "A" or ""
 end
 local function cname(c) return (c.f == "H" and "[AS HORDE] " or c.f == "A" and "[AS ALLIANCE] " or "") .. c[1] end
@@ -386,7 +387,7 @@ show = function(mode)
   local bc = (mode == "running" or mode == "result") and CASES[state.i]
   if bc and bc.f then
     Suite.banner.bg:SetVertexColor(bc.f == "H" and 0.7 or 0.1, bc.f == "H" and 0.08 or 0.3, bc.f == "H" and 0.08 or 0.75, 0.92)
-    Suite.banner.text:SetText(format("TESTING AS %s (this character is %s)", bc.f == "H" and "HORDE" or "ALLIANCE", (UnitFactionGroup and UnitFactionGroup("player")) or "?"))
+    Suite.banner.text:SetText(format("TESTING AS %s (this character is %s)", bc.f == "H" and "HORDE" or "ALLIANCE", (GN.Global("UnitFactionGroup") and GN.Global("UnitFactionGroup")("player")) or "?"))
     Suite.banner:Show()
   else
     Suite.banner:Hide()

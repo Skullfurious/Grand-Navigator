@@ -26,6 +26,7 @@ Grand Navigator (GN) plans routes over a navigation mesh that was baked offline.
 - **Layers.** Several polygons can stack over one (x, y): a bridge over a road, the floors of a building. A layer is a group of candidates within `LAYER_GAP` (3 yd) of height.
 - **Lua level.** All addon code targets the Lua 5.1 runtime of the client: no `goto`, no integer division, no bit operators, no yielding inside `pcall`.
 - **One public global.** `GrandNavigator` is the namespace. `GrandNavigatorAPI` is the public API table. `GrandNavigatorDB` holds saved variables. Everything else is local.
+- **Never write a client global.** A global an addon assigns is tainted until `/reload`, even if the old value is put back, and the client's secure code that reads it afterwards runs tainted (secret-value comparisons fail, protected calls are refused). Client functions and tables the addon reads that tests need to replace (`UnitClass`, `UnitFactionGroup`, `UnitIsGhost`, `GetUnitSpeed`, `C_QuestLog`, `C_SuperTrack`, `C_DeathInfo`, `GetQuestUiMapID`, `MenuUtil`, `DEFAULT_CHAT_FRAME`, `Questie`, `LibQuestieDB`) are read with `GN.Global(name)`; the automatic tests substitute them through `GN.fakes` (value to replace, `false` for absent). Player state (combat, taxi, speed...) goes through `GN.Env`. The `env` test fails if a client function was replaced.
 
 ## 3. Load order and files
 

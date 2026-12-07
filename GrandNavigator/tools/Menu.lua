@@ -125,8 +125,9 @@ end
 function Menu.Open(context)
   local items = Menu.Entries(context)
   if CloseDropDownMenus then pcall(CloseDropDownMenus) end
-  if MenuUtil and MenuUtil.CreateContextMenu then
-    local ok, err = pcall(MenuUtil.CreateContextMenu, UIParent, function(_, root) Menu.Fill(root, items) end)
+  local mu = GN.Global("MenuUtil")
+  if mu and mu.CreateContextMenu then
+    local ok, err = pcall(mu.CreateContextMenu, UIParent, function(_, root) Menu.Fill(root, items) end)
     if ok then return true end
     GN.Fail("menu", err)
   end

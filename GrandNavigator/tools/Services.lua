@@ -112,12 +112,14 @@ local function placesOf(id)
 end
 
 local function playerFaction()
-  local f = UnitFactionGroup and UnitFactionGroup("player")
+  local fg = GN.Global("UnitFactionGroup")
+  local f = fg and fg("player")
   if f == "Alliance" then return "A" elseif f == "Horde" then return "H" end
 end
 
 local function playerClassWord()
-  local name = UnitClass and select(1, UnitClass("player"))
+  local uc = GN.Global("UnitClass")
+  local name = uc and select(1, uc("player"))
   return type(name) == "string" and name ~= "" and lower(name) or nil
 end
 

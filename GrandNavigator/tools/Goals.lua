@@ -171,8 +171,9 @@ end
 -- Yards a second: the run speed the client reports (a mount raises it), else the 7 of a character on foot.
 Goals.FOOT_SPEED = 7
 function Goals.Speed()
-  if GetUnitSpeed then
-    local ok, _, run = pcall(GetUnitSpeed, "player")
+  local gus = GN.Global("GetUnitSpeed")
+  if gus then
+    local ok, _, run = pcall(gus, "player")
     if ok and type(run) == "number" and GN.Finite(run) and run >= 1 and run <= 60 then return run end
   end
   return Goals.FOOT_SPEED
@@ -180,7 +181,7 @@ end
 
 -- 75 seconds is "1:15", 3725 seconds "1:02:05"; anything that is not a time is "?".
 function Goals.Clock(seconds)
-  if type(seconds) ~= "number" or not GN.Finite(seconds) or seconds < 0 then return "?" end
+  if type(seconds) ~= "number" or not GN.Finite(seconds) or seconds < 0 or seconds > 359999 then return "?" end -- (%d raises for a number too big for an integer)
   seconds = floor(seconds + 0.5)
   if seconds >= 3600 then return format("%d:%02d:%02d", floor(seconds / 3600), floor(seconds % 3600 / 60), seconds % 60) end
   return format("%d:%02d", floor(seconds / 60), seconds % 60)
@@ -198,7 +199,7 @@ function Goals.TrackerText()
   if not (r and r.ok and type(r.length) == "number" and GN.Finite(r.length) and r.map == d.map) then return nil end
   local left = r.length
   local text = format("%d yd, about %s", floor(left + 0.5), Goals.Clock(left / Goals.Speed()))
-  if d.title then text = d.title .. ": " .. text end
+  if type(d.title) == "string" and d.title ~= "" then text = d.title .. ": " .. text end
   if type(r.partial) == "number" and r.partial >= 1 then text = text .. format(" (ends %d yd short)", floor(r.partial + 0.5)) end
   trackCache = text
   return text
@@ -206,6 +207,8 @@ end
 
 -- A goal's title and arrival distance also go into the saved destination, so a /reload carries on with them.
 function Goals.Decorate(title, arrive)
+  if type(title) ~= "string" then title = nil end
+  if type(arrive) ~= "number" or not GN.Finite(arrive) then arrive = nil end
   for _, d in ipairs({ Nav.dest or false, GN.DB().dest or false }) do
     if d then d.title, d.arrive = title, arrive end
   end
@@ -232,7 +235,8 @@ function Goals.CorpsePoint()
   local function try(id)
     if not id or tried[id] then return nil end
     tried[id] = true
-    local fn = C_DeathInfo and C_DeathInfo.GetCorpseMapPosition
+    local cdi = GN.Global("C_DeathInfo")
+    local fn = cdi and cdi.GetCorpseMapPosition
     local ok, pos = false, nil
     if fn then ok, pos = pcall(fn, id) end
     if ok and pos then

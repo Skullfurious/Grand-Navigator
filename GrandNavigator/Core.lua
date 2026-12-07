@@ -11,10 +11,25 @@ local sqrt, floor, min, max = math.sqrt, math.floor, math.min, math.max
 local clock = debugprofilestop or function() return (GetTime and GetTime() or os.clock()) * 1000 end
 GN.clock = clock
 
+-- The client's own globals (UnitClass, C_QuestLog, MenuUtil, DEFAULT_CHAT_FRAME...) are read through GN.Global and never assigned to. A global that an add-on
+-- writes is tainted for the rest of the session even when the old value is put back, and the client's secure code (nameplates, health bars, the gamepad
+-- interact target) that reads it afterwards runs tainted and fails. The automatic tests stand in for a client function by putting it in GN.fakes: a value
+-- replaces the client's, false makes the name absent. Nothing in the client's tables is touched.
+GN.fakes = {}
+function GN.Global(name)
+  local f = GN.fakes[name]
+  if f ~= nil then
+    if f == false then return nil end
+    return f
+  end
+  return _G[name]
+end
+
 function GN.Print(fmt, ...)
   local text = select("#", ...) > 0 and format(fmt, ...) or fmt
   if GN.Debug and GN.Debug.on then GN.Debug.Add("print", (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
-  if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffGN:|r " .. text) else print("GN: " .. text) end
+  local chat = GN.Global("DEFAULT_CHAT_FRAME")
+  if chat then chat:AddMessage("|cff66ccffGN:|r " .. text) else print("GN: " .. text) end
 end
 
 -- Saved data ------------------------------------------------------------------------------------------------------
@@ -323,7 +338,7 @@ GN.Env = {
   affecting = function() if UnitAffectingCombat then return UnitAffectingCombat("player") end end,
   inInstance = function() if IsInInstance then return IsInInstance() end end,
   secret = function(v) return issecretvalue ~= nil and issecretvalue(v) or false end,
-  speed = function() if GetUnitSpeed then return (GetUnitSpeed("player")) end return 0 end,
+  speed = function() local f = GN.Global("GetUnitSpeed"); if f then return (f("player")) end return 0 end,
   onTaxi = function() if UnitOnTaxi then return UnitOnTaxi("player") end end,
   falling = function() if IsFalling then return IsFalling() end end,
 }
@@ -400,8 +415,9 @@ end
 
 -- Whether the player is a ghost: a boolean, false when the client does not say or hides the answer.
 function GN.IsGhost()
-  if not UnitIsGhost then return false end
-  local ok, v = pcall(UnitIsGhost, "player")
+  local f = GN.Global("UnitIsGhost")
+  if not f then return false end
+  local ok, v = pcall(f, "player")
   if not ok or (issecretvalue and issecretvalue(v)) then return false end
   return v == true or v == 1
 end

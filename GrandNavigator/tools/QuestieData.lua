@@ -29,10 +29,10 @@ function QDB.Forget() fit = nil end
 -- QuestieDB as this file reads it, or nil and "missing" (not installed), "waiting" (Questie has not finished starting) or "failed" (not the version this fits).
 function QDB.Fit()
   if fit then return fit end
-  local lib = rawget(_G, "LibQuestieDB")
+  local lib = GN.Global("LibQuestieDB")
   if lib == nil then return nil, "missing" end
   if type(lib) ~= "table" or type(lib.RequireContract) ~= "function" then return nil, "failed" end
-  local Q = rawget(_G, "Questie")
+  local Q = GN.Global("Questie")
   if type(Q) == "table" and type(Q.API) == "table" and Q.API.isReady == false then return nil, "waiting" end -- Questie's corrections change what the database says
   local ok, fits = pcall(lib.RequireContract, QDB.CONTRACT)
   if not (ok and fits) then return nil, "failed" end
@@ -74,7 +74,7 @@ end
 
 -- World points { map, x, y } for a spawn list { [area] = { {x, y[, phase]}, ... } }, at most MAX_POINTS.
 function QDB.Points(spawns, out)
-  out = out or {}
+  if type(out) ~= "table" then out = {} end
   if type(spawns) ~= "table" then return out end
   local n = 0
   for area, list in pairs(spawns) do
@@ -104,11 +104,11 @@ end
 -- Where an NPC or an object stands.
 function QDB.NpcPoints(id, out)
   local f = QDB.Fit()
-  if not f then return out or {} end
+  if not f then return type(out) == "table" and out or {} end
   return QDB.Points(call(f.lib.Npc.spawns, id), out)
 end
 function QDB.ObjectPoints(id, out)
   local f = QDB.Fit()
-  if not f then return out or {} end
+  if not f then return type(out) == "table" and out or {} end
   return QDB.Points(call(f.lib.Object.spawns, id), out)
 end

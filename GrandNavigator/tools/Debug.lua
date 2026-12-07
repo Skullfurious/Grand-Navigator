@@ -616,7 +616,8 @@ function Debug.RouteInfo(note)
     for _, f in ipairs({ "IsSwimming", "IsFalling", "IsMounted", "IsFlying", "IsIndoors", "IsStealthed" }) do
       if _G[f] and _G[f]() then flags[#flags + 1] = f:sub(3) end
     end
-    local speed = GetUnitSpeed and select(2, GetUnitSpeed("player"))
+    local gus = GN.Global("GetUnitSpeed")
+    local speed = gus and select(2, gus("player"))
     if issecretvalue and issecretvalue(speed) then speed = nil end
     L("YOU ARE AT map coordinates %s (the numbers under your minimap)", GN.Zone(map, px, py) or "unknown")
     L("position: map %s  x %.2f  y %.2f   facing %s rad (%s deg clockwise from north)  speed %s yd/s  %s", tostring(map), px, py,

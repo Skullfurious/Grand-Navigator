@@ -43,16 +43,18 @@ local function goodId(v) return type(v) == "number" and GN.Finite(v) and v > 0 a
 -- Questie's focus (Questie.db.char.TrackerFocus, a quest id) before the client's super-tracked quest; a quest that is not in the log is no focus, and then
 -- the next source is asked.
 local function inLog(id)
-  local index = C_QuestLog and C_QuestLog.GetLogIndexForQuestID
+  local ql = GN.Global("C_QuestLog")
+  local index = ql and ql.GetLogIndexForQuestID
   if not index then return true end
   local ok, i = pcall(index, id)
   return not ok or i ~= nil
 end
 function Quest.Focused()
-  local Q = rawget(_G, "Questie")
+  local Q = GN.Global("Questie")
   local id = type(Q) == "table" and type(Q.db) == "table" and type(Q.db.char) == "table" and goodId(Q.db.char.TrackerFocus)
   if id and inLog(id) then return id, "questie" end
-  local get = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID
+  local st = GN.Global("C_SuperTrack")
+  local get = st and st.GetSuperTrackedQuestID
   if get then
     local ok, v = pcall(get)
     id = ok and goodId(v) or nil
@@ -63,19 +65,22 @@ end
 
 -- What the log says of a quest ----------------------------------------------------------------------------------------------------
 local function complete(id)
-  local f = C_QuestLog and C_QuestLog.IsComplete
+  local ql = GN.Global("C_QuestLog")
+  local f = ql and ql.IsComplete
   if not f then return false end
   local ok, v = pcall(f, id)
   return ok and v == true
 end
 local function title(id)
-  local f = C_QuestLog and C_QuestLog.GetTitleForQuestID
+  local ql = GN.Global("C_QuestLog")
+  local f = ql and ql.GetTitleForQuestID
   if not f then return nil end
   local ok, v = pcall(f, id)
   return ok and type(v) == "string" and v ~= "" and v or nil
 end
 local function objectives(id)
-  local f = C_QuestLog and C_QuestLog.GetQuestObjectives
+  local ql = GN.Global("C_QuestLog")
+  local f = ql and ql.GetQuestObjectives
   if not f then return {} end
   local ok, list = pcall(f, id)
   return ok and type(list) == "table" and list or {}
@@ -164,20 +169,22 @@ local function pointOk(u, v) return type(u) == "number" and type(v) == "number" 
 
 function Quest.FromClient(id, isComplete)
   local function mapOf(ignoreWaypoint)
-    if not GetQuestUiMapID then return nil end
-    local ok, m = pcall(GetQuestUiMapID, id, ignoreWaypoint)
+    local gm = GN.Global("GetQuestUiMapID")
+    if not gm then return nil end
+    local ok, m = pcall(gm, id, ignoreWaypoint)
     return ok and type(m) == "number" and m > 0 and m or nil
   end
   local ui = mapOf(true) or mapOf(false)
   local waypoint
-  if C_QuestLog and C_QuestLog.GetNextWaypoint then
-    local ok, m, x, y = pcall(C_QuestLog.GetNextWaypoint, id)
+  local ql = GN.Global("C_QuestLog")
+  if ql and ql.GetNextWaypoint then
+    local ok, m, x, y = pcall(ql.GetNextWaypoint, id)
     if ok and type(m) == "number" and m > 0 and pointOk(x, y) then waypoint = { ui = m, x = x, y = y } end
   end
   local destination, start
   local function ask(mapId)
-    if not (mapId and C_QuestLog and C_QuestLog.GetQuestsOnMap) then return false end
-    local ok, pois = pcall(C_QuestLog.GetQuestsOnMap, mapId)
+    if not (mapId and ql and ql.GetQuestsOnMap) then return false end
+    local ok, pois = pcall(ql.GetQuestsOnMap, mapId)
     if not (ok and type(pois) == "table") then return false end
     local found = false
     for _, poi in ipairs(pois) do
