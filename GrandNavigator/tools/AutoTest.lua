@@ -100,7 +100,8 @@ end
 -- (a global an add-on assigns stays tainted until /reload, even when the old value is put back). nil makes the name absent. Only names the add-on
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
 local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
-  GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true }
+  GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true,
+  PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
   t.swapped = t.swapped or {}
@@ -2331,6 +2332,115 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   for _, e in ipairs(A.SHAPES) do
     if e[1] ~= "flat" then t.check(A.SheetPath(e[1]):find("media\\arrow_" .. e[1], 1, true), "sheet path for " .. e[1]) end
   end
+end)
+
+def("options", "party arrows: size, bearing, class colour, the tile found and what is drawn", function(t)
+  local P, A, db = GN.Party, GN.Arrow, GN.DB()
+  local pi = math.pi
+  local function near(a, b) return a and b and math.abs(a - b) < 1e-6 end
+  t.check(P and P.Size(100) == 40 and P.Size(10) == 14 and P.Size(30) == 21 and P.Size(nil) == 14 and P.Size(0 / 0) == 14, "the arrow is 70% of the portrait, between 14 and 40 px")
+  -- the bearing from stand-in positions (x north, y west; facing 0 is north)
+  local target = { map = 0, x = 100, y = 0 }
+  local oldWorld = GN.UnitWorld
+  t.cleanup(function() GN.UnitWorld = oldWorld end)
+  GN.UnitWorld = function() if target.map then return target.map, target.x, target.y end end
+  local rel, dist = P.Bearing("party1", 1, 0, 0, 0, 0)
+  t.check(rel and near(rel, 0) and near(dist, 100), "a member straight ahead is at 0", format("%s %s", tostring(rel), tostring(dist)))
+  target.x, target.y = 0, 100
+  rel = P.Bearing("party1", 1, 0, 0, 0, 0)
+  t.check(rel and near(rel, pi / 2), "a member to the west is on the left (+90 degrees)", tostring(rel))
+  rel = P.Bearing("party1", 1, 0, 0, 0, pi / 2)
+  t.check(rel and near(rel, 0), "turning to face them puts the arrow straight up", tostring(rel))
+  target.x, target.y = 3, 0
+  local r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
+  t.check(r2 == nil and why == "close", "a member beside you gets no arrow", tostring(why))
+  target.map, target.x, target.y = 1, 100, 0
+  r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
+  t.check(r2 == nil and why == "other map", "a member on another map gets no arrow", tostring(why))
+  target.map = nil
+  r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
+  t.check(r2 == nil and why == "no position", "a member the client cannot place gets no arrow", tostring(why))
+  target.map, target.x, target.y = 0, 0 / 0, 5
+  t.check(P.Bearing("party1", 1, 0, 0, 0, 0) == nil, "a position that is not a number gives no arrow")
+  -- class colour
+  swap(t, "UnitClass", function() return "Mage", "MAGE" end)
+  local cr, cg, cb = P.ClassColor("party1")
+  local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS.MAGE
+  t.check(c and near(cr, c.r) and near(cg, c.g) and near(cb, c.b) or (not c and cr == 1 and cg == 1 and cb == 1), "a mage's arrow is the mage colour", format("%.2f %.2f %.2f", cr, cg, cb))
+  swap(t, "UnitClass", function() return nil end)
+  cr, cg, cb = P.ClassColor("party1")
+  t.check(cr == 1 and cg == 1 and cb == 1, "an unknown class is white")
+  swap(t, "UnitClass", nil)
+  cr, cg, cb = P.ClassColor("party1")
+  t.check(cr == 1 and cg == 1 and cb == 1, "no UnitClass is white")
+  -- finding the tile: stand-in frames, FlareUI's first, then the game's own
+  local made = {}
+  local function tile(unit, withPortrait)
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(100, 40); f:SetPoint("CENTER", UIParent, "CENTER", 0, 0); f:Show()
+    f.fuiUnit, f.unit = unit, unit
+    if withPortrait then f.Portrait = CreateFrame("Frame", nil, f); f.Portrait:SetSize(30, 30); f.Portrait:SetPoint("LEFT", f, "LEFT", 0, 0); f.Portrait:Show() end
+    made[#made + 1] = f
+    return f
+  end
+  t.cleanup(function() for _, f in ipairs(made) do f:Hide() end end)
+  for i = 1, 4 do swap(t, "FlareUI_Party" .. i, nil) end
+  swap(t, "PartyFrame", nil)
+  t.check(P.Target("party1") == nil, "no tile on the screen gives no target")
+  local flare = tile("party1", true)
+  swap(t, "FlareUI_Party1", flare)
+  local f1, a1 = P.Target("party1")
+  t.check(f1 == flare and a1 == flare.Portrait, "FlareUI's tile is found, its portrait is the anchor")
+  t.check(P.Target("party2") == nil, "a tile of another member is not taken")
+  flare.Portrait:Hide()
+  f1, a1 = P.Target("party1")
+  t.check(f1 == flare and a1 == flare, "with the portrait hidden the tile itself is the anchor")
+  flare:Hide()
+  t.check(P.Target("party1") == nil, "a hidden tile is not taken")
+  flare:Show(); flare.Portrait:Show()
+  swap(t, "FlareUI_Party1", nil)
+  local blizz = tile("party2", true)
+  swap(t, "PartyFrame", { MemberFrame2 = blizz })
+  f1, a1 = P.Target("party2")
+  t.check(f1 == blizz and a1 == blizz.Portrait, "the game's own member frame is found when there is no FlareUI tile")
+  -- one update with stand-ins for the group and the player
+  swap(t, "FlareUI_Party1", flare)
+  local oldMembers, oldContext, oldOn = P.Members, P.Context, db.opts.partyArrows
+  local oldShape = db.opts.arrowShape
+  t.cleanup(function() P.Members, P.Context, db.opts.partyArrows, db.opts.arrowShape = oldMembers, oldContext, oldOn, oldShape; P.HideAll() end)
+  db.opts.partyArrows, db.opts.arrowShape = nil, "classic"
+  local facing = 0
+  P.Members = function() return { { slot = 1, unit = "party1", dead = false } } end
+  P.Context = function() return 0, 0, 0, facing, 1 end
+  target.map, target.x, target.y = 0, 100, 0
+  swap(t, "UnitClass", function() return "Mage", "MAGE" end)
+  P.Update()
+  local s = P.Slot(1)
+  t.check(s and s:IsShown(), "an arrow is shown for a member who can be placed")
+  t.check(s and s.anchor == flare.Portrait and s.idx == A.Frame(0), "it sits on the portrait and points straight ahead", s and tostring(s.idx))
+  t.check(s and s.size == P.Size(30), "its size follows the portrait", s and tostring(s.size))
+  local mc = RAID_CLASS_COLORS and RAID_CLASS_COLORS.MAGE
+  t.check(s and (not mc or (near(s.r, mc.r) and near(s.g, mc.g) and near(s.b, mc.b))), "it is coloured by class")
+  facing = pi
+  P.Update()
+  t.check(s.idx == A.Frame(pi), "turning round turns the arrow (it points behind)", tostring(s.idx))
+  P.Members = function() return { { slot = 1, unit = "party1", dead = true } } end
+  P.Update()
+  t.check(s:IsShown() and near(s.alpha, 0.5), "a dead member's arrow is dimmed")
+  P.Context = function() return nil end
+  P.Update()
+  t.check(not s:IsShown(), "no arrow while the client hides the positions")
+  P.Context = function() return 0, 0, 0, facing, 1 end
+  P.Update()
+  t.check(s:IsShown(), "it comes back by itself")
+  P.Members = function() return {} end
+  P.Update()
+  t.check(not s:IsShown(), "no member, no arrow")
+  P.Members = oldMembers
+  P.SetOn(false)
+  t.check(not P.On() and db.opts.partyArrows == false, "the arrows can be switched off, and the switch is saved")
+  P.SetOn(true)
+  t.check(P.On() and db.opts.partyArrows == nil, "switched on again (the default is not saved)")
 end)
 
 -- Quests: focus, places from the client and from QuestieDB, following ---------------------------------------------------------------

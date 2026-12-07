@@ -34,7 +34,7 @@ The TOC loads, in order:
 
 | File | Lines | Role |
 |---|---|---|
-| `Core.lua` | 513 | Namespace, job runner, error guard, positions, axis calibration, events, saved data, log |
+| `Core.lua` | 548 | Namespace, job runner, error guard, positions, axis calibration, events, saved data, log |
 | `Mesh.lua` | 785 |
 | `Bridges.lua` | 110 | Generated patches to the baked mesh (see 5.2) | Tile decoder, polygon geometry, candidate lookup, closed-pocket test |
 | `Regions.lua` | 6 | Which region data addon holds which block of tiles (generated) |
@@ -57,12 +57,13 @@ The TOC loads, in order:
 | `tools/Quest.lua` | 299 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 243 | `/gn near`: nearest repair vendor, inn, flight master and so on |
 | `tools/Arrow.lua` | 424 | Direction arrow on the screen |
-| `tools/Menu.lua` | 146 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
+| `tools/Party.lua` | 186 | Arrows on the party members' portraits |
+| `tools/Menu.lua` | 153 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
 | `media/arrow_*.tga` | - | Sprite sheets for the arrow (classic, dart, chevron, circle): 1024 x 1024, slots of 128 px, 7 per row (the art is 896 px wide at the top left), 48 frames used, 7.5 degrees apart, frame 0 pointing down the screen, counter-clockwise, frame 24 straight ahead |
 | `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
-| `tools/Commands.lua` | 607 | `/gn` slash commands (`GN.Commands` is the table) |
+| `tools/Commands.lua` | 645 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 429 | In-game suite of hard routes |
-| `tools/AutoTest.lua` | 3171 | Automatic tests, run in game and in the offline harness |
+| `tools/AutoTest.lua` | 3750 | Automatic tests, run in game and in the offline harness |
 | `tools/Bar.lua` | 282 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.
@@ -189,6 +190,8 @@ Own frames only: one child of the Minimap and one child of the World Map canvas,
 - `Quest` follows the focused quest. `Quest.Focused()` reads the focus (Questie's tracker, then the game's super-tracked quest), `Quest.Resolve` finds the places (objective while open, turn-in when complete; the game's own quest pins when QuestieDB is absent), and `Quest.Step` runs from a timer (`Quest.EVERY`, 1 s): it sets a goal only when there is none, never replaces a pin, `/gn way`, `/gn go` or corpse run, and looks again at a quest with no place after `Quest.RETRY` (30) seconds. Arrival is `Quest.ARRIVE` (15 yd). This is the `quest focus` driver of `Nav`.
 - `Services` answers `/gn near`: it filters NPCs by service flag (`Enum.npcFlags` masks, which differ by client flavor), faction and name, builds its list in slices over a few frames on first use, keeps it in memory only, and routes to the nearest. `Services.Find(kind, cb)` and `Services.Go` are usable by other code.
 - `Arrow` draws one texture on the screen. `Arrow.Compute` (the maths from player position, facing and the line) and `Arrow.Ease` (smooth turning) are plain functions that accept any input and return `nil` when it is unusable. `Arrow.Compute` also returns why it shows nothing (`Arrow.WHY`). A passing reason (no position, no facing, another map) keeps a shown arrow up for `Arrow.GRACE` = 3 s (`Arrow.Holds`); meant reasons (off, no goal, carried, combat/instance) hide it at once. The reason is kept in `Arrow.why` and printed by `/gn info`. `Arrow.Center` saves a centred place. `Menu.Open` always uses `UIParent` as the menu owner so the menu survives the arrow hiding. The shape is `flat` (the rotated minimap arrow) or a sprite sheet: `Arrow.Frame(rel)` picks the frame nearest to the aim, `Arrow.TexCoords(i)` its slot (pulled in half a texel); the texture is swapped only when the shape changes (`paint`). The sheets are light grey with a dark outline so `SetVertexColor` tints them; they are 1024 x 1024 because the client wants power-of-two textures. `trace` writes every change of the arrow's state (shown, held, hidden and why) to `arrowLog` (40 lines, saved), and `Nav.Stop` records who stopped the route (`Nav.lastStop`), both printed by `/gn info`. `Arrow.Blend(rel)` gives the two frames around an aim, the weight between them, the nearest frame and the leftover angle; the Smooth setting uses them: `turn` rotates the nearest frame by the leftover angle, `fade` lays frame b (a second texture, `frame.tex2`) over frame a with weights t and 1-t.
+
+- `Party` (tools/Party.lua) draws one small arrow per party member (party1 to 4) on the member's portrait, in the class colour, with the shape chosen for the route arrow and no smoothing. Positions come from `GN.UnitWorld` (`C_Map.GetPlayerMapPosition` for the unit on the player's map and the maps above it) so the bearing uses the same world frame and `Arrow.Angle` as the route arrow. `Party.Target` finds the tile (FlareUI's `FlareUI_Party1` to 4, else `PartyFrame.MemberFrame1` to 4) and only reads and anchors to it. Nothing is drawn in a raid, while `GN.Restricted()` is true, or for a member who is offline, closer than 6 yd, or not placed on the player's map. `Party.Members` and `Party.Context` are the two reads of the client, replaced by the tests.
 
 ## 6. Saved variables (`GrandNavigatorDB`)
 

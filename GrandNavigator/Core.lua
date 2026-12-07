@@ -413,6 +413,25 @@ function GN.PlayerWorld()
   return GN.World(pm, u, v)
 end
 
+-- World position (instance map id, x, y) of another member of the group, read on the UI map the player is on or, when the client does not place the member
+-- there (the member is in the zone around a city the player is in, say), on the maps above it. nil when no map places the member (another continent or
+-- instance, out of range, hidden by the client).
+function GN.UnitWorld(unit, uiMap)
+  if not (uiMap and C_Map and C_Map.GetPlayerMapPosition) then return nil end
+  local m = uiMap
+  for _ = 1, 4 do
+    local ok, pos = pcall(C_Map.GetPlayerMapPosition, m, unit)
+    if ok and pos then
+      local ok2, u, v = pcall(pos.GetXY, pos)
+      if ok2 and finite(u) and finite(v) and not (u == 0 and v == 0) then return GN.World(m, u, v) end
+    end
+    local info = C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+    m = info and info.parentMapID
+    if not m or m == 0 then return nil end
+  end
+  return nil
+end
+
 -- Whether the player is a ghost: a boolean, false when the client does not say or hides the answer.
 function GN.IsGhost()
   local f = GN.Global("UnitIsGhost")

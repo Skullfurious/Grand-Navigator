@@ -35,6 +35,7 @@ local function arrowItems()
     { kind = "sub", text = "Shape", items = shapes },
     { kind = "sub", text = "Smoothing (3D shapes)", items = smooths },
     { kind = "sub", text = "Size", items = sizes },
+    { kind = "check", text = "Arrows on the party portraits", get = function() return GN.Party and GN.Party.On() end, set = function() GN.Party.SetOn(not GN.Party.On()) end },
     { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end },
     { kind = "button", text = "Center it on the screen", fn = function() A.Center() end },
     { kind = "button", text = "Center it left-right (keep its height)", fn = function() A.Center(true) end },
