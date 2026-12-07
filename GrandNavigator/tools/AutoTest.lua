@@ -2329,6 +2329,9 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   db.opts.arrowShape = "junk"
   t.check(A.Shape() == "classic", "a damaged saved shape reads as the default")
   t.check(A.SetShape("flat") and A.Shape() == "flat", "the flat arrow is still a shape")
+  local cr, cd = A.COLOR_ROUTE, A.COLOR_DIRECT
+  t.check(cr[1] >= 0.9 and cr[2] >= 0.7 and cr[2] <= 0.9 and cr[3] <= 0.3, "the route arrow is gold")
+  t.check(cd[2] <= cr[2] - 0.2, "the straight-at-the-goal arrow is a clearly different, more orange colour")
   for _, e in ipairs(A.SHAPES) do
     if e[1] ~= "flat" then t.check(A.SheetPath(e[1]):find("media\\arrow_" .. e[1], 1, true), "sheet path for " .. e[1]) end
   end

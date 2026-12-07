@@ -56,14 +56,14 @@ The TOC loads, in order:
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 299 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 243 | `/gn near`: nearest repair vendor, inn, flight master and so on |
-| `tools/Arrow.lua` | 424 | Direction arrow on the screen |
+| `tools/Arrow.lua` | 426 | Direction arrow on the screen |
 | `tools/Party.lua` | 186 | Arrows on the party members' portraits |
 | `tools/Menu.lua` | 153 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
 | `media/arrow_*.tga` | - | Sprite sheets for the arrow (classic, dart, chevron, circle): 1024 x 1024, slots of 128 px, 7 per row (the art is 896 px wide at the top left), 48 frames used, 7.5 degrees apart, frame 0 pointing down the screen, counter-clockwise, frame 24 straight ahead |
 | `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 645 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 429 | In-game suite of hard routes |
-| `tools/AutoTest.lua` | 3750 | Automatic tests, run in game and in the offline harness |
+| `tools/AutoTest.lua` | 3753 | Automatic tests, run in game and in the offline harness |
 | `tools/Bar.lua` | 282 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.

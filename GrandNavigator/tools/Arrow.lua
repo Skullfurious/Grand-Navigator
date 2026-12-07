@@ -19,11 +19,13 @@ Arrow.BEHIND = math.rad(100)     -- an aim further than this from straight ahead
 Arrow.SIZE = 44
 Arrow.EASE = 12                  -- how fast the arrow turns to a new bearing (the share of the remaining turn taken each second, capped at 1 a frame)
 Arrow.TEXTURE = "Interface\\Minimap\\MinimapArrow"
+Arrow.COLOR_ROUTE = { 1, 0.82, 0.1 }     -- gold: following the drawn route
+Arrow.COLOR_DIRECT = { 1, 0.5, 0.15 }    -- orange: no route yet, pointing straight at the goal (kept apart from the gold)
 
 -- Shapes. "flat" is the game's own minimap arrow, rotated. The others are sprite sheets in media/: 1024 x 1024 px, slots of 128 px, 7 to a row (the art is 896 px wide
 -- and sits at the top left), the first 48 used, frames 7.5 degrees apart. Frame 0 points at the viewer (down the screen) and every next frame is turned 7.5
 -- degrees counter-clockwise (the way the game counts), so frame 24 points away (up the screen, straight ahead), 36 points left and 12 points right. The art is light grey with a dark outline and is
--- tinted in game like the flat arrow (green for the route, orange for straight at the goal).
+-- tinted in game like the flat arrow (gold for the route, orange for straight at the goal).
 Arrow.SHAPES = { { "flat", "Flat arrow" }, { "classic", "3D classic" }, { "dart", "3D dart" }, { "chevron", "3D chevron" }, { "circle", "3D teardrop" } }
 Arrow.SHAPE_DEFAULT = "classic"
 Arrow.FRAMES, Arrow.STEP, Arrow.UP_FRAME = 48, 7.5, 24
@@ -413,7 +415,7 @@ local function update(dt)
   if not frame then return end
   shownRel = Arrow.Ease(shownRel, state.rel, dt)
   paint(shownRel, state.dim and Arrow.DimOn() and 0.35 or 1)
-  if state.mode == "route" then tint(0.3, 1, 0.4) else tint(1, 0.75, 0.2) end
+  if state.mode == "route" then tint(unpack(Arrow.COLOR_ROUTE)) else tint(unpack(Arrow.COLOR_DIRECT)) end
   frame.label:SetText(Arrow.LabelOn() and format("%d yd", floor(state.dist + 0.5)) or "")
   if not frame:IsShown() then frame:Show() end
 end
