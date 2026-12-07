@@ -26,18 +26,13 @@ local function arrowItems()
   end
   local partySizes = {}
   for _, e in ipairs(GN.Party and GN.Party.SCALES or {}) do
-    partySizes[#partySizes + 1] = { kind = "radio", text = e[1]:sub(1, 1):upper() .. e[1]:sub(2), get = function() return GN.Party.Scale() == e[1] end, set = function() GN.Party.SetScale(e[1]) end }
-  end
-  local smooths = {}
-  for _, e in ipairs(A.SMOOTHS) do
-    smooths[#smooths + 1] = { kind = "radio", text = e[2], get = function() return A.Smooth() == e[1] end, set = function() A.SetSmooth(e[1]) end }
+    partySizes[#partySizes + 1] = { kind = "radio", text = e[1]:sub(1, 1):upper() .. e[1]:sub(2) .. " party arrows", get = function() return GN.Party.Scale() == e[1] end, set = function() GN.Party.SetScale(e[1]) end }
   end
   return {
     { kind = "check", text = "Show the arrow", get = function() return A.On() end, set = function() A.SetOn(not A.On()) end },
     { kind = "check", text = "Show the distance under it", get = function() return A.LabelOn() end, set = function() A.SetLabel(not A.LabelOn()) end },
     { kind = "check", text = "Dim it while the way is behind you", get = function() return A.DimOn() end, set = function() A.SetDim(not A.DimOn()) end },
     { kind = "sub", text = "Shape", items = shapes },
-    { kind = "sub", text = "Smoothing (3D shapes)", items = smooths },
     { kind = "sub", text = "Size", items = sizes },
     { kind = "check", text = "Arrows on the party portraits", get = function() return GN.Party and GN.Party.On() end, set = function() GN.Party.SetOn(not GN.Party.On()) end },
     { kind = "sub", text = "Size of the party arrows", items = partySizes },
