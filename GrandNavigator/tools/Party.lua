@@ -2,7 +2,8 @@
 --   /gn arrow party [on | off]
 -- The arrow turns with you like the route arrow (straight up means the member is straight ahead) and uses the shape chosen for it. The members' tiles are
 -- FlareUI's (FlareUI_Party1 to 4) or the game's own PartyFrame; they are only read and anchored to, never changed. No arrow is drawn for a member who is
--- offline, in another zone the client cannot place, or closer than MIN_YARDS, nor while the client hides positions (combat, instances).
+-- offline or in another zone the client cannot place, nor while the client hides positions (combat, instances). A member standing next to you keeps
+-- an arrow (its direction is only as steady as the two positions are).
 
 local GN = GrandNavigator
 local Arrow = GN.Arrow
@@ -10,7 +11,6 @@ local Party = {}
 GN.Party = Party
 local min, max, floor = math.min, math.max, math.floor
 
-Party.MIN_YARDS = 6      -- closer than this the member is beside you and no arrow is drawn
 Party.TICK = 0.1         -- seconds between two updates
 Party.MAX = 4            -- party1 to party4
 Party.SIZE_MIN, Party.SIZE_MAX = 14, 72
@@ -60,14 +60,13 @@ function Party.ClassColor(unit)
 end
 
 -- How the aim at `unit` looks from the player: radians from straight ahead (positive to the left, as Arrow.Angle) and the yards. nil and a reason when
--- there is nothing to draw: no position, another map, or the member is beside the player.
+-- there is nothing to draw: no position or another map.
 function Party.Bearing(unit, uiMap, map, px, py, facing)
   local cont, x, y = GN.UnitWorld(unit, uiMap)
   if not cont then return nil, "no position" end
   if cont ~= map then return nil, "other map" end
   local rel, dist = Arrow.Angle(px, py, facing, x, y)
   if not rel then return nil, "bad position" end
-  if dist < Party.MIN_YARDS then return nil, "close" end
   return rel, dist
 end
 

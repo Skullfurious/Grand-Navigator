@@ -2346,7 +2346,10 @@ def("options", "party arrows: size, bearing, class colour, the tile found and wh
   t.check(rel and near(rel, 0), "turning to face them puts the arrow straight up", tostring(rel))
   target.x, target.y = 3, 0
   local r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
-  t.check(r2 == nil and why == "close", "a member beside you gets no arrow", tostring(why))
+  t.check(r2 and near(r2, 0) and near(why, 3), "a member beside you still gets an arrow", tostring(r2))
+  target.x, target.y = 0.001, 0
+  r2 = P.Bearing("party1", 1, 0, 0, 0, 0)
+  t.check(r2 ~= nil, "even a member on the same spot does (straight up)")
   target.map, target.x, target.y = 1, 100, 0
   r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
   t.check(r2 == nil and why == "other map", "a member on another map gets no arrow", tostring(why))
