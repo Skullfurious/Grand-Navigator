@@ -51,7 +51,7 @@ The TOC loads, in order:
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |
 | `tools/Overlay.lua` | 635 | Draws routes, dots, mesh, player arrow on the maps |
 | `tools/Test.lua` | 513 | Test mode: waypoints, click handling |
-| `tools/Nav.lua` | 728 | Autopath: destination, planning loop, status line, pin handling |
+| `tools/Nav.lua` | 837 | Autopath: destination, planning loop, status line, pin handling |
 | `tools/Goals.lua` | 332 | Goals besides the pin: `/gn way`, corpse route, arrival distance, tolerance, tracker line |
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 299 | Follows the focused quest when no other goal is set |
@@ -63,7 +63,7 @@ The TOC loads, in order:
 | `tools/Debug.lua` | 841 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 646 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 429 | In-game suite of hard routes |
-| `tools/AutoTest.lua` | 3746 | Automatic tests, run in game and in the offline harness |
+| `tools/AutoTest.lua` | 3795 | Automatic tests, run in game and in the offline harness |
 | `tools/Bar.lua` | 282 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.

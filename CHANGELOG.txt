@@ -3,6 +3,7 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- A long route that had gone stale is searched again (Wetlands report, 2026-12-07: a quest pin 1334 yd away, a drawn line of 1576 yd, a search from the spot gives 1377). The line was a repaired and eased-back copy of a plan made far away, with a 130 yd hook away from the pin; you stood on it, and the pin was beyond the 500 yd range of the short-route rule, so nothing searched again until you changed the route style by hand. The Nav tick now also compares the line with the ratio (route length over straight yards) that the last full search reached: past that ratio plus 0.08 and 20 yd, the whole route is searched again (pins up to 3000 yd away, last search under 1000 ms of work). A search that finds nothing shorter leaves the line and is not repeated for 45 s (Nav.STALE_SLACK, STALE_YD2, STALE_MIN, FRESH_FAR, FRESH_MS, FRESH_BACKOFF).
 - Party arrows are no longer hidden when the member is close (they were gone inside 6 yd); the arrow stays on the portrait at any distance.
 - The party arrows are bigger: by default as wide as the portrait (were 70%, at most 40 px), and the size can be chosen: small, medium (default), large, huge, in the arrow's menu or /gn arrow party size [name] (option partyArrowScale).
 - The route arrow is gold (was green); the arrow that points straight at the goal while no route exists is a deeper orange so the two stay apart (Arrow.COLOR_ROUTE, Arrow.COLOR_DIRECT).

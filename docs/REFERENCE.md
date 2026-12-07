@@ -108,6 +108,8 @@ Change one only with a before and after on the route gate. Experiment runner: `h
 | `Search.SECOND_STEPS`, `Search.SECOND_YD` | 12000 steps, 1500 yd | `Search.lua` | The second opinion: a search that cost no more than this many steps in all stages, between ends no further apart than this, is run again with the middle of each shared edge as its cost point (`opts.midEdge`) and the line that costs less (`Search.PathCost`, measured on the finished line) stands. `opts.single` turns it off. |
 | `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 5, 150 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
 | `Nav.REPAIR_WAIT` | 0.8 s | `tools/Nav.lua` | How long easing back must keep failing before a repair search starts. |
+| `Nav.FRESH_MAX`, `Nav.STALE_RATIO`, `Nav.STALE_YD`, `Nav.FRESH_EVERY` | 500 yd, 1.25, 15 yd, 4 s | `tools/Nav.lua` | A line more than this much longer than the straight way, with the walker off it, is searched again from scratch (pins within 500 yd). |
+| `Nav.STALE_SLACK`, `Nav.STALE_YD2`, `Nav.STALE_MIN`, `Nav.FRESH_FAR`, `Nav.FRESH_MS`, `Nav.FRESH_BACKOFF` | 0.08, 20 yd, 60 yd, 3000 yd, 1000 ms, 45 s | `tools/Nav.lua` | A line longer than the ratio of the last full search plus the slack is searched again, whether or not the walker is on it (pins 60 to 3000 yd away, last search under 1000 ms of work); a search that finds nothing shorter waits 45 s. |
 | `Quest.ARRIVE`, `Quest.SAME_SPOT`, `Quest.IN_AREA`, `Quest.RETRY` | 15, 40, 60 yd, 30 s | `tools/Quest.lua` | Quest following. |
 | `Mesh.maxTiles` | 14 | `Mesh.lua` | Decoded tile cache. |
 

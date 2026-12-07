@@ -296,6 +296,8 @@ local function plan(first)
     end
     if res.ok then
       d.failed, d.misses, d.retryAt = nil, nil, nil
+      d.planMs = floor((Nav.job and Nav.job.cpu) or took * 1000) -- the work the search did (ms): the wait for frames is not what it costs
+      d.baseRatio = (dist > Nav.STALE_MIN and res.length) and res.length / dist or nil -- what a search reaches from here: the line is stale when it falls well short of it
       -- Keep the line already drawn while it is still about as short as the new one: a new plan from a slightly different spot reshapes
       -- the first corners every few yards, which looks like jitter. The drawn line is only trimmed to where the player now stands.
       local old = not first and GN.lastRoute
@@ -308,6 +310,7 @@ local function plan(first)
           for i = bi + 1, #obase do kept[#kept + 1] = obase[i] end
           old.points, old.length = kept, left
           Overlay.Set("route", kept, { map = res.map, dots = "ends", thick = 1.2, plain = true })
+          d.freshAt = GetTime() + Nav.FRESH_BACKOFF -- the search found nothing better: the line stands, and it is not asked again at once
           return
         end
       end
@@ -433,6 +436,20 @@ Nav.BACK = 25          -- yards a repair target may lie further from the pin tha
 Nav.FRESH_MAX = 500                    -- straight yards to the pin up to which the whole route is searched again
 Nav.STALE_RATIO, Nav.STALE_YD = 1.25, 15 -- the line is stale when it is longer than STALE_RATIO times the straight way plus STALE_YD
 Nav.FRESH_EVERY = 4
+-- The same for a line that has been repaired and eased back so often that it follows an old plan a long way round (the Wetlands report, 2026-12-07: a 1576 yd
+-- line for a pin 1334 yd away, where a search from the spot gives 1377; the walker stood on the line, so the "off the line" rule never looked, and the pin
+-- was too far for FRESH_MAX). The whole route is searched again when the line is longer than the ratio the last full search reached (route length over the
+-- straight way) plus STALE_SLACK, with STALE_YD2 yards of room. A search that does not beat the line leaves it alone (the plan keeps the drawn line while it
+-- is as short) and the next look waits FRESH_BACKOFF seconds. Searches of more than FRESH_FAR straight yards, or after one that needed more than FRESH_MS of work,
+-- are not started for this (FRESH_MS is the search's own work in ms).
+Nav.STALE_SLACK, Nav.STALE_YD2, Nav.STALE_MIN = 0.08, 20, 60
+Nav.FRESH_FAR, Nav.FRESH_MS, Nav.FRESH_BACKOFF = 3000, 1000, 45
+-- Whether the line (`line` yards from the walker, who is `off` yards from it) is stale for a pin `straight` yards away.
+local function stale(d, line, off, straight)
+  if off > Nav.BLEND and straight <= Nav.FRESH_MAX and line > Nav.STALE_RATIO * straight + Nav.STALE_YD then return true end
+  if straight < Nav.STALE_MIN or straight > Nav.FRESH_FAR or (d.planMs or 0) > Nav.FRESH_MS then return false end
+  return line > (math.max(1, d.baseRatio or 1) + Nav.STALE_SLACK) * straight + Nav.STALE_YD2
+end
 local offTicks = 0
 local offSince -- when the easing back last failed to find a straight walk (the repair waits for it to keep failing: the floor tracker and tiles may need a moment)
 -- The point `Nav.REPAIR` yards along the line from q, the nearest point of segment bi to the player (inside a long segment when need be; a corner 300 yd
@@ -694,11 +711,11 @@ function Nav.Install()
     if not off or map ~= d.map then Nav.score = 0; if combat then return end return plan(false) end
     route.bi = bi
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
-    if off > Nav.BLEND and not combat then
+    if not combat and GetTime() >= (d.freshAt or 0) then
       local straight = sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
-      if straight <= Nav.FRESH_MAX and left + off > Nav.STALE_RATIO * straight + Nav.STALE_YD and GetTime() >= (d.freshAt or 0) then
+      if stale(d, left + off, off, straight) then
         d.freshAt = GetTime() + Nav.FRESH_EVERY
-        GN.Log("nav", { event = "fresh", line = floor(left + off), straight = floor(straight), off = floor(off) })
+        GN.Log("nav", { event = "fresh", line = floor(left + off), straight = floor(straight), off = floor(off), ratio = d.baseRatio and floor(d.baseRatio * 100) / 100 })
         return plan(false)
       end
     end

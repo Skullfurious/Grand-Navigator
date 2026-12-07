@@ -992,6 +992,55 @@ def("nav", "simulated walk: a line made for another start is replaced by a short
   t.check(calls >= 1 and calls <= 3, "by searching the whole route again, not again and again", calls .. " searches")
 end)
 
+-- The Wetlands report (2026-12-07 06:16): a quest pin 1334 yd away and a drawn line of 1576 yd, with the walker standing on it. The line was a repaired and
+-- eased-back copy of a plan made 1482 yd from the pin; its first stretch runs 130 yd north-east, away from the pin, and comes back. A search from the spot
+-- gives 1377 yd. The pin was too far for the short-route rule and the walker was on the line, so nothing ever searched again.
+Auto.wetlandsLine = { { -3150.40, -1105.79, 8.95 }, { -3028.39, -1148.54, 8.11 }, { -3007.75, -1178.69, 7.68 }, { -2993.18, -1180.54, 8.21 }, { -2961.81, -1184.53, 9.35 },
+  { -3076.81, -1366.64, 10.23 }, { -3092.98, -1557.33, 7.68 }, { -3100.08, -1570.67, 7.68 }, { -3099.95, -1570.87, 7.68 }, { -3094.85, -1578.67, 7.68 },
+  { -3074.80, -1670.61, 8.05 }, { -3074.65, -1687.26, 8.00 }, { -3128.61, -1920.29, 7.50 }, { -3128.81, -1920.44, 7.50 }, { -3135.02, -1925.07, 7.50 },
+  { -3135.10, -1925.30, 7.51 }, { -3243.02, -2218.67, 21.30 }, { -3263.71, -2354.69, 24.45 }, { -3266.39, -2366.09, 25.35 }, { -3309.00, -2431.00, 19.12 } }
+
+def("nav", "simulated: a long line that follows an old plan a long way round is searched again", function(t)
+  local N = GN.Nav
+  local line = {}
+  for i, p in ipairs(Auto.wetlandsLine) do line[i] = { x = p[1], y = p[2], z = p[3] } end
+  local ok, why = simStart(t, 0, line[1].x, line[1].y)
+  if not ok then return t.skip(why) end
+  local goal = line[#line]
+  local route = goAndWait(t, goal.x, goal.y)
+  if not t.check(route, "a route is planned", "within 60 s") then return end
+  local fresh = lineLength(route.base)
+  t.check(fresh < 1480, "a search from the spot is about as long as the way straight on", format("%d yd", fresh))
+  t.check(N.dest.baseRatio and N.dest.baseRatio > 1 and N.dest.baseRatio < 1.2, "the plan records how close to straight it came", tostring(N.dest.baseRatio))
+  t.info("the plan needed %s ms of work", tostring(N.dest.planMs))
+  -- the old line replaces the drawn one, the walker standing on its first point
+  local old = lineLength(line)
+  t.check(old > fresh + 100, "the old line is much longer", format("%d against %d yd", old, fresh))
+  route.base, route.points, route.bi, route.length = line, line, 1, old
+  N.dest.freshAt = 0
+  local real, calls = GN.API.Route, 0
+  GN.API.Route = function(...) calls = calls + 1; return real(...) end
+  t.cleanup(function() GN.API.Route = real end)
+  local better = t.wait(function() local r = GN.lastRoute; return r and r.points and lineLength(r.points) < fresh + 60 end, 40)
+  t.check(better, "the whole route is searched again and the short line replaces it", format("%d yd, %d searches", GN.lastRoute and GN.lastRoute.points and lineLength(GN.lastRoute.points) or -1, calls))
+  t.sleep(8)
+  GN.API.Route = real
+  t.check(calls >= 1 and calls <= 2, "once, not again and again", calls .. " searches")
+  -- a search that does not beat the line leaves it, and waits before asking again: the slack is made negative so the good line looks stale
+  local slackWas = N.STALE_SLACK
+  N.STALE_SLACK = -0.06
+  t.cleanup(function() N.STALE_SLACK = slackWas end)
+  local keep, n1 = GN.lastRoute, 0
+  GN.API.Route = function(...) n1 = n1 + 1; return real(...) end
+  N.dest.freshAt = 0
+  t.wait(function() return n1 >= 1 and not N.Planning() end, 30)
+  t.sleep(3)
+  GN.API.Route = real
+  t.check(n1 == 1, "a search that finds nothing shorter is run once", n1 .. " searches")
+  t.check(GN.lastRoute and lineLength(GN.lastRoute.points) <= lineLength(keep.points) + 4, "and the line stays as it was")
+  t.check(N.dest.freshAt and N.dest.freshAt > GetTime() + 30, "it is not asked again for a good while", format("%.0f s", (N.dest.freshAt or 0) - GetTime()))
+end)
+
 def("nav", "simulated walk: a plan that fails keeps your line and is tried again", function(t)
   local N = GN.Nav
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
