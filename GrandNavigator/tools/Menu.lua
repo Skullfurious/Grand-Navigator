@@ -20,10 +20,15 @@ local function arrowItems()
   for _, s in ipairs(A.SIZES) do
     sizes[#sizes + 1] = { kind = "radio", text = s[1], get = function() return A.GetSize() == s[2] end, set = function() A.SetSize(s[2]) end }
   end
+  local shapes = {}
+  for _, e in ipairs(A.SHAPES) do
+    shapes[#shapes + 1] = { kind = "radio", text = e[2], get = function() return A.Shape() == e[1] end, set = function() A.SetShape(e[1]) end }
+  end
   return {
     { kind = "check", text = "Show the arrow", get = function() return A.On() end, set = function() A.SetOn(not A.On()) end },
     { kind = "check", text = "Show the distance under it", get = function() return A.LabelOn() end, set = function() A.SetLabel(not A.LabelOn()) end },
     { kind = "check", text = "Dim it while the way is behind you", get = function() return A.DimOn() end, set = function() A.SetDim(not A.DimOn()) end },
+    { kind = "sub", text = "Shape", items = shapes },
     { kind = "sub", text = "Size", items = sizes },
     { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end },
     { kind = "button", text = "Center it on the screen", fn = function() A.Center() end },

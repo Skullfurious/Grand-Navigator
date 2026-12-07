@@ -23,7 +23,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `arrive [yards]` | How close counts as arrived (5 to 50, default 5). |
 | `tolerance [yards]` | How far off the line before the route is planned again (5 to 100, default 8). |
 | `tracker [on\|off]` | The line under the bar with yards and time left. |
-| `arrow [on\|off\|unlock\|lock\|reset]` | The direction arrow. |
+| `arrow [on\|off\|unlock\|lock\|reset\|shape [name]]` | The direction arrow. `shape` shows or sets its picture: `flat` (the game's minimap arrow), `classic`, `dart`, `chevron` or `circle` (3D sprite sheets, 36 frames 10 degrees apart). |
 | `menu` | The right-click menu at the cursor (also: right-click the arrow or the minimap). |
 
 ### Test and debug
@@ -74,7 +74,7 @@ A setting equal to its default is removed from the file.
 | `look` | `/gn look` | `dots` or `dashes` (solid, the default, is not saved). |
 | `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
 | `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved or centred (menu: Center it on the screen / left-right). |
-| `arrowSize`, `arrowLabel`, `arrowDim` | the arrow's menu | Size in pixels (default 44); `false` when the distance label or the dimming is off. |
+| `arrowShape`, `arrowSize`, `arrowLabel`, `arrowDim` | the arrow's menu | Shape (default `classic`, not saved); Size in pixels (default 44); `false` when the distance label or the dimming is off. |
 | `minimapMenu` | the menu | `false` when a right-click on the minimap no longer opens the menu. |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |

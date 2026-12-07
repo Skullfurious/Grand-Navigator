@@ -3,6 +3,7 @@ Grand Navigator changelog
 0.2.0 (in development)
 
 New
+- 3D arrow shapes: the arrow can be drawn from a sprite sheet (media/arrow_classic.tga, arrow_dart.tga, arrow_chevron.tga, arrow_circle.tga: 1024 x 1024, 8 x 8 slots of 128 px, 36 frames 10 degrees apart) instead of the game's flat minimap arrow. Right-click the arrow > Shape, or /gn arrow shape flat|classic|dart|chevron|circle. The default is classic. The art is light grey with a dark outline and is tinted like the flat arrow (green: route, orange: straight at the goal). The picture steps in 10 degree frames. Frame 0 points down the screen, every next frame turns 10 degrees counter-clockwise, frame 18 is straight ahead. The chevron sheet is cut off at the cell edge in 24 of its 36 frames (the source art is wider than its cell).
 - The right-click menu no longer closes when the arrow hides: it belongs to the screen, not to the arrow (the client closes a menu whose owner hides, and the arrow hides whenever its aim is missing for a moment).
 - The arrow no longer blinks out for a gap in what the client reports (no position, no facing or another map for a moment, as when you cross a map border or zone leaving a city): a shown arrow stays up for 3 s of such a gap. Combat, an instance, a ride, a switched-off arrow and no goal still hide it at once. /gn info has a line "arrow: showing / held through a gap / hidden - <why>" so a vanishing arrow can be explained.
 - Arrow menu: "Center it on the screen" and "Center it left-right (keep its height)" (Arrow.Center). Saved like a drag.

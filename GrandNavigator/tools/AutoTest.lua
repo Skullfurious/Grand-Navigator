@@ -2257,6 +2257,36 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   t.check(A.ValidPlace(p) and p[3] == 0 and db.opts.arrowAt == p, "Center left-right keeps a valid place with x = 0", tostring(p[4]))
   A.Reset()
   t.check(db.opts.arrowAt == nil, "Reset forgets the place")
+  -- the sprite sheet: which frame shows which aim, and where it sits on the sheet
+  t.check(A.Frame(0) == 18 and A.Frame(pi / 2) == 27 and A.Frame(-pi / 2) == 9 and A.Frame(pi) == 0, "frames: straight ahead 18, left 27, right 9, behind 0",
+    format("%d %d %d %d", A.Frame(0), A.Frame(pi / 2), A.Frame(-pi / 2), A.Frame(pi)))
+  t.check(A.Frame(0.04) == 18 and A.Frame(0.09) == 19 and A.Frame(-0.09) == 17 and A.Frame(2 * pi) == 18, "the nearest 10 degrees is chosen")
+  t.check(A.Frame(nil) == 18 and A.Frame(0 / 0) == 18 and A.Frame(1 / 0) == 18 and A.Frame("x") == 18, "an aim that is not a number is straight ahead")
+  local seen, bad = {}, 0
+  for i = 0, 35 do
+    local l, r, tp, b = A.TexCoords(i)
+    if not (l and l >= 0 and r <= 1 and tp >= 0 and b <= 1 and r > l and b > tp and near(r - l, 0.125 - 1 / 1024) and near(b - tp, 0.125 - 1 / 1024)) then bad = bad + 1 end
+    seen[format("%.4f,%.4f", l, tp)] = true
+  end
+  local distinct = 0
+  for _ in pairs(seen) do distinct = distinct + 1 end
+  t.check(bad == 0 and distinct == 36, "36 frames sit on 36 different slots of the 8 x 8 sheet, inside it", format("%d bad, %d distinct", bad, distinct))
+  local l, _, tp = A.TexCoords(0); local l8, _, tp8 = A.TexCoords(8)
+  t.check(near(l, 0.5 / 1024) and near(tp, 0.5 / 1024) and near(l8, 0.5 / 1024) and near(tp8, 0.125 + 0.5 / 1024), "frame 0 is the first slot, frame 8 starts the second row")
+  t.check(A.TexCoords(36) == A.TexCoords(0) and A.TexCoords(nil) == A.TexCoords(18), "a frame number wraps; no number is straight ahead")
+  local oldShape = db.opts.arrowShape
+  t.cleanup(function() db.opts.arrowShape = oldShape end)
+  db.opts.arrowShape = nil
+  t.check(A.Shape() == "classic", "the shape defaults to the classic 3D arrow")
+  t.check(A.SetShape("Dart") and A.Shape() == "dart" and db.opts.arrowShape == "dart", "a shape can be chosen (any case) and is saved")
+  t.check(A.SetShape("classic") and db.opts.arrowShape == nil, "the default is not saved")
+  t.check(not A.SetShape("star") and not A.SetShape(nil) and not A.SetShape(5) and A.Shape() == "classic", "an unknown shape is refused")
+  db.opts.arrowShape = "junk"
+  t.check(A.Shape() == "classic", "a damaged saved shape reads as the default")
+  t.check(A.SetShape("flat") and A.Shape() == "flat", "the flat arrow is still a shape")
+  for _, e in ipairs(A.SHAPES) do
+    if e[1] ~= "flat" then t.check(A.SheetPath(e[1]):find("media\\arrow_" .. e[1], 1, true), "sheet path for " .. e[1]) end
+  end
 end)
 
 -- Quests: focus, places from the client and from QuestieDB, following ---------------------------------------------------------------
