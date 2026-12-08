@@ -16,6 +16,12 @@ local RUN, GRAVITY = 7.0, 19.2911 -- a fall costs the time it takes at the clien
 local STEEP_UP = 2.5
 local CLIMB_GAIN = 2.5
 Search.STEEP_UP, Search.CLIMB_GAIN = STEEP_UP, CLIMB_GAIN
+-- The tiles a search touched stay pinned until its call (Search.Find) is over, up to this many: the stages of one call (walking, climbing, the rings of a corridor, the
+-- legs of a baked route) sweep the same tiles from the start to the goal, and a least-recently-used cache of 14 threw out the start of the route just before the next stage
+-- needed it (217 tile decodes for one 3800 yard route). The hold counts against the cache's 14, so it is kept small: at 10 the route finishing and the baked route's window
+-- searches, which move between neighbouring tiles, had too few free slots (case 26 of the benchmark 1.8 s to 2.7 s); 6 was the fastest of 0, 6 and 10. Over the cap a tile is let go at the end of its stage as before.
+Search.HOLD_TILES = 6
+local holds = setmetatable({}, { __mode = "k" }) -- the holds Search.Find made: a hold passed in by a caller is ignored unless it is one of these
 Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true, maxMs = 25000 } -- maxMs: milliseconds of work one search may do (GN.work: the time it was given, not the time spent waiting for frames)d
 
 -- Binary heap on parallel arrays: key, f, g at push.
@@ -200,7 +206,18 @@ local function findOnce(map, from, to, opts)
     if not pinnedSet[t.idx] then pinnedSet[t.idx] = true; pinned[#pinned + 1] = Mesh.Pin(map, t) end
     return t
   end
-  local function unpin() for _, k in ipairs(pinned) do Mesh.Unpin(k) end end
+  -- gives the stage's pins back, or hands them to the call's hold (opts.hold) while it has room; a tile the hold has already takes one pin, so the extra goes back
+  local function unpin()
+    local hold = opts.hold
+    for _, k in ipairs(pinned) do
+      if hold and not hold.keys[k] and hold.n < Search.HOLD_TILES then
+        hold.keys[k] = true
+        hold.n = hold.n + 1
+      else
+        Mesh.Unpin(k)
+      end
+    end
+  end
   local function fail(reason, extra)
     unpin()
     local r = extra or {}
@@ -972,7 +989,11 @@ function Search.Find(map, from, to, opts)
   if not GN.GoodXY(to.x, to.y) then return { ok = false, reason = "goal_off_mesh" } end
   if opts then opts = Search.SaneOpts(opts) end
   local tally = { n = 0 }
-  opts = copyOpts(opts or {}, { stepCount = tally })
+  -- the call's hold (see Search.HOLD_TILES): a search started inside another call (the legs of a baked route) shares that call's hold and leaves releasing it to that call
+  local hold = opts and holds[opts.hold] and opts.hold
+  local ownHold = not hold
+  if ownHold then hold = { keys = {}, n = 0 }; holds[hold] = true end
+  opts = copyOpts(opts or {}, { stepCount = tally, hold = hold })
   local r = findImpl(map, from, to, opts)
   if r.finish then r.finish() end
   -- A second opinion on a cheap search (see Search.SECOND_STEPS): the better route stands.
@@ -986,6 +1007,10 @@ function Search.Find(map, from, to, opts)
     end
   end
   if r.jump then Search.AddJump(r, to) end
+  if ownHold then
+    for k in pairs(hold.keys) do Mesh.Unpin(k) end
+    hold.keys, hold.n = {}, 0
+  end
   return r
 end
 

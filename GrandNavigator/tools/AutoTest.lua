@@ -551,6 +551,23 @@ def("jobs", "a cancelled job never reports", function(t)
   t.check(n <= 1, "the job is dropped from the queue", n .. " jobs running (this test is one)")
 end)
 
+def("jobs", "a search that is cancelled or finished holds no tiles pinned", function(t)
+  local c = CASES[9]
+  local from, to = { x = c[3], y = c[4] }, { x = c[5], y = c[6] }
+  local before = select(2, GN.Mesh.Pinned())
+  local job = GN.Run(function() return GN.Search.Find(c[2], from, to, { maxMs = 60000 }) end, function() end)
+  t.wait(function() return select(2, GN.Mesh.Pinned()) > before end, 20)
+  local during = select(2, GN.Mesh.Pinned())
+  GN.Cancel(job)
+  t.sleep(0.3)
+  local after = select(2, GN.Mesh.Pinned())
+  t.check(during > before, "the search had tiles pinned while it ran", before .. " before, " .. during .. " during")
+  t.check(after == before, "Cancel gives them back", before .. " before, " .. after .. " after")
+  local r = GN.Search.Find(c[2], from, to, { maxMs = 60000, hold = "garbage" })
+  t.check(r and (r.ok or r.reason), "a hold passed in by a caller is ignored", r and tostring(r.reason))
+  t.check(select(2, GN.Mesh.Pinned()) == before, "a finished search holds nothing", tostring(select(2, GN.Mesh.Pinned())))
+end)
+
 def("jobs", "an error inside a job is reported, not thrown", function(t)
   quiet(t)
   forgetErrors(t, "auto test error")

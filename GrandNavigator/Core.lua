@@ -231,6 +231,16 @@ end
 function GN.InJob() return current ~= nil end
 function GN.CurrentJob() return current end
 
+-- Functions called with a job when it is over, whether it finished, was cancelled or died with an error: what the job took and did not give back
+-- (Mesh's pinned tiles) is returned here, because a cancelled job's coroutine is never resumed again and cannot clean up after itself.
+GN.jobEndHooks = {}
+local function jobEnded(job)
+  for _, fn in ipairs(GN.jobEndHooks) do
+    local ok, err = pcall(fn, job)
+    if not ok then GN.Fail("job end", err) end
+  end
+end
+
 local rr = 1 -- the job that goes first this frame; it moves on every frame so a long search cannot starve the others (a route info report, a second search)
 local function step(dt)
   sliceStart = clock()
@@ -240,6 +250,7 @@ local function step(dt)
     local job = jobs[rr]
     if job.cancelled then
       table.remove(jobs, rr)
+      jobEnded(job)
     else
       current = job
       sliceBudget = GN.FrameBudget(frameBase)
@@ -256,6 +267,7 @@ local function step(dt)
       if not ok then
         job.dead = true
         table.remove(jobs, rr)
+        jobEnded(job)
         GN.Fail("job", a)
         if job.done then
           local okDone, errDone = pcall(job.done, false, a)
@@ -263,6 +275,7 @@ local function step(dt)
         end
       elseif coroutine.status(job.co) == "dead" then
         table.remove(jobs, rr)
+        jobEnded(job)
         if job.done then
           local t1 = clock()
           local okDone, errDone = pcall(job.done, true, a, b, c, d)

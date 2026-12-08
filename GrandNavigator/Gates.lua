@@ -138,7 +138,7 @@ local function routeWith(map, from, to, opts, plan)
   local function ends(gt, tile)  -- poly id of gate gt on the side of `tile`
     return tile * 65536 + (gt[3] == tile and gt[5] or gt[6])
   end
-  local base = { noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs, noWater = opts and opts.noWater }
+  local base = { noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs, noWater = opts and opts.noWater, hold = opts and opts.hold }
   local function o(over)
     local c = {}
     for k, v in pairs(base) do c[k] = v end

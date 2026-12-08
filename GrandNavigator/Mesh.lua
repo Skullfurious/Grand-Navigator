@@ -339,7 +339,9 @@ local function decode(map, r, c, raw)
 end
 
 -- The cap counts decoded tiles over all maps (a continent left behind does not keep its tiles); the least recently used unpinned one goes first.
-local function evict()
+-- The tile used last (t.used == tick) is kept unless strict: it was just decoded for the caller that is about to use it, and with every other tile pinned it
+-- would be the only one to go, decoded again at the next access (twice per tile in a search that pins more than the cap).
+local function evict(strict)
   while true do
     local total = 0
     for _, n in pairs(order) do total = total + n end
@@ -347,7 +349,7 @@ local function evict()
     local oldest, oldMap, oldKey
     for map, set in pairs(loaded) do
       for idx, t in pairs(set) do
-        if not pins[map .. ":" .. t.r .. "_" .. t.c] and (not oldest or t.used < oldest) then oldest, oldMap, oldKey = t.used, map, idx end
+        if (strict or t.used ~= tick) and not pins[map .. ":" .. t.r .. "_" .. t.c] and (not oldest or t.used < oldest) then oldest, oldMap, oldKey = t.used, map, idx end
       end
     end
     if not oldKey then return end
@@ -358,9 +360,9 @@ end
 
 -- Drops tiles over the cap once nothing pins them: a long route pins every tile it crossed (33 were held after a 1300 yd route, 500 MB), and without this they stay
 -- until the next tile is decoded. Called when a route search is finished, not between the walk-only and climbing attempts of one search (those reuse the tiles).
-function Mesh.Trim() evict() end
+function Mesh.Trim() evict(true) end
 
-Mesh.stats = { decodes = 0, ms = 0 } -- tiles decoded so far and the wall time they took (reports and the automatic tests read it)
+Mesh.stats = { decodes = 0, ms = 0, peak = 0 } -- tiles decoded so far, the wall time they took, and the most tiles held decoded at once (reports and the automatic tests read it)
 
 -- The decoded tile (r, c) of a map, or nil when the map has no data there. Inside a job it yields while decoding.
 function Mesh.Tile(map, r, c)
@@ -411,14 +413,53 @@ function Mesh.Tile(map, r, c)
   res.used = tick
   set[idx] = res
   order[map] = (order[map] or 0) + 1
+  local held = 0
+  for _, n in pairs(order) do held = held + n end
+  if held > Mesh.stats.peak then Mesh.stats.peak = held end
   evict()
   return res
 end
 
 -- A tile that is already decoded, or nil (never loads)
 function Mesh.Peek(map, r, c) local set = loaded[map]; return set and set[r * 64 + c] end
-function Mesh.Pin(map, t) local k = map .. ":" .. t.r .. "_" .. t.c; pins[k] = (pins[k] or 0) + 1; return k end
-function Mesh.Unpin(k) if pins[k] then pins[k] = pins[k] > 1 and pins[k] - 1 or nil end end
+-- Pin and Unpin keep a second count on the running job (job.pins), so the tiles a job still holds when it is cancelled or dies are given back (see the
+-- hook below). Returns the pin's key.
+function Mesh.Pin(map, t)
+  local k = map .. ":" .. t.r .. "_" .. t.c
+  pins[k] = (pins[k] or 0) + 1
+  local job = GN.CurrentJob()
+  if job then
+    local jp = job.pins
+    if not jp then jp = {}; job.pins = jp end
+    jp[k] = (jp[k] or 0) + 1
+  end
+  return k
+end
+function Mesh.Unpin(k)
+  if pins[k] then pins[k] = pins[k] > 1 and pins[k] - 1 or nil end
+  local job = GN.CurrentJob()
+  local jp = job and job.pins
+  if jp and jp[k] then jp[k] = jp[k] > 1 and jp[k] - 1 or nil end
+end
+
+-- Returns the number of pinned tiles and the sum of their pin counts (the automatic tests check that a finished or abandoned search holds none).
+function Mesh.Pinned()
+  local n, total = 0, 0
+  for _, c in pairs(pins) do n = n + 1; total = total + c end
+  return n, total
+end
+
+-- A job that ends still holding pins (it was cancelled, died, or an error it survived skipped its Unpin) gives them back, so its tiles can be evicted.
+GN.jobEndHooks[#GN.jobEndHooks + 1] = function(job)
+  local jp = job.pins
+  if not jp then return end
+  job.pins = nil
+  for k, c in pairs(jp) do
+    local n = pins[k]
+    if n then n = n - c; pins[k] = n > 0 and n or nil end
+  end
+  evict(true)
+end
 
 function Mesh.Loaded(map)
   local n, polys = 0, 0

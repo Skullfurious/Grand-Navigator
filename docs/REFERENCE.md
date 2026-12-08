@@ -113,6 +113,7 @@ Change one only with a before and after on the route gate. Experiment runner: `h
 | `Arrow.BEHIND`, `Arrow.DIM_ALPHA`, `Arrow.FADE_OUT`, `Arrow.FADE_IN` | 100 degrees, 0.35, 1.2 s, 1.0 s | `tools/Arrow.lua` | An aim further than BEHIND from straight ahead fades the arrow to DIM_ALPHA over FADE_OUT seconds (the whole way); it comes back to full over FADE_IN seconds. `Arrow.Fade(cur, want, dt)` is the step. |
 | `Quest.ARRIVE`, `Quest.SAME_SPOT`, `Quest.IN_AREA`, `Quest.RETRY` | 15, 40, 60 yd, 30 s | `tools/Quest.lua` | Quest following. |
 | `Mesh.maxTiles` | 14 | `Mesh.lua` | Decoded tile cache. |
+| `Search.HOLD_TILES` | 6 | `Search.lua` | Tiles a `Search.Find` call keeps pinned across its stages until the call is over (they count against `Mesh.maxTiles`). |
 
 A/B run, 2026-12-05, 50 gate routes, both maps, Balanced style (A = current values; length is against A on the routes both solved; turn = degrees of heading change per 100 yd; steps = median search steps):
 
