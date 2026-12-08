@@ -2113,15 +2113,18 @@ def("options", "corpse: found on this map or a parent, routed to at 30 yards, ne
   N.dest = { map = 0, x = 1, y = 1, src = "pin" }
   G.AutoCorpse()
   t.check(#calls == 2, "a route the player already has is not replaced")
+  N.dest = { map = 0, x = 1, y = 1, src = "quest", questID = 5 }
+  G.AutoCorpse()
+  t.check(#calls == 3 and calls[3].src == "corpse", "a route the focused quest started is replaced by the way to the corpse")
   N.dest = nil
   G.SetCorpseAuto(false)
   G.AutoCorpse()
-  t.check(#calls == 2 and db.opts.corpseAuto == false, "with auto off nothing happens, and the choice is saved")
+  t.check(#calls == 3 and db.opts.corpseAuto == false, "with auto off nothing happens, and the choice is saved")
   G.SetCorpseAuto(true)
   t.check(db.opts.corpseAuto == nil, "auto on is the default and is not saved")
   swap(t, "UnitIsGhost", function() return false end)
   G.AutoCorpse()
-  t.check(#calls == 2, "someone alive is not sent anywhere")
+  t.check(#calls == 3, "someone alive is not sent anywhere")
 end)
 
 def("options", "corpse: the way back is walked, never planned as a trip", function(t)
@@ -2728,6 +2731,15 @@ def("options", "quest: QuestieDB places - nearest objective, finished ones skipp
   t.check(pt and pt.x == 100 and pt.y == 100, "the nearest objective", pt and pt.x)
   pt = Q.FromQuestie(100, true, 0, 0, 0)
   t.check(pt and pt.x == 800 and pt.y == 200 and pt.how == "Questie turn in", "a complete quest goes to the turn-in")
+  -- the client's pin is the quest's main place: auto takes it over Questie's single objective spawn, and falls back to Questie without it
+  env.log[100].ui = 1429
+  env.pois[1429] = { { questID = 100, x = 0.3, y = 0.4 } }
+  pt = Q.Resolve(100, "auto")
+  t.check(pt and pt.how == "client pin", "auto prefers the client's pin to a Questie objective spawn", pt and pt.how)
+  t.check(Q.Resolve(100, "questie").how == "Questie objective", "source questie still gives the objective spawn")
+  env.pois[1429] = nil
+  pt = Q.Resolve(100, "auto")
+  t.check(pt and pt.how == "Questie objective", "auto falls back to Questie when the client has no place", pt and pt.how)
   -- own continent first
   def.finishedBy[100] = { { 5, 6 }, {} }
   pt = Q.FromQuestie(100, true, 0, 0, 0)

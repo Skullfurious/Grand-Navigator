@@ -273,11 +273,12 @@ function Goals.Corpse(quiet)
 end
 
 -- Releasing at the graveyard makes you a ghost (PLAYER_ALIVE); the position is not always ready that moment, so the route is asked for a second
--- later and again a few seconds after that. A route the player already has is never replaced.
+-- later and again a few seconds after that. A route the player set is never replaced; the one the focused quest started by itself is, because the way back to
+-- the body comes first.
 local function ghostNow() return GN.IsGhost() end
 local function autoCorpse(tries)
   if not Goals.CorpseAuto() or not ghostNow() then return end
-  if Nav.dest then return end
+  if Nav.dest and Nav.dest.src ~= "quest" then return end
   if Goals.Corpse(true) then
     P("corpse: routing to your body (/gn stop to cancel, /gn corpse auto off to stop this)")
   elseif tries < 3 and C_Timer and C_Timer.After then

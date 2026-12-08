@@ -1,7 +1,8 @@
 -- Grand Navigator quests: with a quest focused (Questie's focus, or the client's super-tracked quest) and no other goal (no map pin, no /way, no corpse
 -- run), the route goes to that quest. The place comes from the client first-hand (the quest's next waypoint, its map pin) and, when QuestieDB is installed,
 -- from Questie's database: the nearest spawn of the creature, object or item drop an objective asks for, or the turn-in NPC once the quest is complete.
--- Questie's spawns are single points where the client's pin is the middle of an area, so by default (source "auto") Questie is asked first.
+-- The client's pin is the quest's main place (the middle of its area); Questie's spawns are single points of one objective (one boar, one crate), so by default
+-- (source "auto") the client is asked first and Questie answers when the client has no place.
 --   /gn quest                  route to the focused quest now          /gn quest on | off      follow the focused quest by itself (on by default)
 --   /gn quest source auto | native | questie      where the place comes from
 -- Any other goal wins: a pin, /gn way, /gn go, a corpse. When that goal ends, the focused quest takes over again. Stopping a quest route yourself, or
@@ -214,8 +215,8 @@ function Quest.Resolve(id, source)
   local map, px, py = GN.PlayerWorld()
   local isComplete = complete(id)
   local pt, why
-  if source ~= "native" then pt, why = Quest.FromQuestie(id, isComplete, map, px or 0, py or 0) end
-  if not pt and source ~= "questie" then pt, why = Quest.FromClient(id, isComplete) end
+  if source ~= "questie" then pt, why = Quest.FromClient(id, isComplete) end
+  if not pt and source ~= "native" then pt, why = Quest.FromQuestie(id, isComplete, map, px or 0, py or 0) end
   if not pt then return nil, why or "no place" end
   pt.title = title(id) and (isComplete and (title(id) .. " (turn in)") or title(id)) or ("quest " .. id)
   return pt
