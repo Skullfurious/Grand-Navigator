@@ -484,27 +484,6 @@ def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh 
   end
 end)
 
-def("engine", "a pin far out in the water ends the route at the shore", function(t)
-  if not GN.Mesh.Has(0) then return t.skip("no Eastern Kingdoms data") end
-  -- Stranglethorn: from the Cape's coast road to a spot in the sea about 470 yd from the shore (reported 2026-12-08: the route swam all the way)
-  local from, to = { x = -13442.34, y = 344.58 }, { x = -14247.32, y = -479.81 }
-  local swim = GN.Search.Find(0, from, to, { style = "fastest" })
-  if not t.check(swim.ok, "without the option the route swims to it", tostring(swim.reason)) then return end
-  local r = GN.Search.Find(0, from, to, { style = "fastest", shore = 60 })
-  if not t.check(r.ok and r.partial and r.shore, "with shore = 60 the route stops short and says so", tostring(r.reason)) then return end
-  t.check(r.shore > 300 and r.partial > 300, "it names the swim and the distance left", format("swim %.0f, short %.0f", r.shore, r.partial))
-  t.check(r.length < swim.length - 200, "the route is the walk to the shore", format("%.0f against %.0f yd", r.length, swim.length))
-  local wetTail = false
-  for i, p in ipairs(r.points) do if p.wet and i < #r.points then wetTail = true end end
-  t.check(not wetTail, "no stretch of the route is in water")
-  local short = GN.Search.Find(0, from, to, { style = "fastest", shore = 2000 })
-  t.check(short.ok and not short.partial, "a swim shorter than the limit is kept")
-  for _, bad in ipairs({ "x", -5, 0 / 0, 1 / 0, {}, true }) do
-    local ok, res = GN.PCall(GN.Search.Find, 0, from, to, { style = "fastest", shore = bad })
-    t.check(ok and res and res.ok ~= nil, "shore = " .. tostring(bad) .. " is answered without an error")
-  end
-end)
-
 def("engine", "a route that needs more than the default step limit is not called cut off", function(t)
   local c = CASES[9] -- Chillwind Camp: 865 yd away, about 120000 steps over the search's stages; the limit for one stage at that distance is about 100000
   local lim = floor(15000 + 100 * sqrt((c[3] - c[5]) ^ 2 + (c[4] - c[6]) ^ 2))

@@ -106,7 +106,6 @@ Change one only with a before and after on the route gate. Experiment runner: `h
 | `STEEP_UP`, `CLIMB_GAIN`, `MAX_STEEP_RUN` | 2.5, 2.5, 20 yd | `Search.lua` | Climb rules. The run limit is for polygons of 50 degrees and more. |
 | `Search.LOOK`, `Search.STEP_DZ` | 24 points, 1.0 yd | `Search.lua` | Final smoothing: how many route points ahead a straight shortcut is tried, and the most rise or fall per yard walked along it. |
 | `Search.SECOND_STEPS`, `Search.SECOND_YD` | 12000 steps, 1500 yd | `Search.lua` | The second opinion: a search that cost no more than this many steps in all stages, between ends no further apart than this, is run again with the middle of each shared edge as its cost point (`opts.midEdge`) and the line that costs less (`Search.PathCost`, measured on the finished line) stands. `opts.single` turns it off. |
-| `Nav.SHORE_SWIM` | 60 yd | `tools/Nav.lua` | Swim allowed at the end of a route to a pin in the water; a longer swim ends the route at the shore (`opts.shore`). |
 | `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 5, 150 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
 | `Nav.REPAIR_WAIT` | 0.8 s | `tools/Nav.lua` | How long easing back must keep failing before a repair search starts. |
 | `Nav.FRESH_MAX`, `Nav.STALE_RATIO`, `Nav.STALE_YD`, `Nav.FRESH_EVERY` | 500 yd, 1.25, 15 yd, 4 s | `tools/Nav.lua` | A line more than this much longer than the straight way, with the walker off it, is searched again from scratch (pins within 500 yd). |

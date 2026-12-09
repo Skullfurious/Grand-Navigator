@@ -979,32 +979,7 @@ function Search.PathCost(map, points, opts)
   return total
 end
 
--- A goal in open water (a pin in the sea): water costs SWIM yards a yard, not infinity, so the route swims to it however far it is. When the swim at the end of a
--- finished route is longer than maxSwim yards, the route ends where the swim begins (the shore) and says how far that is short of the goal: r.partial (yards, as for a
--- goal on ground that cannot be reached) and r.shore (the swim left out). A point's `wet` says whether the stretch that starts at it is in water. A route that starts
--- in the water, or whose swim is short enough, is left as it is.
-local function endAtShore(r, to, maxSwim)
-  local pts = r.points
-  local n = pts and #pts or 0
-  local j = n
-  while j > 1 and pts[j - 1].wet do j = j - 1 end
-  if j <= 1 or j >= n then return end
-  local swim = 0
-  for i = j, n - 1 do swim = swim + sqrt((pts[i + 1].x - pts[i].x) ^ 2 + (pts[i + 1].y - pts[i].y) ^ 2) end
-  if swim <= maxSwim then return end
-  for i = n, j + 1, -1 do pts[i] = nil end
-  pts[j].wet, pts[j].water = nil, nil
-  local flat, flat3 = 0, 0
-  for i = 1, j - 1 do
-    local dx, dy, dz = pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y, pts[i + 1].z - pts[i].z
-    flat, flat3 = flat + sqrt(dx * dx + dy * dy), flat3 + sqrt(dx * dx + dy * dy + dz * dz)
-  end
-  r.length, r.length3d = flat, flat3
-  r.partial, r.shore = sqrt((to.x - pts[j].x) ^ 2 + (to.y - pts[j].y) ^ 2), swim
-end
-
 -- The public search: the route it returns is finished (smoothed and water-sampled); the searches it compared on the way were not.
--- opts.shore = N: a route whose last swim is longer than N yards ends at the shore (see endAtShore).
 function Search.Find(map, from, to, opts)
   if (opts ~= nil and type(opts) ~= "table") or type(from) ~= "table" or type(to) ~= "table" or type(from.x) ~= "number" or type(from.y) ~= "number"
     or type(to.x) ~= "number" or type(to.y) ~= "number" then
@@ -1031,7 +1006,6 @@ function Search.Find(map, from, to, opts)
       if c1 and c2 and c2 < c1 * 0.99 then r2.second = true; r2.secondGain = c1 - c2; r = r2 end
     end
   end
-  if r.ok and not r.partial and not r.jump and GN.GoodNumber(opts.shore) and opts.shore >= 0 then endAtShore(r, to, opts.shore) end
   if r.jump then Search.AddJump(r, to) end
   if ownHold then
     for k in pairs(hold.keys) do Mesh.Unpin(k) end
