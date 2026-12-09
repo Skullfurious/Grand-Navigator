@@ -129,6 +129,10 @@ end
 -- kind is nil for an ordinary corner, "drop" where a fall starts and "land" where it ends.
 
 local GOAL_LOWER_PENALTY = 40
+-- A goal with several floors more than GOAL_CAVE_GAP yards apart (a cave or tunnel under a hill, a floor under a building) is taken to lie on the lowest one: the
+-- floors above it cost GOAL_UPPER_PENALTY yards extra. A click has no height, and a player who sets a goal there is far more often in the cave than on its roof.
+local GOAL_CAVE_GAP = 50
+local GOAL_UPPER_PENALTY = 400
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
 local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the bake allows 14.57) and the rim is within this many yards across
@@ -177,10 +181,15 @@ local function ends(map, pt, polys, snap, opts, which)
     list = Mesh.OpenOnly(map, Mesh.Candidates(map, pt.x, pt.y, pt.z, snap))
     if which == "to" and pt.z == nil and #list > 1 then
       -- a map click has no height: where several floors lie within reach (a bridge over a canal, a balcony), the walkable surface seen from above
-      -- is the highest one. Lower floors stay possible but cost GOAL_LOWER_PENALTY yards extra, so a goal under a bridge does not win over the bridge.
-      local top = -huge
-      for _, c in ipairs(list) do if c.z and c.z > top then top = c.z end end
-      for _, c in ipairs(list) do if c.z and top - c.z > 3 then c.pen = GOAL_LOWER_PENALTY end end
+      -- is the highest one. Lower floors stay possible but cost GOAL_LOWER_PENALTY yards extra, so a goal under a bridge does not win over the bridge. Floors further apart
+      -- than GOAL_CAVE_GAP are the cave case: the lowest wins instead.
+      local top, bottom = -huge, huge
+      for _, c in ipairs(list) do if c.z and c.z > top then top = c.z end; if c.z and c.z < bottom then bottom = c.z end end
+      if top - bottom > GOAL_CAVE_GAP then
+        for _, c in ipairs(list) do if c.z and c.z - bottom > GOAL_CAVE_GAP then c.pen = GOAL_UPPER_PENALTY end end
+      else
+        for _, c in ipairs(list) do if c.z and top - c.z > 3 then c.pen = GOAL_LOWER_PENALTY end end
+      end
     end
   end
   return list

@@ -369,6 +369,19 @@ def("engine", "step limits and deadlines the caller names are kept", function(t)
   t.check(nan.limit == nil, "NaN is still dropped", tostring(nan.limit))
 end)
 
+def("engine", "a goal with no height over a cave is taken to be in the cave", function(t)
+  -- Stranglethorn Vale, Kurzen's Compound: (-11463.2, -926.9) has a cave floor at z 21 and the hilltop above it at z 97. The hilltop is 47 yd shorter to reach, and
+  -- used to win. A goal with floors more than 50 yd apart now goes to the lowest one; a goal with a height is left alone.
+  local from, to = { x = -11529.7, y = -672.3, z = 33.4 }, { x = -11463.2, y = -926.9 }
+  local r = GN.Search.Find(0, from, to, {})
+  if not t.check(r.ok, "the route comes back", (not r.ok) and tostring(r.reason) or nil) then return end
+  local last = r.points[#r.points]
+  t.check(last and last.z < 40, "it ends on the cave floor", last and format("z %.0f", last.z))
+  local top = GN.Search.Find(0, from, { x = to.x, y = to.y, z = 97 }, {})
+  local tl = top.ok and top.points[#top.points]
+  t.check(tl and tl.z > 80, "a goal given at the hilltop height still ends on the hilltop", tl and format("z %.0f", tl.z))
+end)
+
 def("engine", "a goal in a small closed pit is reached by a jump from the rim, without searching the world", function(t)
   -- Eastern Kingdoms (-9147, 306) to (-9288, 296): 141 yd, the goal in a pit of four polygons about 2 to 4 yd below the ground around it, whose walls are too
   -- steep to climb and that no baked drop lands in. It took 450000 steps (4 s of work) to end 6 yd short; now the route runs to the rim and ends with a fall.
