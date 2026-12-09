@@ -133,7 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  radar [on|off|scale N|alpha N|size N|style walls|mesh|fade on|off|unlock|lock|reset]   a see-through map of the walls around you over the game view, kept centred on you")
+  P("  radar [on|off|config|scale N|alpha N|size N|fill N|walls N|detail N|fade on|off|unlock|lock|reset]   a see-through map of walkable and unwalkable ground around you over the game view, kept centred on you")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
@@ -372,24 +372,23 @@ function C.radar(args)
   local R = GN.Radar
   local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
   if v == "on" or v == "off" then R.SetOn(v == "on")
-  elseif v == "scale" or v == "alpha" or v == "size" then
+  elseif R.NUMBERS[v] then
+    local spec = R.NUMBERS[v]
     if rest ~= "" then
-      local ok, why = R[v == "scale" and "SetScale" or v == "alpha" and "SetAlpha" or "SetSize"](rest)
-      if not ok then return P("radar: %s %s (%s to %s)", v, why or "?", R[v == "scale" and "SCALE_MIN" or v == "alpha" and "ALPHA_MIN" or "SIZE_MIN"], R[v == "scale" and "SCALE_MAX" or v == "alpha" and "ALPHA_MAX" or "SIZE_MAX"]) end
+      local now, why = R.Set(v, rest)
+      if not now then return P("radar: %s %s (%s to %s)", v, why or "?", spec[2], spec[3]) end
     end
-    return P("radar: %s is %s (/gn radar %s N)", v, tostring(v == "scale" and R.Scale() or v == "alpha" and R.Alpha() or R.Size()), v)
-  elseif v == "style" then
-    local names = {}
-    for _, e in ipairs(R.STYLES) do names[#names + 1] = e[1] end
-    if rest ~= "" and not R.SetStyle(rest) then return P("radar: styles are %s", table.concat(names, ", ")) end
-    return P("radar: style is %s (/gn radar style %s)", R.Style(), table.concat(names, "|"))
+    return P("radar: %s is %s (%s to %s; /gn radar %s N)", v, tostring(R.Get(v)), spec[2], spec[3], v)
+  elseif v == "config" then
+    if GN.RadarPanel then GN.RadarPanel.Toggle() end
+    return
   elseif v == "fade" then
     if rest == "on" or rest == "off" then R.SetFade(rest == "on") end
     return P("radar: the edge %s (/gn radar fade on|off)", R.FadeOn() and "fades out softly" or "is hard")
   elseif v == "unlock" then R.Unlock(true); return P("radar: drag it where you want it, then /gn radar lock")
   elseif v == "lock" then R.Unlock(false)
-  elseif v == "reset" then R.Reset(); return P("radar: back in the middle of the screen") end
-  P("radar: the radar is %s (/gn radar on|off|scale N|alpha N|size N|style|fade|unlock|lock|reset)", R.On() and "on" or "off")
+  elseif v == "reset" then R.Reset(); R.Defaults(); return P("radar: back in the middle of the screen, settings at their defaults") end
+  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|size N|fill N|walls N|detail N|fade|unlock|lock|reset)", R.On() and "on" or "off")
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

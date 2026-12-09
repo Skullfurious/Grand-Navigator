@@ -51,17 +51,13 @@ local function radarItems()
     for _, v in ipairs(list) do out[#out + 1] = { kind = "radio", text = fmt(v), get = function() return math.abs(get() - v) < 0.001 end, set = function() set(v) end } end
     return out
   end
-  local styles = {}
-  for _, e in ipairs(R.STYLES) do
-    styles[#styles + 1] = { kind = "radio", text = e[2], get = function() return R.Style() == e[1] end, set = function() R.SetStyle(e[1]) end }
-  end
   return {
     { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end },
     { kind = "check", text = "Fade out softly at the edge", get = function() return R.FadeOn() end, set = function() R.SetFade(not R.FadeOn()) end },
-    { kind = "sub", text = "Style", items = styles },
-    { kind = "sub", text = "Zoom", items = radios({ 3, 5, 8, 12 }, R.Scale, R.SetScale, function(v) return string.format("%g pixels a yard", v) end) },
-    { kind = "sub", text = "Opacity", items = radios({ 0.3, 0.5, 0.7, 1 }, R.Alpha, R.SetAlpha, function(v) return string.format("%d%%", v * 100) end) },
-    { kind = "sub", text = "Size", items = radios({ 400, 700, 1000, 1400 }, R.Size, R.SetSize, function(v) return string.format("%d pixels", v) end) },
+    { kind = "button", text = "Settings window (live preview)...", fn = function() if GN.RadarPanel then GN.RadarPanel.Toggle() end end },
+    { kind = "sub", text = "Zoom", items = radios({ 3, 5, 8, 12 }, R.Scale, function(v) R.Set("scale", v) end, function(v) return string.format("%g pixels a yard", v) end) },
+    { kind = "sub", text = "Opacity", items = radios({ 0.3, 0.5, 0.7, 1 }, R.Alpha, function(v) R.Set("alpha", v) end, function(v) return string.format("%d%%", v * 100) end) },
+    { kind = "sub", text = "Size", items = radios({ 400, 700, 1000, 1400 }, R.Size, function(v) R.Set("size", v) end, function(v) return string.format("%d pixels", v) end) },
     { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return R.Unlocked() end, set = function() R.Unlock(not R.Unlocked()) end },
     { kind = "button", text = "Put it back in the middle", fn = function() R.Reset() end },
   }

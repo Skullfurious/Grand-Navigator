@@ -3251,19 +3251,31 @@ def("options", "hostile input: the public API answers bad values without an erro
   for _, v in ipairs(HOSTILE) do pcall(API.On, v, v); pcall(API.Off, v) end
 end)
 
-def("options", "radar: settings are clamped and saved, the maths is the minimap's, and the walls come from the player's layer", function(t)
+def("options", "radar: settings are clamped and saved, the maths is the minimap's, the source is checked, and the fill and walls come from the player's surface", function(t)
   quiet(t)
   local R, opts = GN.Radar, GN.DB().opts
   local snapshot = {}
   for k, v in pairs(opts) do snapshot[k] = v end
-  t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.Apply() end)
-  opts.radar, opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarStyle, opts.radarFade = nil, nil, nil, nil, nil, nil
-  t.check(not R.On() and R.Scale() == R.SCALE and R.Alpha() == R.ALPHA and R.Size() == R.SIZE and R.Style() == "walls", "the defaults: off, 5 pixels a yard, 0.7, 700, walls")
-  t.check(R.SetScale("100") == R.SCALE_MAX and R.SetScale(0.01) == R.SCALE_MIN and opts.radarScale == R.SCALE_MIN, "a scale is clamped to its range and saved")
-  t.check(R.SetScale(R.SCALE) == R.SCALE and opts.radarScale == nil, "the default is not saved")
-  t.check(not R.SetScale("big") and not R.SetAlpha(0 / 0) and not R.SetSize({}) and not R.SetStyle("flat") and not R.SetStyle(5), "a bad value is refused")
-  opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarStyle = "x", 5, 3, 7
-  t.check(R.Scale() == R.SCALE and R.Alpha() == R.ALPHA and R.Size() == R.SIZE and R.Style() == "walls", "a damaged saved value gives the default")
+  local source = R.source
+  t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
+  for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
+  opts.radar, opts.radarFade = nil, nil
+  t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, detail 2")
+  t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
+  t.check(R.Set("scale", 5) == 5 and opts.radarScale == nil, "the default is not saved")
+  t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("detail", 1.26) == 1.3, "a number is rounded to the decimals its setting has")
+  t.check(not R.Set("scale", "big") and not R.Set("alpha", 0 / 0) and not R.Set("size", {}) and not R.Set("style", 1) and not R.Set(5, 5) and not R.Set(nil, nil), "a bad value or name is refused")
+  opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarFill = "x", 5, 3, -1
+  t.check(R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35, "a damaged saved value gives the default")
+  R.Set("fill", 0.8)
+  R.Defaults()
+  t.check(opts.radarFill == nil and opts.radarScale == nil and R.Fill() == 0.35, "the defaults button puts every number back")
+  t.check(R.Key() == "5|700|2|fw" and R.Set("fill", 0) == 0 and R.Key() == "5|700|2|-w", "the cells' key follows what changes them")
+  R.Defaults()
+  t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
+  local fake = {}
+  for _, name in ipairs({ "Player", "Hidden", "Facing", "Surface", "Walls", "Blocked", "Routes" }) do fake[name] = function() end end
+  t.check(R.SetSource(fake) == true and R.source == fake, "a complete source is taken")
   local x, y = R.Project(10, 0, 2)
   local mx, my = GN.Overlay.MiniFromOffset(10, 0, 0, 1, 2, 2)
   t.check(x == mx and y == my and (x ~= 0 or y ~= 0), "a point is projected as the minimap does, one pixel scale", format("%.2f %.2f", x, y))
@@ -3280,6 +3292,23 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(R.Snap(1.3, 0.5) == 1.5 and R.Snap(-1.3, 0.5) == -1.5 and R.Snap(1.3, nil) == 1.3 and R.Snap(0 / 0, 0.5) == 0, "a length is rounded to whole pixels")
   t.check(R.FadeOn() and R.SetFade(false) == false and opts.radarFade == false and R.SetFade(true) == true and opts.radarFade == nil, "the edge fade can be switched off and on, and the default is not saved")
   t.check(R.ValidPlace({ "CENTER", "CENTER", 10, -20 }) and not R.ValidPlace({ "NOWHERE", "CENTER", 0, 0 }) and not R.ValidPlace({ "CENTER", "CENTER", 0 / 0, 0 }), "a saved place is checked")
+  -- Rects: runs of blocked samples joined into rectangles, whose corners are the same numbers where they meet
+  local S = GN.RadarSource
+  local grid = { { [2] = true, [3] = true }, { [2] = true, [3] = true }, { [3] = true }, {} }
+  local rects = S.Rects(grid, 4, 2, 100, 200)
+  local area = 0
+  for _, r in ipairs(rects) do area = area + (r[3] - r[1]) * (r[4] - r[2]) end
+  t.check(#rects == 2 and area == 5 * 4, "an L of five samples is two rectangles covering exactly five samples", #rects .. " rectangles, area " .. area)
+  t.check(#S.Rects({}, 0, 2, 0, 0) == 0 and #S.Rects({ { true } }, 1, 2, 0, 0) == 1, "an empty grid gives none, one sample gives one")
+  -- Blocked: Stranglethorn Vale, Kurzen's Compound: the square round the player, the ground not on the connected surface
+  local surf = S.Surface(0, -11529.7, -672.3, 33.4, 140)
+  local _, _, mx, my = R.CellOf(-11529.7, -672.3)
+  local blocked = S.Blocked(0, mx, my, R.CELL, 2, 33.4, surf)
+  local covers = false
+  for _, r in ipairs(blocked) do if -11529.7 >= r[1] and -11529.7 < r[3] and -672.3 >= r[2] and -672.3 < r[4] then covers = true end end
+  t.check(type(surf) == "table" and #blocked > 0 and #blocked <= R.CELL_FILL and not covers, "the cell has unwalkable rectangles and none covers the player", #blocked .. " rectangles")
+  t.check(#S.Blocked(0, mx, my, R.CELL, 2, 33.4, false) == 0 and #S.Blocked(0, 0 / 0, my, R.CELL, 2, nil, surf) == 0 and #S.Blocked(0, mx, my, R.CELL, 0, nil, surf) == 0, "no surface or bad numbers give no rectangles")
+  t.check(#S.Blocked(0, 1e5, 1e5, 64, 2, nil, surf) == 0 and #S.Blocked(0, 20000, 20000, 64, 2, nil, surf) == 0, "where there is no mesh tile nothing is filled")
   -- the walls: Stranglethorn Vale, Kurzen's Compound; the edges one polygon owns, on the surface connected to the player
   local walls = GN.Overlay.Edges(0, -11529.7, -672.3, 60, false, 33.4)
   local all = GN.Overlay.Edges(0, -11529.7, -672.3, 60, true, 33.4)
@@ -3311,7 +3340,8 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
-    { "Radar", GN.Radar, { "SetScale", "SetAlpha", "SetSize", "SetStyle", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
+    { "Radar", GN.Radar, { "Get", "Set", "SetSource", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
+    { "RadarSource", GN.RadarSource, { "Surface", "Walls", "Blocked", "Rects", "Routes" } },
   }) do
     for _, fname in ipairs(spec[3]) do
       local fn = spec[2][fname]

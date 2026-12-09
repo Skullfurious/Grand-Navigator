@@ -610,6 +610,9 @@ end
 -- every layer under the point otherwise, and everything within R when no polygon lies under the point. `reach` is a set Mesh.Reach found already (`false`: no
 -- filter); nil finds it here. `tri` keeps every polygon edge instead of the outline. Yields through GN.Slice inside a job.
 function Overlay.EdgesJob(map, wx, wy, R, tri, z, reach)
+  if not (GN.GoodNumber(map) and GN.GoodXY(wx, wy) and GN.GoodNumber(R) and R > 0 and R <= 1000) then return {} end
+  if z ~= nil and not GN.GoodNumber(z) then z = nil end
+  if type(reach) ~= "table" then reach = reach == false and false or nil end
   if reach == nil then reach = Mesh.Reach(map, wx, wy, z, R) end
   return CollectEdges(map, wx, wy, R, nil, false, tri and true or false, reach or nil)
 end

@@ -34,6 +34,8 @@ Tools\Services.lua
 Tools\Arrow.lua
 Tools\Party.lua
 Tools\Radar.lua
+Tools\RadarSource.lua
+Tools\RadarPanel.lua
 Tools\Debug.lua
 Tools\Commands.lua
 Tools\Suite.lua
