@@ -555,14 +555,16 @@ end
 -- them has settled: see the loop). Called whenever a setting changes.
 function Radar.ApplyLive()
   if not frame then return end
+  local want = Radar.On() or unlocked
+  if want and leaving then finishLeave() end -- switched on again in the middle of the shatter
+  if not want and visible and not leaving then startLeave() end -- before the frame is hidden: the shatter is played on it
   local size = Radar.Size()
   frame:SetSize(size, size)
   frame:SetAlpha(Radar.Alpha())
   frame:EnableMouse(unlocked)
   frame.box:SetShown(unlocked)
   frame.label:SetText(unlocked and "radar: drag me with the left button, then /gn radar lock" or "")
-  frame:SetShown(Radar.On() or unlocked or leaving ~= nil)
-  if leaving and (Radar.On() or unlocked) then finishLeave() end -- switched on again in the middle of the shatter
+  frame:SetShown(want or leaving ~= nil)
   for _, cell in pairs(cells) do
     cell.fillF:SetAlpha(Radar.Fill())
     cell.slopeF:SetAlpha(Radar.Slopes())
@@ -573,16 +575,14 @@ function Radar.ApplyLive()
   frame.cone:SetSize(cone, cone)
   if not leaving then frame.cone:SetAlpha(Radar.Cone()) end
   frame.cone:SetShown(Radar.Cone() > 0)
-  if not (Radar.On() or unlocked) and not leaving then
-    if visible then
-      startLeave()
-    else
-      trim(routePool, 0)
-      routeAt = nil
-      reset()
-    end
+  if not want and not leaving then
+    trim(routePool, 0)
+    routeAt = nil
+    reset()
   end
 end
+-- The radar's frame, for the tests.
+function Radar.Frame() return frame end
 Radar.Apply = Radar.ApplyLive
 -- Puts the mask on every texture or takes it off (the fade setting changed).
 function Radar.ApplyFade()
