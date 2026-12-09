@@ -3323,6 +3323,15 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
     if tl then local _, _, cz = GN.Mesh.Centre(tl, p); n = n + 1; if cz > high then high = cz end end
   end
   t.check(n > 50 and high > 33.4 + 3.5, "the surface connected to you runs up a slope past the old 3.5 yd band", n .. " polygons, up to z " .. format("%.0f", high))
+  -- a gap in the data between two tiles is not a wall: Arathi at 49.8, 40.0, where the polygons of two tiles meet at y = -2666.67 without a link
+  local clean = GN.Overlay.Edges(0, -1092, -2661, 80, false, nil)
+  local seams = GN.Overlay.Edges(0, -1092, -2661, 80, false, nil, nil, true)
+  local function onBorder(list)
+    local n = 0
+    for _, e in ipairs(list) do if math.abs(e[2] - e[4]) < 0.05 and math.abs(e[2] + 1600 / 3 * 5) < 0.1 then n = n + 1 end end
+    return n
+  end
+  t.check(onBorder(seams) > onBorder(clean) and #clean < #seams, "an outline edge on a tile border with ground across it is left out of the radar's walls and kept in the mesh view's", onBorder(clean) .. " against " .. onBorder(seams))
   local roof = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false, 97)
   local cave = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false, 21)
   t.check(#roof > 0 and #cave > 0 and roof ~= cave, "the hilltop and the cave under it give their own walls", #roof .. " and " .. #cave)
