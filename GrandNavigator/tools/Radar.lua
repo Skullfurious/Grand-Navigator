@@ -43,7 +43,9 @@ Radar.FLOOR_GAP, Radar.FLOOR_SECONDS = 40, 1   -- another floor: this many yards
 Radar.RETRY_SECONDS = 5          -- a failed job is not started again for this long
 Radar.MAX_ROUTE = 400            -- route segments drawn
 Radar.PLACE_EVERY = 25           -- rectangles placed between two checks of the frame budget
-Radar.ROUTE_YARDS, Radar.ROUTE_SECONDS = 0.5, 0.5 -- the route is placed again after this much walking, or this long
+Radar.ROUTE_YARDS, Radar.ROUTE_SECONDS = 3, 0.5   -- the route is placed again after this much walking, or this long (it slides with the map in between)
+Radar.LEAD_YARDS = 60            -- a route whose first point is this near you starts at you
+Radar.MAX_LEAD = 6               -- live first legs (from you to the route) drawn
 Radar.REBASE_YARDS = 2500        -- the fields hang from a point; when you are this far from it the point is moved to you
 Radar.DEFAULT_PLACE = { "CENTER", "CENTER", 0, 0 }
 Radar.COLOR = { 0.82, 0.93, 1 }  -- the fill and the walls: one solid colour
@@ -207,9 +209,15 @@ local state = {}             -- what the cells are for: map, key, z, scale, and 
 local epoch                  -- the walkable ground: { map, x, y, surface }
 local job, failedAt
 local routePool = { n = 0, tex = {} }
+local leadPool = { n = 0, tex = {} }   -- the first leg of each route, from you to its second point, placed again every frame
+local leadsN = 0
+local routeSt = {}                    -- where the route was laid out around, as a world frame's state: ox, oy, scale
+local leads = {}                     -- what the first legs are drawn from: { x, y, color } in world yards
+local routeWorld                     -- the frame the route hangs from; it slides and zooms like a world frame
+local routeSlid                      -- where it was put last (see slide)
 local unlocked = false
 local acc, routeAcc = 0, 0
-local routeAt                -- where the route was placed: { map, x, y }
+local routeAt                -- where the route was placed: { map, x, y, scale }
 local last                   -- the last position seen
 local vx, vy = 0, 0          -- yards a second
 local slid                   -- where the world frame was put last: { x, y }
@@ -333,7 +341,11 @@ local function build()
     worlds[i]:SetPoint("CENTER", frame, "CENTER", 0, 0)
   end
   world = worlds[1]
-  routePool.parent, routePool.anchor, routePool.max, routePool.color = frame, frame, Radar.MAX_ROUTE, { 1, 0.82, 0.22 }
+  routeWorld = CreateFrame("Frame", nil, frame)
+  routeWorld:SetSize(1, 1)
+  routeWorld:SetPoint("CENTER", frame, "CENTER", 0, 0)
+  routePool.parent, routePool.anchor, routePool.max, routePool.color = routeWorld, routeWorld, Radar.MAX_ROUTE, { 1, 0.82, 0.22 }
+  leadPool.parent, leadPool.anchor, leadPool.max, leadPool.color = frame, frame, Radar.MAX_LEAD, { 1, 0.82, 0.22 }
   frame.arrow = frame:CreateTexture(nil, "OVERLAY", nil, 4)
   frame.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
   frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
@@ -562,6 +574,7 @@ local function startLeave()
   if dur <= 0 or not any then finishLeave() return end
   leaving = { t = 0, dur = dur }
   trim(routePool, 0)
+  trim(leadPool, 0)
   routeAt = nil
   for _, cell in pairs(cells) do
     if cell.ready then
@@ -625,6 +638,7 @@ function Radar.ApplyLive()
   frame.cone:SetShown(Radar.Cone() > 0)
   if not want and not leaving then
     trim(routePool, 0)
+    trim(leadPool, 0)
     routeAt = nil
     reset()
   end
@@ -643,6 +657,7 @@ function Radar.ApplyFade()
     end
   end
   for _, t in ipairs(routePool.tex) do mask(t) end
+  for _, t in ipairs(leadPool.tex) do mask(t) end
 end
 
 -- Lets the radar be dragged (and shows it even when it is off); lock puts it back to click-through.
@@ -662,38 +677,64 @@ function Radar.Reset()
 end
 
 -- The route ---------------------------------------------------------------------------------------------------------------------------
--- Places the routes the source gives, around the player at (wx, wy): a few dozen segments, so they may move with every step. A segment is cut to the square (a
--- route of thousands of yards must not become a rectangle of thousands of pixels).
+-- Where a segment from (ax, ay) to (bx, by) (pixels from the middle) lies inside the square of half-side `half`: the two fractions of the way along it, or nothing
+-- when it lies outside (a route of thousands of yards must not become a rectangle of thousands of pixels). Liang-Barsky, no allocation.
+local function clip(ax, ay, bx, by, half)
+  local t0, t1, dx, dy = 0, 1, bx - ax, by - ay
+  for side = 1, 4 do
+    local p, q
+    if side == 1 then p, q = -dx, ax + half elseif side == 2 then p, q = dx, half - ax elseif side == 3 then p, q = -dy, ay + half else p, q = dy, half - ay end
+    if p == 0 then
+      if q < 0 then return nil end
+    else
+      local r = q / p
+      if p < 0 then
+        if r > t1 then return nil end
+        if r > t0 then t0 = r end
+      else
+        if r < t0 then return nil end
+        if r < t1 then t1 = r end
+      end
+    end
+  end
+  return t0, t1
+end
+-- A route's colour: the one it names when it is three numbers, else the default.
+local function routeColor(route)
+  local color = route.color
+  if type(color) ~= "table" or type(color[1]) ~= "number" or type(color[2]) ~= "number" or type(color[3]) ~= "number" then return Radar.ROUTE_COLOR end
+  return color
+end
+-- Places the routes the source gives on the route frame, in pixels from the player's place at (wx, wy) now: a few dozen segments, cut to the square with a margin
+-- for the walking until the next time. The frame slides with the map, so the routes stay on the ground between two calls. The first leg of a route that starts
+-- at you (from its first point to its second) is left out and kept in `leads`, drawn from your live place.
 local function paintRoute(src, map, wx, wy)
   routePool.n = 0
-  local half, scale, u = Radar.Size() / 2 + 20, Radar.Scale(), pixel()
+  leadsN = 0
+  local scale, u = Radar.Scale(), pixel()
+  local half = Radar.Size() / 2 + 20 + Radar.ROUTE_YARDS * scale
+  routeSt.ox, routeSt.oy, routeSt.scale = wx, wy, scale
   for _, route in ipairs(src.Routes(map) or {}) do
     local pts = route.points
     if type(pts) == "table" then
       for i = 1, #pts - 1 do
         local a, b = pts[i], pts[i + 1]
         if not (a.kind == "drop" and b.kind == "land") then
-          local ax, ay = Radar.Project(a.x - wx, a.y - wy, scale)
-          local bx, by = Radar.Project(b.x - wx, b.y - wy, scale)
-          if ax and bx then
-            -- Liang-Barsky against the square, without allocating
-            local t0, t1, dx, dy, ok = 0, 1, bx - ax, by - ay, true
-            for k = 1, 4 do
-              local p, q
-              if k == 1 then p, q = -dx, ax + half elseif k == 2 then p, q = dx, half - ax elseif k == 3 then p, q = -dy, ay + half else p, q = dy, half - ay end
-              if p == 0 then
-                if q < 0 then ok = false break end
-              else
-                local r = q / p
-                if p < 0 then if r > t1 then ok = false break end if r > t0 then t0 = r end
-                else if r < t0 then ok = false break end if r < t1 then t1 = r end end
+          if i == 1 and leadsN < Radar.MAX_LEAD and GN.GoodXY(a.x, a.y) and GN.GoodXY(b.x, b.y) and (a.x - wx) ^ 2 + (a.y - wy) ^ 2 < Radar.LEAD_YARDS ^ 2 then
+            leadsN = leadsN + 1
+            local lead = leads[leadsN] or {}
+            leads[leadsN] = lead
+            lead.x, lead.y, lead.color = b.x, b.y, routeColor(route)
+          else
+            local ax, ay = Radar.Project(a.x - wx, a.y - wy, scale)
+            local bx, by = Radar.Project(b.x - wx, b.y - wy, scale)
+            if ax and bx then
+              local t0, t1 = clip(ax, ay, bx, by, half)
+              if t0 then
+                local dx, dy = bx - ax, by - ay
+                routePool.want = routeColor(route)
+                segment(routePool, ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1, Radar.ROUTE_PIXELS, u)
               end
-            end
-            if ok then
-              local color = route.color
-              if type(color) ~= "table" or type(color[1]) ~= "number" or type(color[2]) ~= "number" or type(color[3]) ~= "number" then color = Radar.ROUTE_COLOR end
-              routePool.want = color
-              segment(routePool, ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1, Radar.ROUTE_PIXELS, u)
             end
           end
         end
@@ -702,12 +743,31 @@ local function paintRoute(src, map, wx, wy)
   end
   trim(routePool, routePool.n)
 end
+-- Draws the first legs from the player's live place (wx, wy) to where each route's second point is: a few segments, every frame.
+local function paintLeads(wx, wy)
+  leadPool.n = 0
+  local scale, u = Radar.Scale(), pixel()
+  local half = Radar.Size() / 2 + 20
+  for i = 1, leadsN do
+    local lead = leads[i]
+    local bx, by = Radar.Project(lead.x - wx, lead.y - wy, scale)
+    if bx then
+      local t0, t1 = clip(0, 0, bx, by, half)
+      if t0 then
+        leadPool.want = lead.color
+        segment(leadPool, bx * t0, by * t0, bx * t1, by * t1, Radar.ROUTE_PIXELS, u)
+      end
+    end
+  end
+  trim(leadPool, leadPool.n)
+end
 
 -- The frame loop --------------------------------------------------------------------------------------------------------------------
 hide = function()
   frame.arrow:Hide()
   frame.cone:Hide()
   trim(routePool, 0)
+  trim(leadPool, 0)
   routeAt, last = nil, nil
   worlds[1]:Hide()
   worlds[2]:Hide()
@@ -828,11 +888,13 @@ local function update(dt)
       cell.field:SetAlpha(cell.fade)
     end
   end
-  if not routeAt or routeAcc >= Radar.ROUTE_SECONDS or routeAt[1] ~= map or sqrt((routeAt[2] - wx) ^ 2 + (routeAt[3] - wy) ^ 2) > Radar.ROUTE_YARDS then
+  if not routeAt or routeAcc >= Radar.ROUTE_SECONDS or routeAt[1] ~= map or routeAt[4] ~= Radar.Scale() or sqrt((routeAt[2] - wx) ^ 2 + (routeAt[3] - wy) ^ 2) > Radar.ROUTE_YARDS then
     routeAcc = 0
-    routeAt = { map, wx, wy }
+    routeAt = { map, wx, wy, Radar.Scale() }
     paintRoute(src, map, wx, wy)
   end
+  routeSlid = slide(routeWorld, routeSt, routeSlid, wx, wy, u)
+  paintLeads(wx, wy)
 end
 
 -- How many fill rectangles and wall segments are on the screen, how many route segments, how many cells are ready, and how many textures are masked of all made
@@ -840,7 +902,7 @@ end
 function Radar.Drawn()
   local fills, walls, ready = 0, 0, 0
   for _, cell in pairs(old and old.cells or cells) do if cell.ready then fills = fills + cell.fills.n + cell.slopes.n; walls = walls + cell.walls.n; ready = ready + 1 end end
-  return fills, walls, routePool.n, ready, counts.masked, counts.textures
+  return fills, walls, routePool.n + leadPool.n, ready, counts.masked, counts.textures
 end
 
 function Radar.Start()
