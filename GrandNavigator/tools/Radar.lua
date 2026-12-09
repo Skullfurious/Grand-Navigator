@@ -107,6 +107,12 @@ function Radar.Detail() return Radar.Get("detail") end
 function Radar.Slopes() return Radar.Get("slopes") end
 function Radar.Cone() return Radar.Get("cone") end
 function Radar.Arrow() return floor(Radar.Get("arrow") + 0.5) end
+-- Zooms the radar one step in (dir above 0) or out (below 0): the scale times 1.2 either way, kept in its range and saved. Returns the scale in force, or false and
+-- a reason for a direction that is not a number.
+function Radar.Zoom(dir)
+  if type(dir) ~= "number" or not GN.Finite(dir) or dir == 0 then return false, "not a direction" end
+  return Radar.Set("scale", Radar.Get("scale") * (dir > 0 and 1.2 or 1 / 1.2))
+end
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end

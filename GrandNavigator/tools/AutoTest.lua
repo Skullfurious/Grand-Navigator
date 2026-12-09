@@ -101,7 +101,7 @@ end
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
 local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true,
-  GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
+  GetBindingKey = true, IsKeyDown = true, SetOverrideBinding = true, ClearOverrideBindings = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
@@ -2288,7 +2288,7 @@ def("options", "floor memory: the floor of the last session is used after a relo
 end)
 
 def("options", "key bindings: every binding in Bindings.xml has a name and a command", function(t)
-  local words = { stop = true, pin = true, corpse = true, style = true, tracker = true, radar = true }
+  local words = { stop = true, pin = true, corpse = true, style = true, tracker = true, radar = true, radar_zoomin = true, radar_zoomout = true }
   for word in pairs(words) do
     local label = _G["BINDING_NAME_GRANDNAVIGATOR_" .. word:upper()]
     t.check(type(label) == "string" and label ~= "", word .. " has a name in the key bindings window", tostring(label))
@@ -2309,6 +2309,30 @@ def("options", "key bindings: every binding in Bindings.xml has a name and a com
   t.check(R.On(), "the radar binding shows the radar")
   GrandNavigator_Binding("radar")
   t.check(not R.On(), "and hides it again")
+  -- held with the wheel: the wheel zooms and the release does not toggle; a tap toggles
+  local overrides, cleared = {}, 0
+  swap(t, "SetOverrideBinding", function(owner, pri, key, action) overrides[key] = action end)
+  swap(t, "ClearOverrideBindings", function() cleared = cleared + 1; overrides = {} end)
+  swap(t, "GetBindingKey", function() return "`" end)
+  swap(t, "IsKeyDown", function() return true end)
+  R.SetOn(true)
+  local before = R.Scale()
+  GrandNavigator_Binding("radar", "down")
+  t.check(overrides.MOUSEWHEELUP == "GRANDNAVIGATOR_RADAR_ZOOMIN" and overrides.MOUSEWHEELDOWN == "GRANDNAVIGATOR_RADAR_ZOOMOUT", "holding the key binds the wheel to the zoom")
+  GrandNavigator_Binding("zoomin")
+  t.check(R.Scale() > before, "the wheel up zooms in", before .. " to " .. R.Scale())
+  GrandNavigator_Binding("zoomout"); GrandNavigator_Binding("zoomout")
+  t.check(R.Scale() < before, "and the wheel down zooms out")
+  GrandNavigator_Binding("radar", "up")
+  t.check(R.On() and cleared == 1 and next(overrides) == nil, "letting go after zooming leaves the radar as it was and gives the wheel back")
+  GrandNavigator_Binding("radar", "down"); GrandNavigator_Binding("radar", "up")
+  t.check(not R.On() and cleared == 2, "a tap hides the radar")
+  GrandNavigator_Binding("radar", "up")
+  t.check(not R.On(), "a release with no press does nothing")
+  R.Set("scale", 5)
+  t.check(R.Zoom(1) == 6 and R.Zoom(-1) == 5 and not R.Zoom(0) and not R.Zoom("x") and R.Zoom(math.huge) ~= nil, "a zoom step is 1.2 times, kept in range")
+  R.Set("scale", 5)
+  R.SetOn(false)
   -- the first-run default for the ` key
   local opts, bound, saved = GN.DB().opts, {}, 0
   local keep = opts.radarKeyDone
@@ -3378,7 +3402,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
-    { "Radar", GN.Radar, { "Get", "Set", "SetSource", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
+    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
     { "RadarSource", GN.RadarSource, { "Surface", "Walls", "Blocked", "Rects", "Routes" } },
   }) do
     for _, fname in ipairs(spec[3]) do

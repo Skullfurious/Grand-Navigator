@@ -353,13 +353,68 @@ BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
 BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
 BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
 BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
-BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar"
+BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold and turn the mouse wheel to zoom it)"
+BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMIN = "Grand Navigator: zoom the radar in"
+BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMOUT = "Grand Navigator: zoom the radar out"
 Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
-function GrandNavigator_Binding(word)
+-- The radar key: a tap shows or hides the radar; held, the mouse wheel zooms it (the wheel is bound to the zoom bindings only while the key is down, and the
+-- release then does not toggle). `state` is "down" or "up" from the key (runOnUp), nil for a plain call, which toggles. The wheel is bound out of combat only, the
+-- client refusing it in combat; a check every 0.1 s lets go when the key is no longer down (the release can be lost to a window change).
+local radarHeld, radarWheeled, radarOwner
+local function radarRelease()
+  radarHeld = false
+  local clear = GN.Global("ClearOverrideBindings")
+  if radarOwner and clear then pcall(clear, radarOwner) end
+  if radarOwner then radarOwner:SetScript("OnUpdate", nil) end
+end
+local function radarKeyStillDown()
+  local keys, isDown = GN.Global("GetBindingKey"), GN.Global("IsKeyDown")
+  if not (keys and isDown) then return true end
+  local ok, a, b = pcall(keys, "GRANDNAVIGATOR_RADAR")
+  if not ok then return true end
+  for _, k in ipairs({ a or false, b or false }) do
+    if k then
+      local ok2, down = pcall(isDown, k)
+      if not ok2 or down then return true end
+    end
+  end
+  return false
+end
+function Goals.RadarKey(state)
+  if state == "down" then
+    radarHeld, radarWheeled = true, false
+    local set = GN.Global("SetOverrideBinding")
+    if not radarOwner and CreateFrame then radarOwner = CreateFrame("Frame") end
+    if set and radarOwner and GN.Env.inCombat() ~= true then
+      pcall(set, radarOwner, false, "MOUSEWHEELUP", "GRANDNAVIGATOR_RADAR_ZOOMIN")
+      pcall(set, radarOwner, false, "MOUSEWHEELDOWN", "GRANDNAVIGATOR_RADAR_ZOOMOUT")
+      local since = 0
+      radarOwner:SetScript("OnUpdate", GN.Timed("radar key", function(_, dt)
+        since = since + dt
+        if since >= 0.1 then
+          since = 0
+          if not radarKeyStillDown() then radarWheeled = true; radarRelease() end -- lost release: no toggle
+        end
+      end))
+    end
+  elseif state == "up" then
+    if radarHeld then
+      local wheeled = radarWheeled
+      radarRelease()
+      if not wheeled and GN.Radar then GN.Radar.SetOn(not GN.Radar.On()) end
+    end
+  elseif GN.Radar then
+    GN.Radar.SetOn(not GN.Radar.On())
+  end
+end
+function GrandNavigator_Binding(word, state)
   if word == "tracker" then
     GN.Cmd("tracker " .. (Goals.TrackerOn() and "off" or "on"))
   elseif word == "radar" then
-    if GN.Radar then GN.Radar.SetOn(not GN.Radar.On()) end
+    Goals.RadarKey(state)
+  elseif word == "zoomin" or word == "zoomout" then
+    radarWheeled = true
+    if GN.Radar and GN.Radar.On() then GN.Radar.Zoom(word == "zoomin" and 1 or -1) end
   elseif Goals.BINDINGS[word] then
     GN.Cmd(Goals.BINDINGS[word])
   end
