@@ -101,7 +101,7 @@ end
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
 local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true,
-  GetBindingKey = true, IsKeyDown = true, SetOverrideBinding = true, ClearOverrideBindings = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
+  GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
@@ -2310,23 +2310,21 @@ def("options", "key bindings: every binding in Bindings.xml has a name and a com
   GrandNavigator_Binding("radar")
   t.check(not R.On(), "and hides it again")
   -- held with the wheel: the wheel zooms and the release does not toggle; a tap toggles
-  local overrides, cleared = {}, 0
-  swap(t, "SetOverrideBinding", function(owner, pri, key, action) overrides[key] = action end)
-  swap(t, "ClearOverrideBindings", function() cleared = cleared + 1; overrides = {} end)
   swap(t, "GetBindingKey", function() return "`" end)
   swap(t, "IsKeyDown", function() return true end)
   R.SetOn(true)
   local before = R.Scale()
+  t.check(not GN.Goals.RadarWheel(1), "the wheel does nothing while the key is up")
   GrandNavigator_Binding("radar", "down")
-  t.check(overrides.MOUSEWHEELUP == "GRANDNAVIGATOR_RADAR_ZOOMIN" and overrides.MOUSEWHEELDOWN == "GRANDNAVIGATOR_RADAR_ZOOMOUT", "holding the key binds the wheel to the zoom")
-  GrandNavigator_Binding("zoomin")
+  t.check(GN.Goals.RadarWheelShown(), "holding the key puts the wheel frame up")
+  GN.Goals.RadarWheel(1)
   t.check(R.Scale() > before, "the wheel up zooms in", before .. " to " .. R.Scale())
-  GrandNavigator_Binding("zoomout"); GrandNavigator_Binding("zoomout")
-  t.check(R.Scale() < before, "and the wheel down zooms out")
+  GN.Goals.RadarWheel(-1); GN.Goals.RadarWheel(-1)
+  t.check(R.Scale() < before and not GN.Goals.RadarWheel(0) and not GN.Goals.RadarWheel("x") and not GN.Goals.RadarWheel(0 / 0), "and the wheel down zooms out; a bad notch does nothing")
   GrandNavigator_Binding("radar", "up")
-  t.check(R.On() and cleared == 1 and next(overrides) == nil, "letting go after zooming leaves the radar as it was and gives the wheel back")
+  t.check(R.On() and not GN.Goals.RadarWheelShown(), "letting go after zooming leaves the radar as it was and puts the wheel frame down")
   GrandNavigator_Binding("radar", "down"); GrandNavigator_Binding("radar", "up")
-  t.check(not R.On() and cleared == 2, "a tap hides the radar")
+  t.check(not R.On(), "a tap hides the radar")
   GrandNavigator_Binding("radar", "up")
   t.check(not R.On(), "a release with no press does nothing")
   R.Set("scale", 5)
