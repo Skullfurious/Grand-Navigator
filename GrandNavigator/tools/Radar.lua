@@ -62,12 +62,13 @@ Radar.NUMBERS = {
   walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Wall lines (0 = off)" },
   slopes = { "radarSlopes", 0, 1, 0.5, 2, 0.05, "Steep slopes (0 = off)" },
   detail = { "radarDetail", 1, 4, 2, 1, 0.5, "Fill detail (yards a sample)" },
-  arrow = { "radarArrow", 16, 120, 44, 0, 2, "Your arrow (pixels)" },
-  cone = { "radarCone", 0, 1, 0.6, 2, 0.05, "Cone of vision (0 = off)" },
+  arrow = { "radarArrow", 16, 120, 64, 0, 2, "Your arrow (pixels)" },
+  cone = { "radarCone", 0, 1, 0.9, 2, 0.05, "Cone of vision (0 = off)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
 Radar.ORDER = { "scale", "size", "alpha", "fill", "walls", "slopes", "detail", "arrow", "cone", "decay" }
-Radar.CONE_YARDS = 14             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
+Radar.CONE_YARDS = 30             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
+Radar.RIM = 1.3                  -- the black outline behind your arrow is this much larger than it
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
 
 local function opts() return GN.DB().opts end
@@ -352,9 +353,14 @@ local function build()
   routeWorld:SetPoint("CENTER", frame, "CENTER", 0, 0)
   routePool.parent, routePool.anchor, routePool.max, routePool.color = routeWorld, routeWorld, Radar.MAX_ROUTE, { 1, 0.82, 0.22 }
   leadPool.parent, leadPool.anchor, leadPool.max, leadPool.color = frame, frame, Radar.MAX_LEAD, { 1, 0.82, 0.22 }
+  frame.arrowRim = frame:CreateTexture(nil, "OVERLAY", nil, 3) -- a black copy of the arrow behind it, a little larger: an outline that shows on pale ground
+  frame.arrowRim:SetTexture("Interface\\Minimap\\MinimapArrow")
+  frame.arrowRim:SetVertexColor(0, 0, 0, 1)
+  frame.arrowRim:SetPoint("CENTER")
   frame.arrow = frame:CreateTexture(nil, "OVERLAY", nil, 4)
   frame.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
   frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
+  frame.arrowRim:SetSize(Radar.Arrow() * Radar.RIM, Radar.Arrow() * Radar.RIM)
   frame.arrow:SetPoint("CENTER")
   frame.cone = frame:CreateTexture(nil, "OVERLAY", nil, 3)
   frame.cone:SetTexture(Radar.CONE)
@@ -566,6 +572,7 @@ end
 local function finishLeave()
   leaving = nil
   frame.arrow:SetAlpha(1)
+  frame.arrowRim:SetAlpha(1)
   frame.cone:SetAlpha(Radar.Cone())
   hide()
   reset()
@@ -614,6 +621,7 @@ local function stepLeave(step)
   end
   local a = max(0, 1 - t / dur)
   frame.arrow:SetAlpha(a)
+  frame.arrowRim:SetAlpha(a)
   frame.cone:SetAlpha(a * Radar.Cone())
   if t >= dur then finishLeave() end
 end
@@ -640,7 +648,8 @@ function Radar.ApplyLive()
     end
   end
   frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
-  local cone = max(Radar.Arrow() * 2, Radar.CONE_YARDS * Radar.Scale() * 2)
+  frame.arrowRim:SetSize(Radar.Arrow() * Radar.RIM, Radar.Arrow() * Radar.RIM)
+  local cone = min(Radar.Size(), max(Radar.Arrow() * 3, Radar.CONE_YARDS * Radar.Scale() * 2))
   frame.cone:SetSize(cone, cone)
   if not leaving then frame.cone:SetAlpha(Radar.Cone()) end
   frame.cone:SetShown(Radar.Cone() > 0)
@@ -773,6 +782,7 @@ end
 -- The frame loop --------------------------------------------------------------------------------------------------------------------
 hide = function()
   frame.arrow:Hide()
+  frame.arrowRim:Hide()
   frame.cone:Hide()
   trim(routePool, 0)
   trim(leadPool, 0)
@@ -809,9 +819,11 @@ local function update(dt)
   visible = true
   if old then old.world:Show() else world:Show() end
   frame.arrow:Show()
+  frame.arrowRim:Show()
   local face = src.Facing()
   if not GN.GoodNumber(face) then face = 0 end
   frame.arrow:SetRotation(face)
+  frame.arrowRim:SetRotation(face)
   if Radar.Cone() > 0 then frame.cone:Show(); frame.cone:SetRotation(face) end
   local u = pixel(step)
   if not (type(z) == "number" and GN.GoodNumber(z)) then z = nil end

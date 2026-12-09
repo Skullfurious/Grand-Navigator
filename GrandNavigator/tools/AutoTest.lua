@@ -3335,7 +3335,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
   opts.radar, opts.radarFade, opts.radarShatter = nil, nil, nil
-  t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2 and R.Slopes() == 0.5 and R.Arrow() == 44 and R.Cone() == 0.6 and R.Decay() == 0.8, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, slopes 0.5, detail 2, arrow 44, cone 0.6")
+  t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2 and R.Slopes() == 0.5 and R.Arrow() == 64 and R.Cone() == 0.9 and R.Decay() == 0.8, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, slopes 0.5, detail 2, arrow 64, cone 0.9")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 5) == 5 and opts.radarScale == nil, "the default is not saved")
   t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("detail", 1.26) == 1.3, "a number is rounded to the decimals its setting has")
