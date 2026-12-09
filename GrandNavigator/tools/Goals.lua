@@ -300,6 +300,32 @@ GN.On("PLAYER_UNGHOST", onLife)
 
 GN.On("PLAYER_LOGIN", Goals.Apply)
 
+-- The first time, gives the radar's key binding the ` key (tilde) when that key has no action of its own; after that the key is the player's to change in Key
+-- Bindings > AddOns > Grand Navigator, and it is not set again (radarKeyDone). Returns "set", "taken" (the key already does something), "failed" or "later" (in
+-- combat, or the client lacks the functions); the first three are told to the player in chat.
+function Goals.DefaultRadarKey()
+  local opts = GN.DB().opts
+  if opts.radarKeyDone then return "done" end
+  local get, set, save, which = GN.Global("GetBindingAction"), GN.Global("SetBinding"), GN.Global("SaveBindings"), GN.Global("GetCurrentBindingSet")
+  if not (get and set and save and which) or GN.Env.inCombat() == true then return "later" end
+  opts.radarKeyDone = true
+  local ok, action = pcall(get, "`")
+  if ok and action and action ~= "" then
+    GN.Print("radar key: the ` key already does %s, so it was left alone; bind the radar in Key Bindings > AddOns > Grand Navigator", tostring(action))
+    return "taken"
+  end
+  local ok2, done = pcall(set, "`", "GRANDNAVIGATOR_RADAR")
+  if ok2 and done then
+    local ok3, bindingSet = pcall(which)
+    if ok3 then pcall(save, bindingSet) end -- if saving fails the key still works this session; the client says nothing more
+    GN.Print("radar: the ` key shows or hides the radar (change it in Key Bindings > AddOns > Grand Navigator)")
+    return "set"
+  end
+  GN.Print("radar key: the client would not bind the ` key (it may be the console key); bind the radar in Key Bindings > AddOns > Grand Navigator")
+  return "failed"
+end
+GN.On("PLAYER_LOGIN", function() Goals.DefaultRadarKey() end)
+
 -- /way for those who have no other add-on using it (TomTom keeps its own).
 GN.On("PLAYER_LOGIN", function()
   if SlashCmdList and not SlashCmdList["GRANDNAVIGATORWAY"] then
@@ -327,10 +353,13 @@ BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
 BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
 BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
 BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
+BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar"
 Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
 function GrandNavigator_Binding(word)
   if word == "tracker" then
     GN.Cmd("tracker " .. (Goals.TrackerOn() and "off" or "on"))
+  elseif word == "radar" then
+    if GN.Radar then GN.Radar.SetOn(not GN.Radar.On()) end
   elseif Goals.BINDINGS[word] then
     GN.Cmd(Goals.BINDINGS[word])
   end

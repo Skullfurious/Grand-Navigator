@@ -101,6 +101,7 @@ end
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
 local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true,
+  GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
@@ -2287,7 +2288,7 @@ def("options", "floor memory: the floor of the last session is used after a relo
 end)
 
 def("options", "key bindings: every binding in Bindings.xml has a name and a command", function(t)
-  local words = { stop = true, pin = true, corpse = true, style = true, tracker = true }
+  local words = { stop = true, pin = true, corpse = true, style = true, tracker = true, radar = true }
   for word in pairs(words) do
     local label = _G["BINDING_NAME_GRANDNAVIGATOR_" .. word:upper()]
     t.check(type(label) == "string" and label ~= "", word .. " has a name in the key bindings window", tostring(label))
@@ -2301,6 +2302,32 @@ def("options", "key bindings: every binding in Bindings.xml has a name and a com
   t.check(not G.TrackerOn(), "the tracker binding hides the line")
   GrandNavigator_Binding("tracker")
   t.check(G.TrackerOn(), "and shows it again")
+  local R, was = GN.Radar, GN.Radar.On()
+  t.cleanup(function() GN.Radar.SetOn(was) end)
+  R.SetOn(false)
+  GrandNavigator_Binding("radar")
+  t.check(R.On(), "the radar binding shows the radar")
+  GrandNavigator_Binding("radar")
+  t.check(not R.On(), "and hides it again")
+  -- the first-run default for the ` key
+  local opts, bound, saved = GN.DB().opts, {}, 0
+  local keep = opts.radarKeyDone
+  t.cleanup(function() opts.radarKeyDone = keep end)
+  swap(t, "GetBindingAction", function(key) return bound[key] or "" end)
+  swap(t, "SetBinding", function(key, action) bound[key] = action; return 1 end)
+  swap(t, "SaveBindings", function() saved = saved + 1 end)
+  swap(t, "GetCurrentBindingSet", function() return 1 end)
+  opts.radarKeyDone = nil
+  t.check(GN.Goals.DefaultRadarKey() == "set" and bound["`"] == "GRANDNAVIGATOR_RADAR" and saved == 1 and opts.radarKeyDone == true, "the ` key is bound to the radar the first time and saved")
+  t.check(GN.Goals.DefaultRadarKey() == "done" and saved == 1, "and not again")
+  opts.radarKeyDone, bound["`"] = nil, "TOGGLEWORLDMAP"
+  t.check(GN.Goals.DefaultRadarKey() == "taken" and bound["`"] == "TOGGLEWORLDMAP", "a key that already does something is left alone")
+  opts.radarKeyDone, bound["`"] = nil, nil
+  swap(t, "SetBinding", function() return nil end)
+  t.check(GN.Goals.DefaultRadarKey() == "failed", "a refused binding is reported")
+  swap(t, "SetBinding", function() error("boom") end)
+  opts.radarKeyDone = nil
+  t.check(GN.Goals.DefaultRadarKey() == "failed", "an error from the client is caught")
   local n = 0
   local old = GN.Cmd
   GN.Cmd = function(line) n = n + 1 end

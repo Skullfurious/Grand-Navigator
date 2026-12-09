@@ -83,6 +83,7 @@ A setting equal to its default is removed from the file.
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |
 | `arrive`, `tolerance` | `/gn arrive`, `/gn tolerance` | Yards. |
 | `corpseAuto` | `/gn corpse auto` | `false` when the automatic corpse route is off. |
+| `radarKeyDone` | the first login after the radar binding was added | `true` once the ` key was offered to the radar (bound when it had no action); it is not set again, so the key stays the player's to change in Key Bindings. |
 | `tracker` | `/gn tracker` | `false` when the tracker line is hidden. |
 | `quest`, `questSource` | `/gn quest` | `false` when quest following is off; `native` or `questie` when forced. |
 | `draft`, `test` | test mode | The waypoint draft and test-mode switches (cliffs, drops, noWater). |
