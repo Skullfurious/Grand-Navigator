@@ -57,9 +57,8 @@ local function radarItems()
   end
   return {
     { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end },
-    { kind = "check", text = "Turn it with you (north up when off)", get = function() return R.Rotate() end, set = function() R.SetRotate(not R.Rotate()) end },
     { kind = "sub", text = "Style", items = styles },
-    { kind = "sub", text = "Zoom", items = radios({ 1.5, 2.5, 4, 6 }, R.Scale, R.SetScale, function(v) return string.format("%g pixels a yard", v) end) },
+    { kind = "sub", text = "Zoom", items = radios({ 3, 5, 8, 12 }, R.Scale, R.SetScale, function(v) return string.format("%g pixels a yard", v) end) },
     { kind = "sub", text = "Opacity", items = radios({ 0.3, 0.5, 0.7, 1 }, R.Alpha, R.SetAlpha, function(v) return string.format("%d%%", v * 100) end) },
     { kind = "sub", text = "Size", items = radios({ 400, 700, 1000, 1400 }, R.Size, R.SetSize, function(v) return string.format("%d pixels", v) end) },
     { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return R.Unlocked() end, set = function() R.Unlock(not R.Unlocked()) end },

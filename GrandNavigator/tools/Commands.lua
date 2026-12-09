@@ -133,7 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  radar [on|off|scale N|alpha N|size N|style walls|mesh|rotate on|off|unlock|lock|reset]   a see-through map of the walls around you over the game view, kept centred on you")
+  P("  radar [on|off|scale N|alpha N|size N|style walls|mesh|unlock|lock|reset]   a see-through map of the walls around you over the game view, kept centred on you")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
@@ -383,13 +383,10 @@ function C.radar(args)
     for _, e in ipairs(R.STYLES) do names[#names + 1] = e[1] end
     if rest ~= "" and not R.SetStyle(rest) then return P("radar: styles are %s", table.concat(names, ", ")) end
     return P("radar: style is %s (/gn radar style %s)", R.Style(), table.concat(names, "|"))
-  elseif v == "rotate" then
-    if rest == "on" or rest == "off" then R.SetRotate(rest == "on") end
-    return P("radar: it %s (/gn radar rotate on|off)", R.Rotate() and "turns with you" or "keeps north up")
   elseif v == "unlock" then R.Unlock(true); return P("radar: drag it where you want it, then /gn radar lock")
   elseif v == "lock" then R.Unlock(false)
   elseif v == "reset" then R.Reset(); return P("radar: back in the middle of the screen") end
-  P("radar: the radar is %s (/gn radar on|off|scale N|alpha N|size N|style|rotate|unlock|lock|reset)", R.On() and "on" or "off")
+  P("radar: the radar is %s (/gn radar on|off|scale N|alpha N|size N|style|unlock|lock|reset)", R.On() and "on" or "off")
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

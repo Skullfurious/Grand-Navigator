@@ -651,6 +651,45 @@ Mesh.LAYER_GAP = LAYER_GAP
 -- all = true also returns the nearest polygon of every other layer within snap yards, even when some polygon contains the point (a player next
 -- to a wall stands in the baked margin of their own layer, where only the layer below or above has a polygon under the exact point).
 Mesh.OFF_LAYER = 3 -- yards a height may differ from the polygons under a point before polygons nearby are looked at too
+-- The global id of polygon p of tile t (the id Mesh.Of takes).
+function Mesh.Gid(t, p) return t.idx * GID + p end
+
+-- The polygons walkable from the ones under (x, y), within R yards of it (by polygon centre), found through the links: the surface you stand on, sloped or
+-- not, without the floors above and below it. It starts from the layer nearest `z` when z is given, from every layer under the point otherwise. Returns a set
+-- of global ids, or nil when no polygon lies under the point. Cliff polygons are in the set but are not walked through. Yields through GN.Slice inside a job.
+function Mesh.Reach(map, x, y, z, R)
+  local layers = Mesh.Layers(Mesh.Candidates(map, x, y, nil, 1.5, true))
+  if #layers == 0 then return nil end
+  local from = layers
+  if z then
+    local best
+    for _, l in ipairs(layers) do if not best or abs(l.z - z) < abs(best.z - z) then best = l end end
+    from = { best }
+  end
+  local set, queue, head, R2 = {}, {}, 1, R * R
+  for _, l in ipairs(from) do
+    for _, c in ipairs(l.cands) do if not set[c.gid] then set[c.gid] = true; queue[#queue + 1] = c.gid end end
+  end
+  while head <= #queue do
+    local t, p = Mesh.Of(map, queue[head])
+    head = head + 1
+    if t and not Mesh.Cliff(t, p) then
+      for k = t.ls[p], t.ls[p + 1] - 1 do
+        local g = t.nb[k]
+        if not set[g] then
+          local nt, np = Mesh.Of(map, g)
+          if nt then
+            local cx, cy = Mesh.Centre(nt, np)
+            if (cx - x) ^ 2 + (cy - y) ^ 2 <= R2 then set[g] = true; queue[#queue + 1] = g end
+          end
+        end
+      end
+    end
+    if head % 64 == 0 then GN.Slice() end
+  end
+  return set
+end
+
 function Mesh.Candidates(map, x, y, z, snap, all)
   if not GN.GoodXY(x, y) then return {} end -- NaN, infinity or text would make the tile loop below endless
   snap = snap or 0

@@ -530,8 +530,9 @@ meshpool.ver = 0
 
 -- The polygon edges within R yards of (wx, wy): { x1, y1, x2, y2, colour, n = polygons sharing the edge, always, kind = "cliff" | "water" | "steep" | "other" |
 -- "walk" }. An edge only one polygon has is the outline of the walkable ground (a wall, a cliff foot, a shore); `tri` keeps every edge. `own` keeps only the polygons
--- within 3.5 yd of `floorZ`, the layer the player is on. At most 6000 edges.
-local function CollectEdges(map, wx, wy, R, floorZ, own, tri)
+-- within 3.5 yd of `floorZ`, the layer the player is on; `reach` (a set of global polygon ids, Mesh.Reach) keeps only those polygons instead. At most 6000 edges.
+-- Yields through GN.Slice inside a job.
+local function CollectEdges(map, wx, wy, R, floorZ, own, tri, reach)
   local recs, list = {}, {}
   local function add(x1, y1, z1, x2, y2, z2, col, always, kind)
     local a1, b1, a2, b2 = floor(x1 * 16 + 0.5), floor(y1 * 16 + 0.5), floor(x2 * 16 + 0.5), floor(y2 * 16 + 0.5)
@@ -563,7 +564,8 @@ local function CollectEdges(map, wx, wy, R, floorZ, own, tri)
                   seen[p] = true
                   local cx, cy, cz = Mesh.Centre(t, p)
                   local sameLayer = not floorZ or abs(cz - floorZ) <= 3.5
-                  if (cx - wx) ^ 2 + (cy - wy) ^ 2 <= R * R and (sameLayer or not own) then
+                  GN.Slice()
+                  if (cx - wx) ^ 2 + (cy - wy) ^ 2 <= R * R and (reach and reach[Mesh.Gid(t, p)] or (not reach and (sameLayer or not own))) then
                     local cliff = Mesh.Cliff(t, p)
                     local col, kind
                     if cliff then col, kind = { 1, 0.1, 0.1 }, "cliff"
@@ -604,12 +606,15 @@ local function BuildMesh(map, wx, wy, R)
   meshpool.ver = meshpool.ver + 1
 end
 
--- The edges around (wx, wy) on the layer the player stands on (every layer while the floor is unknown), for the screen radar: see CollectEdges. `tri` keeps
--- every polygon edge instead of the outline.
-function Overlay.Edges(map, wx, wy, R, tri)
-  local floorZ = GN.Floor.state.known and GN.Floor.state.z or nil
-  return GN.RunSync(CollectEdges, map, wx, wy, R, floorZ, floorZ ~= nil, tri and true or false)
+-- The edges of the surface connected to (wx, wy) within R yards, for the screen radar (see CollectEdges and Mesh.Reach): the layer `z` is on when z is given,
+-- every layer under the point otherwise, and everything within R when no polygon lies under the point. `tri` keeps every polygon edge instead of the outline.
+-- Yields through GN.Slice inside a job.
+function Overlay.EdgesJob(map, wx, wy, R, tri, z)
+  local reach = Mesh.Reach(map, wx, wy, z, R)
+  return CollectEdges(map, wx, wy, R, nil, false, tri and true or false, reach)
 end
+-- The same, run to completion at once (the tests).
+function Overlay.Edges(map, wx, wy, R, tri, z) return GN.RunSync(Overlay.EdgesJob, map, wx, wy, R, tri, z) end
 
 -- Cursor -> world ---------------------------------------------------------------------------------------------------------------
 -- The inverse of what is drawn above, so a waypoint placed under the cursor sits where the dot is drawn.

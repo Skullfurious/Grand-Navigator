@@ -3257,36 +3257,39 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local snapshot = {}
   for k, v in pairs(opts) do snapshot[k] = v end
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.Apply() end)
-  opts.radar, opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarStyle, opts.radarRotate = nil, nil, nil, nil, nil, nil
-  t.check(not R.On() and R.Scale() == R.SCALE and R.Alpha() == R.ALPHA and R.Size() == R.SIZE and R.Style() == "walls" and not R.Rotate(), "the defaults: off, 2.5 pixels a yard, 0.7, 700, walls, north up")
+  opts.radar, opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarStyle = nil, nil, nil, nil, nil
+  t.check(not R.On() and R.Scale() == R.SCALE and R.Alpha() == R.ALPHA and R.Size() == R.SIZE and R.Style() == "walls", "the defaults: off, 5 pixels a yard, 0.7, 700, walls")
   t.check(R.SetScale("100") == R.SCALE_MAX and R.SetScale(0.01) == R.SCALE_MIN and opts.radarScale == R.SCALE_MIN, "a scale is clamped to its range and saved")
   t.check(R.SetScale(R.SCALE) == R.SCALE and opts.radarScale == nil, "the default is not saved")
   t.check(not R.SetScale("big") and not R.SetAlpha(0 / 0) and not R.SetSize({}) and not R.SetStyle("flat") and not R.SetStyle(5), "a bad value is refused")
   opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarStyle = "x", 5, 3, 7
   t.check(R.Scale() == R.SCALE and R.Alpha() == R.ALPHA and R.Size() == R.SIZE and R.Style() == "walls", "a damaged saved value gives the default")
-  local x, y = R.Project(10, 0, 0, 2)
+  local x, y = R.Project(10, 0, 2)
   local mx, my = GN.Overlay.MiniFromOffset(10, 0, 0, 1, 2, 2)
   t.check(x == mx and y == my and (x ~= 0 or y ~= 0), "a point is projected as the minimap does, one pixel scale", format("%.2f %.2f", x, y))
-  local fx, fy = R.Project(0, 0, 1, 2)
-  t.check(fx == 0 and fy == 0, "the player is in the middle whatever way is up")
-  t.check(R.Reach(700, 2.5) < R.MAX_YARDS and R.Reach(1400, 0.8) == R.MAX_YARDS, "how far the mesh is read follows the size and is capped")
+  local fx, fy = R.Project(0, 0, 2)
+  t.check(fx == 0 and fy == 0, "the point you stand on is in the middle")
+  t.check(R.Reach(700, 5) < R.MAX_YARDS and R.Reach(1400, R.SCALE_MIN) == R.MAX_YARDS, "how far the mesh is read follows the size and is capped")
   t.check(R.ValidPlace({ "CENTER", "CENTER", 10, -20 }) and not R.ValidPlace({ "NOWHERE", "CENTER", 0, 0 }) and not R.ValidPlace({ "CENTER", "CENTER", 0 / 0, 0 }), "a saved place is checked")
-  -- the walls: Stranglethorn Vale, Kurzen's Compound; the edges one polygon owns, on the player's own layer
-  local floorState = GN.Floor.state
-  local saved = { known = floorState.known, z = floorState.z }
-  t.cleanup(function() floorState.known, floorState.z = saved.known, saved.z end)
-  floorState.known, floorState.z = true, 33.4
-  local walls = GN.Overlay.Edges(0, -11529.7, -672.3, 60, false)
-  local all = GN.Overlay.Edges(0, -11529.7, -672.3, 60, true)
+  -- the walls: Stranglethorn Vale, Kurzen's Compound; the edges one polygon owns, on the surface connected to the player
+  local walls = GN.Overlay.Edges(0, -11529.7, -672.3, 60, false, 33.4)
+  local all = GN.Overlay.Edges(0, -11529.7, -672.3, 60, true, 33.4)
   t.check(type(walls) == "table" and #walls > 10 and #walls < #all, "the walls are the outline: fewer than every edge", #walls .. " of " .. #all)
   local kinds = true
   for _, e in ipairs(walls) do if not e.kind or not R.EdgeColor(e.kind, "walls") then kinds = false end end
   t.check(kinds, "every wall has a kind and a colour")
-  floorState.known, floorState.z = true, 97
-  local roof = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false)
-  floorState.z = 21
-  local cave = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false)
+  -- a slope is not cut by height: the connected surface reaches ground more than 3.5 yd above the start
+  local reach = GN.Mesh.Reach(0, -11529.7, -672.3, 33.4, 120)
+  local high, n = 0, 0
+  for gid in pairs(reach or {}) do
+    local tl, p = GN.Mesh.Of(0, gid)
+    if tl then local _, _, cz = GN.Mesh.Centre(tl, p); n = n + 1; if cz > high then high = cz end end
+  end
+  t.check(n > 50 and high > 33.4 + 3.5, "the surface connected to you runs up a slope past the old 3.5 yd band", n .. " polygons, up to z " .. format("%.0f", high))
+  local roof = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false, 97)
+  local cave = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false, 21)
   t.check(#roof > 0 and #cave > 0 and roof ~= cave, "the hilltop and the cave under it give their own walls", #roof .. " and " .. #cave)
+  t.check(GN.Mesh.Reach(0, 0 / 0, 0, nil, 50) == nil and GN.Mesh.Reach(0, 5e7, 5e7, nil, 50) == nil, "a point that is not on the mesh has no reach")
 end)
 
 def("options", "hostile input: goals, quests, services and the arrow answer bad values without an error", function(t)
