@@ -223,7 +223,7 @@ function Quest.Resolve(id, source)
 end
 
 -- Following -------------------------------------------------------------------------------------------------------------------------------------
-local st = { id = nil, key = nil, running = false, suppress = nil, retryAt = 0, said = nil }
+local st = { id = nil, key = nil, running = false, suppress = nil, retryAt = 0, said = nil, seen = nil, looked = false }
 Quest.state = st
 
 
@@ -243,16 +243,20 @@ end
 function Quest.Step()
   local d = Nav.dest
   local id = Quest.Focused()
+  -- a quest focused just now (another one than at the last look, or one after none) is the newest thing the player asked for, so it replaces a pin, a /way or a
+  -- trip that leads; the first look after login only notes the focus, so a goal restored from before a /reload is not replaced by a focus left over
+  local changed = st.looked and id ~= nil and id ~= st.seen
+  st.seen, st.looked = id, true
   -- a quest route that has ended: by arriving, by /gn stop, or because another goal took over
   if st.running and not (d and d.src == "quest" and d.questID == st.id) then
     st.running = false
     if not d then st.suppress = { id = st.id, key = st.key } end -- ended with nothing else set: stay quiet until the quest changes
   end
   if not Quest.On() or (GN.Restricted and GN.Restricted()) or GN.IsGhost() then return end
-  if d and d.src ~= "quest" then return end -- a pin, a /way, a corpse run or a trip leads
+  if d and d.src ~= "quest" and not changed then return end -- a pin, a /way, a corpse run or a trip leads until another quest is focused
   if not d then -- a goal saved before a /reload is put back by Nav a moment after login; until then it still leads
     local saved = GN.DB().dest
-    if type(saved) == "table" and saved.src ~= "quest" then return end
+    if type(saved) == "table" and saved.src ~= "quest" and not changed then return end
   end
   if not id then
     if d and d.src == "quest" then P("quest: no quest is focused any more; the route is stopped"); Nav.Stop(true) end

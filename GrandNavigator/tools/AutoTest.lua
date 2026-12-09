@@ -2894,20 +2894,33 @@ def("options", "quest: the focused quest is followed only when no other goal is 
     Q.Step()
     t.check(#calls == 2 and N.dest.src == src, src .. " goal is not replaced")
   end
+  -- focusing another quest while a goal leads is the newest request: it replaces the goal
+  env.log[101] = { title = "Wolves", ui = 1429 }
+  env.pois[1429][2] = { questID = 101, x = 0.8, y = 0.9 }
+  N.dest = { map = 0, x = 5, y = 5, src = "way" }
+  env.focus = 101
+  Q.Step()
+  t.check(#calls == 3 and calls[3].src == "quest" and calls[3].x == 800, "a quest focused after a waypoint replaces the waypoint", #calls)
+  N.dest = { map = 0, x = 5, y = 5, src = "pin" }
+  Q.Step(); Q.Step()
+  t.check(#calls == 3 and N.dest.src == "pin", "the same focus does not replace a goal set after it")
+  env.focus = 100
+  Q.Step()
+  t.check(#calls == 4 and calls[4].x == 300, "and a focus that changes again does", #calls)
   N.dest = nil
   -- off
   Q.SetOn(false)
   env.reset()
   Q.Step()
-  t.check(#calls == 2, "off: nothing starts")
+  t.check(#calls == 4, "off: nothing starts")
   Q.SetOn(true)
   -- ghost
   env.ghost = true
   Q.Step()
-  t.check(#calls == 2, "a ghost runs to the corpse, not to a quest")
+  t.check(#calls == 4, "a ghost runs to the corpse, not to a quest")
   env.ghost = false
   Q.Step()
-  t.check(#calls == 3, "alive again: the quest route starts")
+  t.check(#calls == 5, "alive again: the quest route starts")
 end)
 
 def("options", "quest: arriving or stopping ends the route until the quest changes; a cleared focus stops it", function(t)
