@@ -55,6 +55,7 @@ Radar.MASK = "Interface\\AddOns\\GrandNavigator\\media\\radar_mask"
 Radar.NUMBERS = {
   scale = { "radarScale", 1.5, 12, 5, 2, 0.5, "Zoom (pixels a yard)" },
   size = { "radarSize", 200, 1400, 700, 0, 50, "Size (pixels)" },
+  tilt = { "radarTilt", 0, 0.6, 0, 2, 0.05, "Tilt (0 = flat map)" },
   alpha = { "radarAlpha", 0.1, 1, 0.7, 2, 0.05, "Opacity of everything" },
   fill = { "radarFill", 0, 1, 0.35, 2, 0.05, "Fill (0 = off)" },
   walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Wall lines (0 = off)" },
@@ -64,7 +65,7 @@ Radar.NUMBERS = {
   cone = { "radarCone", 0, 1, 0.6, 2, 0.05, "Cone of vision (0 = off)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "fill", "walls", "slopes", "detail", "arrow", "cone", "decay" }
+Radar.ORDER = { "scale", "size", "tilt", "alpha", "fill", "walls", "slopes", "detail", "arrow", "cone", "decay" }
 Radar.CONE_YARDS = 14             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
 
@@ -100,6 +101,7 @@ function Radar.Set(name, v)
   return v
 end
 function Radar.Scale() return Radar.Get("scale") end
+function Radar.Tilt() return Radar.Get("tilt") end
 function Radar.Size() return floor(Radar.Get("size") + 0.5) end
 function Radar.Alpha() return Radar.Get("alpha") end
 function Radar.Fill() return Radar.Get("fill") end
@@ -140,10 +142,20 @@ end
 -- Maths ---------------------------------------------------------------------------------------------------------------------------------
 -- Where a world offset (yards from a point) lies on the radar: pixels right and up from its centre, north up, `scale` pixels a yard. Nothing for numbers that are
 -- not real ones.
-function Radar.Project(dx, dy, scale)
+-- `squash` (default 1) shortens the north-south direction: the tilt, which lays the map back as if seen from an angle. The client's UI has no perspective, so the
+-- whole map is squashed evenly, which is also how an isometric view is drawn.
+function Radar.Project(dx, dy, scale, squash)
   if not (GN.GoodXY(dx, dy) and GN.GoodNumber(scale)) then return nil end
+  if squash ~= nil and not (GN.GoodNumber(squash) and squash > 0 and squash <= 1) then squash = 1 end
   local east, north = GN.Vec(dx, dy)
-  return east * scale, north * scale
+  return east * scale, north * scale * (squash or 1)
+end
+-- The way the arrow and the cone point on the screen for a facing (radians, counterclockwise from north) when north-south is squashed: the direction (east, north)
+-- becomes (east, north * squash). Nothing for a facing that is not a number.
+function Radar.ScreenFacing(facing, squash)
+  if not GN.GoodNumber(facing) then return nil end
+  if squash ~= nil and not (GN.GoodNumber(squash) and squash > 0 and squash <= 1) then squash = 1 end
+  return atan2(math.sin(facing), (squash or 1) * math.cos(facing))
 end
 -- The yards from you to the edge of the view: the radius of the circle the mask leaves (half the side over the scale). Nothing for numbers that are not real
 -- ones, or a scale that is not above zero.
@@ -383,7 +395,7 @@ end
 
 -- Where a cell hangs from the world frame: whole pixels.
 local function anchorCell(cell)
-  local px, py = Radar.Project(cell.cx - state.ox, cell.cy - state.oy, state.scale)
+  local px, py = Radar.Project(cell.cx - state.ox, cell.cy - state.oy, state.scale, state.k)
   if not px then return end
   local u = pixel()
   cell.bx, cell.by = Radar.Snap(px, u), Radar.Snap(py, u)
@@ -393,7 +405,7 @@ end
 
 -- The key the cells are valid for: what they were laid out with.
 function Radar.Key()
-  return Radar.Scale() .. "|" .. Radar.Size() .. "|" .. Radar.Detail() .. "|" .. (Radar.Fill() > 0 and "f" or "-") .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Slopes() > 0 and "s" or "-")
+  return Radar.Scale() .. "|" .. Radar.Size() .. "|" .. Radar.Tilt() .. "|" .. Radar.Detail() .. "|" .. (Radar.Fill() > 0 and "f" or "-") .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Slopes() > 0 and "s" or "-")
 end
 
 -- Job step: asks the source for the walkable ground again when the player has walked away from where it was asked for.
@@ -406,7 +418,7 @@ end
 
 -- Job step: lays out one cell from the source, a few rectangles at a time.
 local function buildCell(src, cell, map)
-  local C, scale, u = Radar.CELL, state.scale, pixel()
+  local C, scale, u, k = Radar.CELL, state.scale, pixel(), state.k
   local detail = Radar.Detail()
   local x0, x1, y0, y1 = cell.ix * C, (cell.ix + 1) * C, cell.iy * C, (cell.iy + 1) * C
   local cx, cy = cell.cx, cell.cy
@@ -417,8 +429,8 @@ local function buildCell(src, cell, map)
   local fills = cell.fills
   fills.n = 0
   for i, r in ipairs(rects) do
-    local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale)
-    local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale)
+    local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale, k)
+    local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale, k)
     if ax and bx then rect(fills, ax, ay, bx, by, u) end
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
   end
@@ -426,8 +438,8 @@ local function buildCell(src, cell, map)
   local slopes = cell.slopes
   slopes.n = 0
   for i, r in ipairs(steep) do
-    local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale)
-    local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale)
+    local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale, k)
+    local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale, k)
     if ax and bx then rect(slopes, ax, ay, bx, by, u) end
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
   end
@@ -439,8 +451,8 @@ local function buildCell(src, cell, map)
     local mx, my = (e[1] + e[3]) / 2, (e[2] + e[4]) / 2
     -- a wall belongs to the cell its middle lies in, so none is drawn twice
     if mx >= x0 and mx < x1 and my >= y0 and my < y1 then
-      local ax, ay = Radar.Project(e[1] - cx, e[2] - cy, scale)
-      local bx, by = Radar.Project(e[3] - cx, e[4] - cy, scale)
+      local ax, ay = Radar.Project(e[1] - cx, e[2] - cy, scale, k)
+      local bx, by = Radar.Project(e[3] - cx, e[4] - cy, scale, k)
       if ax and bx then segment(walls, ax, ay, bx, by, Radar.WALL_PIXELS, u) end
     end
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
@@ -461,7 +473,7 @@ local function runCells(src, map)
       end
     end
     if not pick then return end
-    ensureReach(src, map, Radar.Visible(Radar.Size(), state.scale) + Radar.CELL + Radar.AHEAD)
+    ensureReach(src, map, Radar.Visible(Radar.Size(), state.scale * state.k) + Radar.CELL + Radar.AHEAD)
     local cell = cells[pick.key]
     if not cell then
       cell = acquire()
@@ -606,15 +618,15 @@ end
 -- route of thousands of yards must not become a rectangle of thousands of pixels).
 local function paintRoute(src, map, wx, wy)
   routePool.n = 0
-  local half, scale, u = Radar.Size() / 2 + 20, Radar.Scale(), pixel()
+  local half, scale, u, k = Radar.Size() / 2 + 20, Radar.Scale(), pixel(), state.k or 1
   for _, route in ipairs(src.Routes(map) or {}) do
     local pts = route.points
     if type(pts) == "table" then
       for i = 1, #pts - 1 do
         local a, b = pts[i], pts[i + 1]
         if not (a.kind == "drop" and b.kind == "land") then
-          local ax, ay = Radar.Project(a.x - wx, a.y - wy, scale)
-          local bx, by = Radar.Project(b.x - wx, b.y - wy, scale)
+          local ax, ay = Radar.Project(a.x - wx, a.y - wy, scale, k)
+          local bx, by = Radar.Project(b.x - wx, b.y - wy, scale, k)
           if ax and bx then
             -- Liang-Barsky against the square, without allocating
             local t0, t1, dx, dy, ok = 0, 1, bx - ax, by - ay, true
@@ -680,8 +692,9 @@ local function update(dt)
   visible = true
   world:Show()
   frame.arrow:Show()
-  frame.arrow:SetRotation(src.Facing() or 0)
-  if Radar.Cone() > 0 then frame.cone:Show(); frame.cone:SetRotation(src.Facing() or 0) end
+  local face = Radar.ScreenFacing(src.Facing() or 0, state.k) or 0
+  frame.arrow:SetRotation(face)
+  if Radar.Cone() > 0 then frame.cone:Show(); frame.cone:SetRotation(face) end
   local u = pixel(step)
   if not (type(z) == "number" and GN.GoodNumber(z)) then z = nil end
   -- what the cells are for: a new map, another floor (a cave under a hill) or new settings that have stopped changing start them over
@@ -701,7 +714,7 @@ local function update(dt)
   end
   if over or not state.key then
     reset()
-    state.map, state.key, state.z, state.ox, state.oy, state.scale = map, key, z, wx, wy, Radar.Scale()
+    state.map, state.key, state.z, state.ox, state.oy, state.scale, state.k = map, key, z, wx, wy, Radar.Scale(), 1 - Radar.Tilt()
   end
   state.z = state.z or z
   state.cz = z
@@ -716,7 +729,7 @@ local function update(dt)
   local ix, iy = Radar.CellOf(wx, wy)
   if ix and (not wantedAt or wantedAt[1] ~= ix or wantedAt[2] ~= iy) then
     wantedAt = { ix, iy }
-    wanted = Radar.Wanted(wx, wy, Radar.Size(), state.scale)
+    wanted = Radar.Wanted(wx, wy, Radar.Size(), state.scale * state.k)
     wantedSet = {}
     for _, w in ipairs(wanted) do wantedSet[w.key] = true end
     for k, cell in pairs(cells) do
@@ -741,7 +754,7 @@ local function update(dt)
     state.ox, state.oy = wx, wy
     for _, cell in pairs(cells) do if cell.ready then anchorCell(cell) end end
   end
-  local px, py = Radar.Project(state.ox - wx, state.oy - wy, state.scale)
+  local px, py = Radar.Project(state.ox - wx, state.oy - wy, state.scale, state.k)
   if px then
     px, py = Radar.Snap(px, u), Radar.Snap(py, u)
     if not slid or slid[1] ~= px or slid[2] ~= py then
