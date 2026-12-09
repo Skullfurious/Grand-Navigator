@@ -3309,7 +3309,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
   opts.radar, opts.radarFade = nil, nil
-  t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2 and R.Slopes() == 0.5 and R.Arrow() == 44 and R.Cone() == 0.6 and R.Decay() == 0.8 and R.Tilt() == 0, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, slopes 0.5, detail 2, arrow 44, cone 0.6")
+  t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2 and R.Slopes() == 0.5 and R.Arrow() == 44 and R.Cone() == 0.6 and R.Decay() == 0.8, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, slopes 0.5, detail 2, arrow 44, cone 0.6")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 5) == 5 and opts.radarScale == nil, "the default is not saved")
   t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("detail", 1.26) == 1.3, "a number is rounded to the decimals its setting has")
@@ -3319,7 +3319,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   R.Set("fill", 0.8)
   R.Defaults()
   t.check(opts.radarFill == nil and opts.radarScale == nil and R.Fill() == 0.35, "the defaults button puts every number back")
-  t.check(R.Key() == "5|700|0|2|fws" and R.Set("fill", 0) == 0 and R.Key() == "5|700|0|2|-ws" and R.Set("slopes", 0) == 0 and R.Key() == "5|700|0|2|-w-" and R.Set("tilt", 0.3) == 0.3 and R.Key() == "5|700|0.3|2|-w-", "the cells' key follows what changes them")
+  t.check(R.Key() == "5|700|2|fws" and R.Set("fill", 0) == 0 and R.Key() == "5|700|2|-ws" and R.Set("slopes", 0) == 0 and R.Key() == "5|700|2|-w-" and R.Set("detail", 3) == 3 and R.Key() == "5|700|3|-w-", "the cells' key follows what changes them")
   R.Defaults()
   t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
   local fake = {}
@@ -3328,10 +3328,6 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local x, y = R.Project(10, 0, 2)
   local mx, my = GN.Overlay.MiniFromOffset(10, 0, 0, 1, 2, 2)
   t.check(x == mx and y == my and (x ~= 0 or y ~= 0), "a point is projected as the minimap does, one pixel scale", format("%.2f %.2f", x, y))
-  local tx, ty = R.Project(10, 10, 2, 0.5)
-  local ux, uy = R.Project(10, 10, 2)
-  t.check(tx == ux and math.abs(ty - uy / 2) < 1e-9 and select(2, R.Project(10, 10, 2, 0)) == uy and select(2, R.Project(10, 10, 2, 2)) == uy, "the tilt squashes north-south only; a squash outside 0 to 1 is ignored")
-  t.check(R.ScreenFacing(0, 0.5) == 0 and math.abs(R.ScreenFacing(math.pi / 2, 0.5) - math.pi / 2) < 1e-9 and math.abs(R.ScreenFacing(math.pi / 4, 0.5) - math.atan(2 ^ 0)) > 0.3 and R.ScreenFacing(0 / 0, 1) == nil, "the arrow turns with the squash: north and west stay, the diagonals lean toward west")
   local fx, fy = R.Project(0, 0, 2)
   t.check(fx == 0 and fy == 0, "the point you stand on is in the middle")
   t.check(R.Visible(700, 5) == 70 and R.Visible(700, 0) == nil and R.Visible(0 / 0, 5) == nil, "the radius of the view follows the size and the scale")
@@ -3404,7 +3400,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
-    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "ScreenFacing", "SetSource", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
+    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
     { "RadarSource", GN.RadarSource, { "Surface", "Walls", "Blocked", "Rects", "Routes" } },
   }) do
     for _, fname in ipairs(spec[3]) do
