@@ -57,6 +57,7 @@ local function radarItems()
   end
   return {
     { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end },
+    { kind = "check", text = "Fade out softly at the edge", get = function() return R.FadeOn() end, set = function() R.SetFade(not R.FadeOn()) end },
     { kind = "sub", text = "Style", items = styles },
     { kind = "sub", text = "Zoom", items = radios({ 3, 5, 8, 12 }, R.Scale, R.SetScale, function(v) return string.format("%g pixels a yard", v) end) },
     { kind = "sub", text = "Opacity", items = radios({ 0.3, 0.5, 0.7, 1 }, R.Alpha, R.SetAlpha, function(v) return string.format("%d%%", v * 100) end) },

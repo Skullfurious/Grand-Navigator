@@ -607,14 +607,14 @@ local function BuildMesh(map, wx, wy, R)
 end
 
 -- The edges of the surface connected to (wx, wy) within R yards, for the screen radar (see CollectEdges and Mesh.Reach): the layer `z` is on when z is given,
--- every layer under the point otherwise, and everything within R when no polygon lies under the point. `tri` keeps every polygon edge instead of the outline.
--- Yields through GN.Slice inside a job.
-function Overlay.EdgesJob(map, wx, wy, R, tri, z)
-  local reach = Mesh.Reach(map, wx, wy, z, R)
-  return CollectEdges(map, wx, wy, R, nil, false, tri and true or false, reach)
+-- every layer under the point otherwise, and everything within R when no polygon lies under the point. `reach` is a set Mesh.Reach found already (`false`: no
+-- filter); nil finds it here. `tri` keeps every polygon edge instead of the outline. Yields through GN.Slice inside a job.
+function Overlay.EdgesJob(map, wx, wy, R, tri, z, reach)
+  if reach == nil then reach = Mesh.Reach(map, wx, wy, z, R) end
+  return CollectEdges(map, wx, wy, R, nil, false, tri and true or false, reach or nil)
 end
 -- The same, run to completion at once (the tests).
-function Overlay.Edges(map, wx, wy, R, tri, z) return GN.RunSync(Overlay.EdgesJob, map, wx, wy, R, tri, z) end
+function Overlay.Edges(map, wx, wy, R, tri, z, reach) return GN.RunSync(Overlay.EdgesJob, map, wx, wy, R, tri, z, reach) end
 
 -- Cursor -> world ---------------------------------------------------------------------------------------------------------------
 -- The inverse of what is drawn above, so a waypoint placed under the cursor sits where the dot is drawn.

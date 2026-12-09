@@ -3257,7 +3257,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local snapshot = {}
   for k, v in pairs(opts) do snapshot[k] = v end
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.Apply() end)
-  opts.radar, opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarStyle = nil, nil, nil, nil, nil
+  opts.radar, opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarStyle, opts.radarFade = nil, nil, nil, nil, nil, nil
   t.check(not R.On() and R.Scale() == R.SCALE and R.Alpha() == R.ALPHA and R.Size() == R.SIZE and R.Style() == "walls", "the defaults: off, 5 pixels a yard, 0.7, 700, walls")
   t.check(R.SetScale("100") == R.SCALE_MAX and R.SetScale(0.01) == R.SCALE_MIN and opts.radarScale == R.SCALE_MIN, "a scale is clamped to its range and saved")
   t.check(R.SetScale(R.SCALE) == R.SCALE and opts.radarScale == nil, "the default is not saved")
@@ -3269,15 +3269,21 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(x == mx and y == my and (x ~= 0 or y ~= 0), "a point is projected as the minimap does, one pixel scale", format("%.2f %.2f", x, y))
   local fx, fy = R.Project(0, 0, 2)
   t.check(fx == 0 and fy == 0, "the point you stand on is in the middle")
-  t.check(R.Reach(700, 5) < R.MAX_YARDS and R.Reach(1400, R.SCALE_MIN) == R.MAX_YARDS, "how far the mesh is read follows the size and is capped")
+  t.check(R.Visible(700, 5) == 70 and R.Visible(700, 0) == nil and R.Visible(0 / 0, 5) == nil, "the radius of the view follows the size and the scale")
+  local ix, iy, cx, cy = R.CellOf(-100, 70)
+  t.check(ix == -2 and iy == 1 and cx == -96 and cy == 96 and R.CellOf(0 / 0, 1) == nil, "a point lies in a cell of 64 yd, whose middle is known")
+  local want = R.Wanted(-100, 70, 700, 5)
+  local sorted = #want > 4 and #want <= R.MAX_CELLS
+  for i = 2, #want do if want[i].d < want[i - 1].d then sorted = false end end
+  t.check(sorted and want[1].key == ix .. ":" .. iy, "the cells to keep are the nearest ones, nearest first, the one you stand in first", #want .. " cells")
+  t.check(#R.Wanted(0 / 0, 0, 700, 5) == 0 and #R.Wanted(0, 0, 700, 0) == 0, "numbers that are not real give no cells")
+  t.check(R.Snap(1.3, 0.5) == 1.5 and R.Snap(-1.3, 0.5) == -1.5 and R.Snap(1.3, nil) == 1.3 and R.Snap(0 / 0, 0.5) == 0, "a length is rounded to whole pixels")
+  t.check(R.FadeOn() and R.SetFade(false) == false and opts.radarFade == false and R.SetFade(true) == true and opts.radarFade == nil, "the edge fade can be switched off and on, and the default is not saved")
   t.check(R.ValidPlace({ "CENTER", "CENTER", 10, -20 }) and not R.ValidPlace({ "NOWHERE", "CENTER", 0, 0 }) and not R.ValidPlace({ "CENTER", "CENTER", 0 / 0, 0 }), "a saved place is checked")
   -- the walls: Stranglethorn Vale, Kurzen's Compound; the edges one polygon owns, on the surface connected to the player
   local walls = GN.Overlay.Edges(0, -11529.7, -672.3, 60, false, 33.4)
   local all = GN.Overlay.Edges(0, -11529.7, -672.3, 60, true, 33.4)
   t.check(type(walls) == "table" and #walls > 10 and #walls < #all, "the walls are the outline: fewer than every edge", #walls .. " of " .. #all)
-  local kinds = true
-  for _, e in ipairs(walls) do if not e.kind or not R.EdgeColor(e.kind, "walls") then kinds = false end end
-  t.check(kinds, "every wall has a kind and a colour")
   -- a slope is not cut by height: the connected surface reaches ground more than 3.5 yd above the start
   local reach = GN.Mesh.Reach(0, -11529.7, -672.3, 33.4, 120)
   local high, n = 0, 0
@@ -3305,7 +3311,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
-    { "Radar", GN.Radar, { "SetScale", "SetAlpha", "SetSize", "SetStyle", "ValidPlace", "Project", "EdgeColor", "Reach" } },
+    { "Radar", GN.Radar, { "SetScale", "SetAlpha", "SetSize", "SetStyle", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
   }) do
     for _, fname in ipairs(spec[3]) do
       local fn = spec[2][fname]
