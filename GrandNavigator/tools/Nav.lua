@@ -14,6 +14,7 @@ Nav.ARRIVE = 5        -- yards from the goal that count as arrived (a goal may c
 Nav.OFF = 8           -- yards from the drawn line that make a new plan necessary
 Nav.EVERY = 40        -- seconds between tries while there is no route yet
 Nav.TRIM = 4          -- yards walked before the drawn line is shortened to the player
+Nav.SHORE_SWIM = 60   -- yards of swimming allowed at the end of a route to a pin in the water; a longer swim ends the route at the shore (opts.shore of Search.Find)
 Nav.dest = nil        -- { map, x, y, z, failed }
 
 local planning, lastPlan, lastX, lastY = false, 0, nil, nil
@@ -74,6 +75,7 @@ local function opts(log)
   if o.cliffs then r.cliffs = true end
   if o.drops == false then r.drops = false end
   if o.noWater then r.noWater = true end
+  r.shore = Nav.SHORE_SWIM
   return r
 end
 
@@ -325,8 +327,13 @@ local function plan(first)
       if res.partial and res.partial > 3 then
         d.nearest = true -- later plans for this pin end at the closest spot too, and arriving there ends the route
         -- the pin is on ground the walker cannot reach: the route ends at the closest spot that can be reached
-        Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", res.partial))
-        say("route to map %s: the pin cannot be reached on foot - routing to the closest walkable spot instead, %.0f yd short of the pin", GN.Zone(d.map, d.x, d.y) or "?", res.partial)
+        if res.shore then
+          Nav.Status("fail", format("The pin is in the water; the route ends at the shore, %.0f yd short of it", res.partial))
+          say("route to map %s: the pin is in the water, a %.0f yd swim from the shore - routing to the shore instead, %.0f yd short of the pin", GN.Zone(d.map, d.x, d.y) or "?", res.shore, res.partial)
+        else
+          Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", res.partial))
+          say("route to map %s: the pin cannot be reached on foot - routing to the closest walkable spot instead, %.0f yd short of the pin", GN.Zone(d.map, d.x, d.y) or "?", res.partial)
+        end
       end
     else
       d.failed, d.reason = true, tostring(res.reason)

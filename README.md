@@ -10,7 +10,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 - **Both continents.** Eastern Kingdoms and Kalimdor, with an instant check for goals that cannot be reached on foot and baked shortcuts for very long walks.
 - **Roads and comfort.** Painted roads cost less than bare ground and steep hillsides cost more, so long routes follow roads and avoid slopes when a gentler way exists.
 - **Trip planner.** Flights (only from flight masters the character has discovered), boats, zeppelins, the Deeprun Tram, lifts and portals, with expected waits. A far destination is compared against a trip and the faster one is followed leg by leg.
-- **Map pin routing.** Set a pin on the World Map and the route appears. A pin on ground that cannot be walked to routes to the nearest reachable spot and says how far short it ends.
+- **Map pin routing.** Set a pin on the World Map and the route appears. A pin in the sea more than 60 yards from the shore routes to the shore. A pin on ground that cannot be walked to routes to the nearest reachable spot and says how far short it ends.
 - **Floor detection.** The client reports no player height. Grand Navigator infers which layer the player stands on from the mesh, from NPC conversations and from manual anchors.
 - **Test kit.** An action bar, a suite of hard routes, `/diag`, `/debug`, a walk recorder, mesh view and route info reports (`docs/TEST_KIT.md`).
 
@@ -90,6 +90,7 @@ A route stays on one map. A `to` on another map gives `reason = "other_map"`; us
 | `log = false` | Do not write the route to the saved record (`/gn info` reports). The default is on, which is wasteful for routine calls. |
 | `audit = false` | Skip the sample-by-sample proof that every yard lies on the mesh. The default runs it and takes time on long routes. |
 | `nearest = true` | When the goal cannot be reached, route to the closest reachable spot. The result then has `partial`, the yards short of the goal. |
+| `shore = N` | A goal in water whose last swim would be longer than `N` yards: the route ends at the shore. The result has `partial` (yards short of the goal) and `shore` (the swim left out). Off by default; the map pin route uses 60. |
 | `fromZ`, `toZ` | Heights, when a spot has several floors (a bridge over a road, a city's upper levels). |
 | `roads = false` | Ignore the road preference. |
 | `cliffs`, `drops`, `swim`, `noWater`, `inset`, `steepUp` | Route-shape switches, described at the top of `GrandNavigator/Api.lua`. |
@@ -103,7 +104,7 @@ A route stays on one map. A `to` on another map gives `reason = "other_map"`; us
 | `reason` | When not ok: `no_position` (a nil `from` while the client hides the player's position, as in combat or an instance), `bad_args` (a point that is not a table of finite numbers - NaN, infinity and text are refused - a map that is not a number, or options that are not a table), `other_map`, `no_data` (no mesh installed), `start_off_mesh`, `goal_off_mesh`, `unreachable`, `limit` (the search ran out of steps or time, so a route may still exist; check `res.limited`), `tile_missing`, `error`. |
 | `points` | `{ { x, y, z, kind, wet }, ... }` from start to goal. `kind` is `nil` for a corner, `"drop"` where a fall starts and `"land"` where it ends (do not draw a line between those two). `wet` is true on points in water. |
 | `length`, `length3d` | Yards along the route, flat and with height. |
-| `partial` | Yards short of the goal, with `nearest = true`. |
+| `partial` | Yards short of the goal, with `nearest = true` or `shore`. |
 | `audit` | The mesh audit, unless `audit = false`. |
 
 ### The route Grand Navigator is following now
