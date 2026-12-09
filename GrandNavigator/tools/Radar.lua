@@ -578,6 +578,7 @@ local function startLeave()
   local dur, any = Radar.Decay(), false
   for _, cell in pairs(cells) do if cell.ready then any = true break end end
   if dur <= 0 or not any then finishLeave() return end
+  cancelJob() -- no cell is laid out any more: one finished after this would have no place in the shatter
   leaving = { t = 0, dur = dur, shatter = Radar.ShatterOn() }
   local shatter = leaving.shatter
   trim(routePool, 0)
@@ -599,7 +600,7 @@ local function stepLeave(step)
   leaving.t = leaving.t + step
   local t, dur = leaving.t, leaving.dur
   for _, cell in pairs(cells) do
-    if cell.ready and not cell.gone then
+    if cell.ready and cell.delay and not cell.gone then
       local p = max(0, min(1, (t - cell.delay) / (dur * (leaving.shatter and 0.55 or 1))))
       if p >= 1 then
         cell.field:Hide()
