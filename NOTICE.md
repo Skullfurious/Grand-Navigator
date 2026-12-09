@@ -10,6 +10,7 @@ The `GrandNavigator_Data_*` addons and three data files in `GrandNavigator` are 
 |---|---|
 | `GrandNavigator_Data_EK_*`, `GrandNavigator_Data_KA_*` | Navigation polygons (vertex coordinates, links, one-way drops) per tile, baked with the recipe of Shortest Path Forever's baker |
 | `GrandNavigator_Data_Gates`, `CoarseData.lua`, `CoarseVerts.lua` | Crossings between neighbouring tiles, connectivity of walkable patches, walking lengths between them, computed from the polygons |
+| `media/radar_cone.tga` | The cone of vision behind the radar's arrow, computed by `gn-tools/harness/media/make_radar_cone.py` (no input data) |
 | `media/radar_mask.tga` | The radar's soft round mask, computed by `gn-tools/harness/media/make_radar_mask.py` (no input data) |
 | `RoadData.lua` | Road coverage (0 to 63) on a 128 x 128 grid per tile; the list of road textures comes from Shortest Path Forever |
 | `GrandNavigator_Data_EK` | Heights of NPC spawns used as floor anchors: spawn positions from classic-db idle creature spawns (through the author's CHUD data file), heights computed from the polygons |

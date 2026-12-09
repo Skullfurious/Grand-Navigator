@@ -9,8 +9,9 @@
 --   Facing()                              -> radians        the way the player faces
 --   Surface(map, x, y, z, R)              -> any value      what the walkable ground connected to the player is, within R yards; may yield (GN.Slice)
 --   Walls(map, cx, cy, R, z, surface)     -> { {x1, y1, x2, y2}, ... }   wall segments near (cx, cy), world yards; may yield
---   Blocked(map, cx, cy, size, res, z, surface) -> { {x0, y0, x1, y1}, ... } the ground in the square of `size` yards around (cx, cy) that cannot be walked, as
---                                          axis-aligned rectangles in world yards found at `res` yards a sample; may yield
+--   Blocked(map, cx, cy, size, res, z, surface) -> blocked, steep   the ground in the square of `size` yards around (cx, cy) that cannot be walked, as
+--                                          { {x0, y0, x1, y1}, ... } axis-aligned rectangles in world yards found at `res` yards a sample, and (second, optional)
+--                                          the ground too steep to climb in the same form; may yield
 --   Routes(map)                           -> { { points = { {x, y, ...}, ... }, color = {r, g, b} }, ... }   the routes to draw
 -- How it stays cheap. The world is cut into cells of Radar.CELL yards. A background job asks the source for each cell once (nearest to where you are heading
 -- first, so cells are ready before they come into view) and lays it out on a frame of its own: rectangles for the fill, thin rotated rectangles for the walls.
@@ -46,6 +47,7 @@ Radar.ROUTE_YARDS, Radar.ROUTE_SECONDS = 0.5, 0.5 -- the route is placed again a
 Radar.REBASE_YARDS = 2500        -- the fields hang from a point; when you are this far from it the point is moved to you
 Radar.DEFAULT_PLACE = { "CENTER", "CENTER", 0, 0 }
 Radar.COLOR = { 0.82, 0.93, 1 }  -- the fill and the walls: one solid colour
+Radar.SLOPE_COLOR = { 1, 0.72, 0.38 } -- ground too steep to climb: a warm tint, so it reads apart from the fill
 Radar.ROUTE_COLOR = { 1, 0.82, 0.22 } -- a route with no colour of its own
 Radar.WALL_PIXELS, Radar.ROUTE_PIXELS = 2, 3   -- widths in screen pixels
 Radar.MASK = "Interface\\AddOns\\GrandNavigator\\media\\radar_mask"
@@ -56,9 +58,14 @@ Radar.NUMBERS = {
   alpha = { "radarAlpha", 0.1, 1, 0.7, 2, 0.05, "Opacity of everything" },
   fill = { "radarFill", 0, 1, 0.35, 2, 0.05, "Fill (0 = off)" },
   walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Wall lines (0 = off)" },
+  slopes = { "radarSlopes", 0, 1, 0.5, 2, 0.05, "Steep slopes (0 = off)" },
   detail = { "radarDetail", 1, 4, 2, 1, 0.5, "Fill detail (yards a sample)" },
+  arrow = { "radarArrow", 16, 120, 44, 0, 2, "Your arrow (pixels)" },
+  cone = { "radarCone", 0, 1, 0.6, 2, 0.05, "Cone of vision (0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "fill", "walls", "detail" }
+Radar.ORDER = { "scale", "size", "alpha", "fill", "walls", "slopes", "detail", "arrow", "cone" }
+Radar.CONE_YARDS = 14             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
+Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
 
 local function opts() return GN.DB().opts end
 
@@ -97,6 +104,9 @@ function Radar.Alpha() return Radar.Get("alpha") end
 function Radar.Fill() return Radar.Get("fill") end
 function Radar.Walls() return Radar.Get("walls") end
 function Radar.Detail() return Radar.Get("detail") end
+function Radar.Slopes() return Radar.Get("slopes") end
+function Radar.Cone() return Radar.Get("cone") end
+function Radar.Arrow() return floor(Radar.Get("arrow") + 0.5) end
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
@@ -310,8 +320,11 @@ local function build()
   routePool.parent, routePool.anchor, routePool.max, routePool.color = frame, frame, Radar.MAX_ROUTE, { 1, 0.82, 0.22 }
   frame.arrow = frame:CreateTexture(nil, "OVERLAY", nil, 4)
   frame.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
-  frame.arrow:SetSize(26, 26)
+  frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
   frame.arrow:SetPoint("CENTER")
+  frame.cone = frame:CreateTexture(nil, "OVERLAY", nil, 3)
+  frame.cone:SetTexture(Radar.CONE)
+  frame.cone:SetPoint("CENTER")
   frame.box = frame:CreateTexture(nil, "BACKGROUND")
   frame.box:SetAllPoints()
   frame.box:SetColorTexture(0.2, 0.5, 1, 0.12)
@@ -347,10 +360,11 @@ local function acquire()
   local field = CreateFrame("Frame", nil, world)
   field:SetSize(1, 1)
   field:Hide()
-  local fillF, wallF = CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field)
-  for _, f in ipairs({ fillF, wallF }) do f:SetSize(1, 1); f:SetPoint("CENTER", field, "CENTER", 0, 0) end
+  local fillF, slopeF, wallF = CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field)
+  for _, f in ipairs({ fillF, slopeF, wallF }) do f:SetSize(1, 1); f:SetPoint("CENTER", field, "CENTER", 0, 0) end
   return {
-    field = field, fillF = fillF, wallF = wallF,
+    field = field, fillF = fillF, slopeF = slopeF, wallF = wallF,
+    slopes = { n = 0, tex = {}, parent = slopeF, anchor = field, max = Radar.CELL_FILL, color = Radar.SLOPE_COLOR },
     fills = { n = 0, tex = {}, parent = fillF, anchor = field, max = Radar.CELL_FILL, color = Radar.COLOR },
     walls = { n = 0, tex = {}, parent = wallF, anchor = field, max = Radar.CELL_WALLS, color = Radar.COLOR },
   }
@@ -367,7 +381,7 @@ end
 
 -- The key the cells are valid for: what they were laid out with.
 function Radar.Key()
-  return Radar.Scale() .. "|" .. Radar.Size() .. "|" .. Radar.Detail() .. "|" .. (Radar.Fill() > 0 and "f" or "-") .. (Radar.Walls() > 0 and "w" or "-")
+  return Radar.Scale() .. "|" .. Radar.Size() .. "|" .. Radar.Detail() .. "|" .. (Radar.Fill() > 0 and "f" or "-") .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Slopes() > 0 and "s" or "-")
 end
 
 -- Job step: asks the source for the walkable ground again when the player has walked away from where it was asked for.
@@ -384,7 +398,10 @@ local function buildCell(src, cell, map)
   local detail = Radar.Detail()
   local x0, x1, y0, y1 = cell.ix * C, (cell.ix + 1) * C, cell.iy * C, (cell.iy + 1) * C
   local cx, cy = cell.cx, cell.cy
-  local rects = Radar.Fill() > 0 and src.Blocked(map, cx, cy, C, detail, state.z, epoch.surface) or {}
+  local rects, steep = {}, {}
+  if Radar.Fill() > 0 or Radar.Slopes() > 0 then rects, steep = src.Blocked(map, cx, cy, C, detail, state.z, epoch.surface) end
+  if Radar.Fill() <= 0 or type(rects) ~= "table" then rects = {} end
+  if Radar.Slopes() <= 0 or type(steep) ~= "table" then steep = {} end
   local fills = cell.fills
   fills.n = 0
   for i, r in ipairs(rects) do
@@ -394,6 +411,15 @@ local function buildCell(src, cell, map)
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
   end
   trim(fills, fills.n)
+  local slopes = cell.slopes
+  slopes.n = 0
+  for i, r in ipairs(steep) do
+    local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale)
+    local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale)
+    if ax and bx then rect(slopes, ax, ay, bx, by, u) end
+    if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
+  end
+  trim(slopes, slopes.n)
   local edges = Radar.Walls() > 0 and src.Walls(map, cx, cy, C * 0.71 + 30, state.z, epoch.surface) or {}
   local walls = cell.walls
   walls.n = 0
@@ -437,6 +463,7 @@ local function runCells(src, map)
       cell.ready, cell.fade = true, 0
       cell.field:SetAlpha(0)
       cell.fillF:SetAlpha(Radar.Fill())
+      cell.slopeF:SetAlpha(Radar.Slopes())
       cell.wallF:SetAlpha(Radar.Walls())
       cell.field:Show()
     else
@@ -459,8 +486,14 @@ function Radar.ApplyLive()
   frame:SetShown(Radar.On() or unlocked)
   for _, cell in pairs(cells) do
     cell.fillF:SetAlpha(Radar.Fill())
+    cell.slopeF:SetAlpha(Radar.Slopes())
     cell.wallF:SetAlpha(Radar.Walls())
   end
+  frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
+  local cone = max(Radar.Arrow() * 2, Radar.CONE_YARDS * Radar.Scale() * 2)
+  frame.cone:SetSize(cone, cone)
+  frame.cone:SetAlpha(Radar.Cone())
+  frame.cone:SetShown(Radar.Cone() > 0)
   if not (Radar.On() or unlocked) then
     trim(routePool, 0)
     routeAt = nil
@@ -474,6 +507,7 @@ function Radar.ApplyFade()
   for _, list in ipairs({ cells, free }) do
     for _, cell in pairs(list) do
       for _, t in ipairs(cell.fills.tex) do mask(t) end
+      for _, t in ipairs(cell.slopes.tex) do mask(t) end
       for _, t in ipairs(cell.walls.tex) do mask(t) end
     end
   end
@@ -541,6 +575,7 @@ end
 -- The frame loop --------------------------------------------------------------------------------------------------------------------
 local function hide()
   frame.arrow:Hide()
+  frame.cone:Hide()
   trim(routePool, 0)
   routeAt, last = nil, nil
   world:Hide()
@@ -565,6 +600,7 @@ local function update(dt)
   world:Show()
   frame.arrow:Show()
   frame.arrow:SetRotation(src.Facing() or 0)
+  if Radar.Cone() > 0 then frame.cone:Show(); frame.cone:SetRotation(src.Facing() or 0) end
   local u = pixel(step)
   if not (type(z) == "number" and GN.GoodNumber(z)) then z = nil end
   -- what the cells are for: a new map, another floor (a cave under a hill) or new settings that have stopped changing start them over
@@ -651,7 +687,7 @@ end
 -- (the tests and /gn info read it).
 function Radar.Drawn()
   local fills, walls, ready = 0, 0, 0
-  for _, cell in pairs(cells) do if cell.ready then fills = fills + cell.fills.n; walls = walls + cell.walls.n; ready = ready + 1 end end
+  for _, cell in pairs(cells) do if cell.ready then fills = fills + cell.fills.n + cell.slopes.n; walls = walls + cell.walls.n; ready = ready + 1 end end
   return fills, walls, routePool.n, ready, counts.masked, counts.textures
 end
 

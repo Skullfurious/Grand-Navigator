@@ -108,13 +108,14 @@ function Source.Rects(blocked, n, res, x0, y0)
   return out
 end
 
--- The ground in the square of `size` yards around (cx, cy) that cannot be walked, as rectangles (Source.Rects): every sample, `res` yards apart, that lies under
+-- The ground in the square of `size` yards around (cx, cy) that cannot be walked, as rectangles (Source.Rects), and as a second list the ground that is too steep
+-- to climb (a polygon the mesh marks steep, 50 degrees and more, that no walkable polygon covers: the search enters such ground only for a few yards): every sample, `res` yards apart, that lies under
 -- no polygon of the connected surface, and inside a mesh tile that exists (the sea and the places without data are left empty). Cliff polygons count as unwalkable.
 -- Yields through GN.Slice inside a job.
 function Source.Blocked(map, cx, cy, size, res, z, surface)
-  if type(surface) ~= "table" or not surface.cells or not GN.GoodNumber(map) or not GN.GoodXY(cx, cy) or not (GN.GoodNumber(size) and size > 0 and GN.GoodNumber(res) and res > 0) then return {} end
+  if type(surface) ~= "table" or not surface.cells or not GN.GoodNumber(map) or not GN.GoodXY(cx, cy) or not (GN.GoodNumber(size) and size > 0 and GN.GoodNumber(res) and res > 0) then return {}, {} end
   local n = floor(size / res + 0.5)
-  if n < 1 or n > 256 then return {} end
+  if n < 1 or n > 256 then return {}, {} end
   local x0, y0 = cx - size / 2, cy - size / 2
   local C = GN.Radar.CELL
   local list = surface.cells[floor(cx / C) .. ":" .. floor(cy / C)] or {}
@@ -124,6 +125,7 @@ function Source.Blocked(map, cx, cy, size, res, z, surface)
     local t, p, minx, maxx, miny, maxy = rec[1], rec[2], rec[3], rec[4], rec[5], rec[6]
     local ps, pi, vx, vy = t.ps, t.pi, t.vx, t.vy
     local a, b = ps[p], ps[p + 1] - 1
+    local mark = Mesh.Steep(t, p) and 2 or 1
     local i0, i1 = max(1, floor((minx - x0) / res + 0.5)), min(n, floor((maxx - x0) / res + 0.5) + 1)
     local j0, j1 = max(1, floor((miny - y0) / res + 0.5)), min(n, floor((maxy - y0) / res + 0.5) + 1)
     for i = i0, i1 do
@@ -132,7 +134,7 @@ function Source.Blocked(map, cx, cy, size, res, z, surface)
         local col = covered[i]
         for j = j0, j1 do
           local sy = y0 + (j - 0.5) * res
-          if sy >= miny and sy <= maxy and not col[j] then
+          if sy >= miny and sy <= maxy and col[j] ~= 1 and (mark == 1 or not col[j]) then
             -- inside a convex polygon: every edge has the point on the same side
             local inside, sign = true, 0
             local jj = pi[b]
@@ -147,7 +149,7 @@ function Source.Blocked(map, cx, cy, size, res, z, surface)
               end
               x1, y1 = x2, y2
             end
-            if inside then col[j] = true end
+            if inside then col[j] = mark end
           end
         end
       end
@@ -155,9 +157,9 @@ function Source.Blocked(map, cx, cy, size, res, z, surface)
     if count % 16 == 0 then GN.Slice() end
   end
   -- what is not covered is blocked, where there is a mesh tile to say so
-  local hasTile, blocked = {}, {}
+  local hasTile, blocked, steep = {}, {}, {}
   for i = 1, n do
-    local row, col = {}, covered[i]
+    local row, srow, col = {}, {}, covered[i]
     local sx = x0 + (i - 0.5) * res
     for j = 1, n do
       if not col[j] then
@@ -166,12 +168,15 @@ function Source.Blocked(map, cx, cy, size, res, z, surface)
         local has = hasTile[key]
         if has == nil then has = Mesh.HasTile(map, r, c); hasTile[key] = has end
         if has then row[j] = true end
+      elseif col[j] == 2 then
+        srow[j] = true
       end
     end
     blocked[i] = row
+    steep[i] = srow
     if i % 8 == 0 then GN.Slice() end
   end
-  return Source.Rects(blocked, n, res, x0, y0)
+  return Source.Rects(blocked, n, res, x0, y0), Source.Rects(steep, n, res, x0, y0)
 end
 
 -- The routes to draw: every route layer of the overlay for this map, as { points, color }.

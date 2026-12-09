@@ -3260,7 +3260,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
   opts.radar, opts.radarFade = nil, nil
-  t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, detail 2")
+  t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2 and R.Slopes() == 0.5 and R.Arrow() == 44 and R.Cone() == 0.6, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, slopes 0.5, detail 2, arrow 44, cone 0.6")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 5) == 5 and opts.radarScale == nil, "the default is not saved")
   t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("detail", 1.26) == 1.3, "a number is rounded to the decimals its setting has")
@@ -3270,7 +3270,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   R.Set("fill", 0.8)
   R.Defaults()
   t.check(opts.radarFill == nil and opts.radarScale == nil and R.Fill() == 0.35, "the defaults button puts every number back")
-  t.check(R.Key() == "5|700|2|fw" and R.Set("fill", 0) == 0 and R.Key() == "5|700|2|-w", "the cells' key follows what changes them")
+  t.check(R.Key() == "5|700|2|fws" and R.Set("fill", 0) == 0 and R.Key() == "5|700|2|-ws" and R.Set("slopes", 0) == 0 and R.Key() == "5|700|2|-w-", "the cells' key follows what changes them")
   R.Defaults()
   t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
   local fake = {}
@@ -3307,6 +3307,8 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local covers = false
   for _, r in ipairs(blocked) do if -11529.7 >= r[1] and -11529.7 < r[3] and -672.3 >= r[2] and -672.3 < r[4] then covers = true end end
   t.check(type(surf) == "table" and #blocked > 0 and #blocked <= R.CELL_FILL and not covers, "the cell has unwalkable rectangles and none covers the player", #blocked .. " rectangles")
+  local _, steepRects = S.Blocked(0, mx, my, R.CELL, 2, 33.4, surf)
+  t.check(type(steepRects) == "table", "the steep ground comes back as a second list")
   t.check(#S.Blocked(0, mx, my, R.CELL, 2, 33.4, false) == 0 and #S.Blocked(0, 0 / 0, my, R.CELL, 2, nil, surf) == 0 and #S.Blocked(0, mx, my, R.CELL, 0, nil, surf) == 0, "no surface or bad numbers give no rectangles")
   t.check(#S.Blocked(0, 1e5, 1e5, 64, 2, nil, surf) == 0 and #S.Blocked(0, 20000, 20000, 64, 2, nil, surf) == 0, "where there is no mesh tile nothing is filled")
   -- the walls: Stranglethorn Vale, Kurzen's Compound; the edges one polygon owns, on the surface connected to the player
