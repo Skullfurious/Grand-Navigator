@@ -62,8 +62,9 @@ Radar.NUMBERS = {
   detail = { "radarDetail", 1, 4, 2, 1, 0.5, "Fill detail (yards a sample)" },
   arrow = { "radarArrow", 16, 120, 44, 0, 2, "Your arrow (pixels)" },
   cone = { "radarCone", 0, 1, 0.6, 2, 0.05, "Cone of vision (0 = off)" },
+  decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "fill", "walls", "slopes", "detail", "arrow", "cone" }
+Radar.ORDER = { "scale", "size", "alpha", "fill", "walls", "slopes", "detail", "arrow", "cone", "decay" }
 Radar.CONE_YARDS = 14             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
 
@@ -105,6 +106,7 @@ function Radar.Fill() return Radar.Get("fill") end
 function Radar.Walls() return Radar.Get("walls") end
 function Radar.Detail() return Radar.Get("detail") end
 function Radar.Slopes() return Radar.Get("slopes") end
+function Radar.Decay() return Radar.Get("decay") end
 function Radar.Cone() return Radar.Get("cone") end
 function Radar.Arrow() return floor(Radar.Get("arrow") + 0.5) end
 -- Zooms the radar one step in (dir above 0) or out (below 0): the scale times 1.2 either way, kept in its range and saved. Returns the scale in force, or false and
@@ -213,6 +215,9 @@ local pixelSize, pixelAge = nil, 0
 local lost, zAway = 0, 0   -- seconds without a position; seconds away from the cells' height
 local pending                -- { key, since }: a key the cells are not laid out for yet
 local counts = { textures = 0, masked = 0 }
+local leaving            -- the shatter in progress: { t = seconds so far, dur = seconds in all }
+local visible = false    -- whether the radar is being drawn (the shatter starts from drawn to hidden)
+local hide
 
 local function place()
   local p = opts().radarAt
@@ -381,8 +386,9 @@ local function anchorCell(cell)
   local px, py = Radar.Project(cell.cx - state.ox, cell.cy - state.oy, state.scale)
   if not px then return end
   local u = pixel()
+  cell.bx, cell.by = Radar.Snap(px, u), Radar.Snap(py, u)
   cell.field:ClearAllPoints()
-  cell.field:SetPoint("CENTER", world, "CENTER", Radar.Snap(px, u), Radar.Snap(py, u))
+  cell.field:SetPoint("CENTER", world, "CENTER", cell.bx, cell.by)
 end
 
 -- The key the cells are valid for: what they were laid out with.
@@ -479,6 +485,60 @@ local function runCells(src, map)
   end
 end
 
+-- The shatter: when the radar goes (switched off, hidden by the world map or a flight, position lost) the finished cells break apart: each one waits a random
+-- moment, then fades and drifts away from you, and the arrow and cone fade with them, over `radarDecay` seconds; then everything is given back. With the
+-- setting at 0, or nothing drawn yet, the radar goes at once.
+local function finishLeave()
+  leaving = nil
+  frame.arrow:SetAlpha(1)
+  frame.cone:SetAlpha(Radar.Cone())
+  hide()
+  reset()
+  visible = false
+  frame:SetShown(Radar.On() or unlocked)
+end
+local function startLeave()
+  if leaving then return end
+  local dur, any = Radar.Decay(), false
+  for _, cell in pairs(cells) do if cell.ready then any = true break end end
+  if dur <= 0 or not any then finishLeave() return end
+  leaving = { t = 0, dur = dur }
+  trim(routePool, 0)
+  routeAt = nil
+  for _, cell in pairs(cells) do
+    if cell.ready then
+      local east, north = GN.Vec(cell.cx - (state.px or cell.cx), cell.cy - (state.py or cell.cy))
+      local len = sqrt(east * east + north * north)
+      if len < 1 then east, north, len = math.random() - 0.5, math.random() - 0.5, 1 end
+      local push = 14 + math.random() * 26
+      cell.sx, cell.sy = east / len * push + (math.random() - 0.5) * 14, north / len * push + (math.random() - 0.5) * 14
+      cell.delay, cell.gone = math.random() * 0.45 * dur, false
+    end
+  end
+end
+-- One step of the shatter.
+local function stepLeave(step)
+  leaving.t = leaving.t + step
+  local t, dur = leaving.t, leaving.dur
+  for _, cell in pairs(cells) do
+    if cell.ready and not cell.gone then
+      local p = max(0, min(1, (t - cell.delay) / (dur * 0.55)))
+      if p >= 1 then
+        cell.field:Hide()
+        cell.gone = true
+      elseif p > 0 then
+        cell.field:SetAlpha(cell.fade * (1 - p))
+        cell.field:ClearAllPoints()
+        cell.field:SetPoint("CENTER", world, "CENTER", (cell.bx or 0) + cell.sx * p * p, (cell.by or 0) + cell.sy * p * p)
+      end
+    end
+  end
+  local a = max(0, 1 - t / dur)
+  frame.arrow:SetAlpha(a)
+  frame.cone:SetAlpha(a * Radar.Cone())
+  if t >= dur then finishLeave() end
+end
+
 -- Applies the settings that act at once: the size, the opacity of everything, of the fill and of the walls (the cells are asked again when a setting that changes
 -- them has settled: see the loop). Called whenever a setting changes.
 function Radar.ApplyLive()
@@ -489,7 +549,8 @@ function Radar.ApplyLive()
   frame:EnableMouse(unlocked)
   frame.box:SetShown(unlocked)
   frame.label:SetText(unlocked and "radar: drag me with the left button, then /gn radar lock" or "")
-  frame:SetShown(Radar.On() or unlocked)
+  frame:SetShown(Radar.On() or unlocked or leaving ~= nil)
+  if leaving and (Radar.On() or unlocked) then finishLeave() end -- switched on again in the middle of the shatter
   for _, cell in pairs(cells) do
     cell.fillF:SetAlpha(Radar.Fill())
     cell.slopeF:SetAlpha(Radar.Slopes())
@@ -498,12 +559,16 @@ function Radar.ApplyLive()
   frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
   local cone = max(Radar.Arrow() * 2, Radar.CONE_YARDS * Radar.Scale() * 2)
   frame.cone:SetSize(cone, cone)
-  frame.cone:SetAlpha(Radar.Cone())
+  if not leaving then frame.cone:SetAlpha(Radar.Cone()) end
   frame.cone:SetShown(Radar.Cone() > 0)
-  if not (Radar.On() or unlocked) then
-    trim(routePool, 0)
-    routeAt = nil
-    reset()
+  if not (Radar.On() or unlocked) and not leaving then
+    if visible then
+      startLeave()
+    else
+      trim(routePool, 0)
+      routeAt = nil
+      reset()
+    end
   end
 end
 Radar.Apply = Radar.ApplyLive
@@ -579,7 +644,7 @@ local function paintRoute(src, map, wx, wy)
 end
 
 -- The frame loop --------------------------------------------------------------------------------------------------------------------
-local function hide()
+hide = function()
   frame.arrow:Hide()
   frame.cone:Hide()
   trim(routePool, 0)
@@ -592,17 +657,27 @@ local function update(dt)
   if acc < 0.033 then return end
   local step = acc
   acc = 0
+  if leaving then stepLeave(step) return end
   local src = Radar.source
   if not (Radar.On() or unlocked) or not src then return end
   local map, wx, wy, z = src.Player()
-  if src.Hidden() then lost = 0; hide() return end
+  if src.Hidden() then
+    lost = 0
+    if visible then visible = false; startLeave() end
+    if not leaving then hide() end
+    return
+  end
   if not map or not GN.GoodXY(wx, wy) then
-    -- the client loses the position for a moment at a zone border; keep what is drawn for LOST_SECONDS, then hide it
+    -- the client loses the position for a moment at a zone border; keep what is drawn for LOST_SECONDS, then let it go
     lost = lost + step
-    if lost >= Radar.LOST_SECONDS then hide() end
+    if lost >= Radar.LOST_SECONDS then
+      if visible then visible = false; startLeave() end
+      if not leaving then hide() end
+    end
     return
   end
   lost = 0
+  visible = true
   world:Show()
   frame.arrow:Show()
   frame.arrow:SetRotation(src.Facing() or 0)
