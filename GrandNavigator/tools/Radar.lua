@@ -210,6 +210,8 @@ end
 
 -- The frame ---------------------------------------------------------------------------------------------------------------------------
 local frame, world, driver
+local worlds = {}          -- the two world frames: one is shown while the other is laid out for new settings
+local old                -- while new settings are laid out: the generation still shown { cells, world, state, slid }
 local cells = {}             -- key -> cell { field, fillF, wallF, fills, walls, ix, iy, cx, cy, ready, fade, building }
 local free = {}              -- cells given back, with their frames and textures kept
 local wanted, wantedSet, wantedAt = {}, {}, nil
@@ -337,9 +339,12 @@ local function build()
     frame.mask:SetAllPoints(frame)
     frame.mask:SetTexture(Radar.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
   end
-  world = CreateFrame("Frame", nil, frame)
-  world:SetSize(1, 1)
-  world:SetPoint("CENTER", frame, "CENTER", 0, 0)
+  for i = 1, 2 do
+    worlds[i] = CreateFrame("Frame", nil, frame)
+    worlds[i]:SetSize(1, 1)
+    worlds[i]:SetPoint("CENTER", frame, "CENTER", 0, 0)
+  end
+  world = worlds[1]
   routePool.parent, routePool.anchor, routePool.max, routePool.color = frame, frame, Radar.MAX_ROUTE, { 1, 0.82, 0.22 }
   frame.arrow = frame:CreateTexture(nil, "OVERLAY", nil, 4)
   frame.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
@@ -373,6 +378,11 @@ end
 local function reset()
   cancelJob()
   for key, cell in pairs(cells) do release(cell); cells[key] = nil end
+  if old then
+    for key, cell in pairs(old.cells) do release(cell) end
+    old.world:Hide()
+    old = nil
+  end
   wanted, wantedSet, wantedAt, epoch, slid, pending = {}, {}, nil, nil, nil, nil
   state.map, state.key, state.z, state.ox, state.oy = nil, nil, nil, nil, nil
   zAway = 0
@@ -460,6 +470,20 @@ local function buildCell(src, cell, map)
   trim(walls, walls.n)
 end
 
+-- Puts a world frame where the player's position puts it and scales it to the zoom now; `memo` is what it was last given. Returns the new memo.
+local function slide(w, st, memo, wx, wy, u)
+  local px, py = Radar.Project(st.ox - wx, st.oy - wy, st.scale, st.k)
+  if not px then return memo end
+  local r = Radar.Scale() / st.scale
+  if not (r > 0 and r < 1e6) then r = 1 end
+  px, py = Radar.Snap(px, u), Radar.Snap(py, u)
+  if memo and memo[1] == px and memo[2] == py and memo[3] == r then return memo end
+  w:SetScale(r)
+  w:ClearAllPoints()
+  w:SetPoint("CENTER", frame, "CENTER", px, py)
+  return { px, py, r }
+end
+
 -- Job: lays out the wanted cells that are not ready, the one nearest to where the player is heading first, until none is left.
 local function runCells(src, map)
   while true do
@@ -479,13 +503,14 @@ local function runCells(src, map)
       cell = acquire()
       cells[pick.key] = cell
     end
+    cell.field:SetParent(world)
     cell.ix, cell.iy, cell.cx, cell.cy, cell.building, cell.ready = pick.ix, pick.iy, pick.cx, pick.cy, true, false
     buildCell(src, cell, map)
     cell.building = false
     if wantedSet[pick.key] and state.key == Radar.Key() then
       anchorCell(cell)
-      cell.ready, cell.fade = true, 0
-      cell.field:SetAlpha(0)
+      cell.ready, cell.fade = true, old and 1 or 0 -- a generation laid out behind the shown one appears whole, at the swap
+      cell.field:SetAlpha(cell.fade)
       cell.fillF:SetAlpha(Radar.Fill())
       cell.slopeF:SetAlpha(Radar.Slopes())
       cell.wallF:SetAlpha(Radar.Walls())
@@ -495,6 +520,38 @@ local function runCells(src, map)
       release(cell)
     end
   end
+end
+
+-- New settings (a zoom, a size, the tilt) are laid out behind what is shown: the shown cells stay, zoomed by scaling their world frame, and when every wanted
+-- cell of the new layout is ready the two swap at once, so nothing fades or flickers.
+local function beginSwap()
+  cancelJob()
+  if old then -- a layout still being made is dropped; the shown one stays
+    for key, cell in pairs(cells) do release(cell); cells[key] = nil end
+  else
+    old = { cells = cells, world = world, state = state, slid = slid }
+    cells, state = {}, {}
+    world = worlds[old.world == worlds[1] and 2 or 1]
+    world:Hide()
+  end
+  wanted, wantedSet, wantedAt, epoch, slid, pending = {}, {}, nil, nil, nil, nil
+end
+-- Ends a swap: with `keep` the new layout is shown and the old one given back; without it the new layout is dropped and the old one is the one in use again.
+local function endSwap(keep)
+  if not old then return end
+  cancelJob()
+  local gone = old
+  if keep then
+    for _, cell in pairs(gone.cells) do release(cell) end
+    gone.world:Hide()
+    world:Show()
+  else
+    for key, cell in pairs(cells) do release(cell); cells[key] = nil end
+    world:Hide()
+    cells, world, state, slid = gone.cells, gone.world, gone.state, gone.slid
+    wanted, wantedSet, wantedAt, epoch, pending = {}, {}, nil, nil, nil
+  end
+  old = nil
 end
 
 -- The shatter: when the radar goes (switched off, hidden by the world map or a flight, position lost) the finished cells break apart: each one waits a random
@@ -511,6 +568,7 @@ local function finishLeave()
 end
 local function startLeave()
   if leaving then return end
+  endSwap(false)
   local dur, any = Radar.Decay(), false
   for _, cell in pairs(cells) do if cell.ready then any = true break end end
   if dur <= 0 or not any then finishLeave() return end
@@ -565,10 +623,12 @@ function Radar.ApplyLive()
   frame.box:SetShown(unlocked)
   frame.label:SetText(unlocked and "radar: drag me with the left button, then /gn radar lock" or "")
   frame:SetShown(want or leaving ~= nil)
-  for _, cell in pairs(cells) do
-    cell.fillF:SetAlpha(Radar.Fill())
-    cell.slopeF:SetAlpha(Radar.Slopes())
-    cell.wallF:SetAlpha(Radar.Walls())
+  for _, list in ipairs({ cells, old and old.cells or {} }) do
+    for _, cell in pairs(list) do
+      cell.fillF:SetAlpha(Radar.Fill())
+      cell.slopeF:SetAlpha(Radar.Slopes())
+      cell.wallF:SetAlpha(Radar.Walls())
+    end
   end
   frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
   local cone = max(Radar.Arrow() * 2, Radar.CONE_YARDS * Radar.Scale() * 2)
@@ -587,7 +647,7 @@ Radar.Apply = Radar.ApplyLive
 -- Puts the mask on every texture or takes it off (the fade setting changed).
 function Radar.ApplyFade()
   if not frame then return end
-  for _, list in ipairs({ cells, free }) do
+  for _, list in ipairs({ cells, free, old and old.cells or {} }) do
     for _, cell in pairs(list) do
       for _, t in ipairs(cell.fills.tex) do mask(t) end
       for _, t in ipairs(cell.slopes.tex) do mask(t) end
@@ -661,7 +721,8 @@ hide = function()
   frame.cone:Hide()
   trim(routePool, 0)
   routeAt, last = nil, nil
-  world:Hide()
+  worlds[1]:Hide()
+  worlds[2]:Hide()
 end
 
 local function update(dt)
@@ -690,7 +751,7 @@ local function update(dt)
   end
   lost = 0
   visible = true
-  world:Show()
+  if old then old.world:Show() else world:Show() end
   frame.arrow:Show()
   local face = Radar.ScreenFacing(src.Facing() or 0, state.k) or 0
   frame.arrow:SetRotation(face)
@@ -707,13 +768,18 @@ local function update(dt)
   else
     zAway = 0
   end
+  local relay = false -- new settings that have stopped changing: laid out behind what is shown
   if not over and state.key and state.key ~= key then
     if not pending or pending.key ~= key then pending = { key = key, since = 0 } end
     pending.since = pending.since + step
-    over = pending.since >= Radar.SETTLE
+    relay = pending.since >= Radar.SETTLE
   end
   if over or not state.key then
     reset()
+  elseif relay then
+    beginSwap()
+  end
+  if over or relay or not state.key then
     state.map, state.key, state.z, state.ox, state.oy, state.scale, state.k = map, key, z, wx, wy, Radar.Scale(), 1 - Radar.Tilt()
   end
   state.z = state.z or z
@@ -749,20 +815,23 @@ local function update(dt)
       end
     end
   end
-  -- the world frame slides under the radar: one call, to a whole pixel
+  -- the new layout is shown once every cell it wants is ready
+  if old and not job and #wanted > 0 then
+    local done = true
+    for _, w in ipairs(wanted) do
+      local c = cells[w.key]
+      if not (c and c.ready) then done = false break end
+    end
+    if done then endSwap(true) end
+  end
+  -- the world frames slide under the radar: one call each, to a whole pixel, and are scaled to the zoom now (cells laid out at another zoom stretch until
+  -- the new layout is ready)
   if abs(state.ox - wx) > Radar.REBASE_YARDS or abs(state.oy - wy) > Radar.REBASE_YARDS then
     state.ox, state.oy = wx, wy
     for _, cell in pairs(cells) do if cell.ready then anchorCell(cell) end end
   end
-  local px, py = Radar.Project(state.ox - wx, state.oy - wy, state.scale, state.k)
-  if px then
-    px, py = Radar.Snap(px, u), Radar.Snap(py, u)
-    if not slid or slid[1] ~= px or slid[2] ~= py then
-      world:ClearAllPoints()
-      world:SetPoint("CENTER", frame, "CENTER", px, py)
-      slid = { px, py }
-    end
-  end
+  slid = slide(world, state, slid, wx, wy, u)
+  if old then old.slid = slide(old.world, old.state, old.slid, wx, wy, u) end
   -- finished cells fade in
   for _, cell in pairs(cells) do
     if cell.ready and cell.fade < 1 then
@@ -781,7 +850,7 @@ end
 -- (the tests and /gn info read it).
 function Radar.Drawn()
   local fills, walls, ready = 0, 0, 0
-  for _, cell in pairs(cells) do if cell.ready then fills = fills + cell.fills.n + cell.slopes.n; walls = walls + cell.walls.n; ready = ready + 1 end end
+  for _, cell in pairs(old and old.cells or cells) do if cell.ready then fills = fills + cell.fills.n + cell.slopes.n; walls = walls + cell.walls.n; ready = ready + 1 end end
   return fills, walls, routePool.n, ready, counts.masked, counts.textures
 end
 
