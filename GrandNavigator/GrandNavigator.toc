@@ -33,6 +33,7 @@ Tools\Quest.lua
 Tools\Services.lua
 Tools\Arrow.lua
 Tools\Party.lua
+Tools\Radar.lua
 Tools\Debug.lua
 Tools\Commands.lua
 Tools\Suite.lua

@@ -43,6 +43,30 @@ local function arrowItems()
   }
 end
 
+local function radarItems()
+  local R = GN.Radar
+  if not R then return {} end
+  local function radios(list, get, set, fmt)
+    local out = {}
+    for _, v in ipairs(list) do out[#out + 1] = { kind = "radio", text = fmt(v), get = function() return math.abs(get() - v) < 0.001 end, set = function() set(v) end } end
+    return out
+  end
+  local styles = {}
+  for _, e in ipairs(R.STYLES) do
+    styles[#styles + 1] = { kind = "radio", text = e[2], get = function() return R.Style() == e[1] end, set = function() R.SetStyle(e[1]) end }
+  end
+  return {
+    { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end },
+    { kind = "check", text = "Turn it with you (north up when off)", get = function() return R.Rotate() end, set = function() R.SetRotate(not R.Rotate()) end },
+    { kind = "sub", text = "Style", items = styles },
+    { kind = "sub", text = "Zoom", items = radios({ 1.5, 2.5, 4, 6 }, R.Scale, R.SetScale, function(v) return string.format("%g pixels a yard", v) end) },
+    { kind = "sub", text = "Opacity", items = radios({ 0.3, 0.5, 0.7, 1 }, R.Alpha, R.SetAlpha, function(v) return string.format("%d%%", v * 100) end) },
+    { kind = "sub", text = "Size", items = radios({ 400, 700, 1000, 1400 }, R.Size, R.SetSize, function(v) return string.format("%d pixels", v) end) },
+    { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return R.Unlocked() end, set = function() R.Unlock(not R.Unlocked()) end },
+    { kind = "button", text = "Put it back in the middle", fn = function() R.Reset() end },
+  }
+end
+
 local function toolItems()
   local S, O, T = GN.Search, GN.Overlay, GN.Transport
   local items = {
@@ -83,11 +107,13 @@ function Menu.Entries(context)
   local tools = toolItems()
   if context == "arrow" then
     for _, e in ipairs(arrowItems()) do out[#out + 1] = e end
+    out[#out + 1] = { kind = "sub", text = "Radar overlay", items = radarItems() }
     out[#out + 1] = { kind = "divider" }
     for _, e in ipairs(tools) do out[#out + 1] = e end
   else
     for _, e in ipairs(tools) do out[#out + 1] = e end
     table.insert(out, 2, { kind = "sub", text = "Arrow", items = arrowItems() })
+    table.insert(out, 3, { kind = "sub", text = "Radar overlay", items = radarItems() })
   end
   return out
 end

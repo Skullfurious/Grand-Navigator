@@ -528,19 +528,19 @@ Overlay.meshStyle = "outline"
 Overlay.meshAll = false
 meshpool.ver = 0
 
-local function BuildMesh(map, wx, wy, R)
-  local floorZ = GN.Floor.state.known and GN.Floor.state.z or nil
-  local own = floorZ and not Overlay.meshAll
-  local tri = Overlay.meshStyle == "tri"
+-- The polygon edges within R yards of (wx, wy): { x1, y1, x2, y2, colour, n = polygons sharing the edge, always, kind = "cliff" | "water" | "steep" | "other" |
+-- "walk" }. An edge only one polygon has is the outline of the walkable ground (a wall, a cliff foot, a shore); `tri` keeps every edge. `own` keeps only the polygons
+-- within 3.5 yd of `floorZ`, the layer the player is on. At most 6000 edges.
+local function CollectEdges(map, wx, wy, R, floorZ, own, tri)
   local recs, list = {}, {}
-  local function add(x1, y1, z1, x2, y2, z2, col, always)
+  local function add(x1, y1, z1, x2, y2, z2, col, always, kind)
     local a1, b1, a2, b2 = floor(x1 * 16 + 0.5), floor(y1 * 16 + 0.5), floor(x2 * 16 + 0.5), floor(y2 * 16 + 0.5)
     if a1 > a2 or (a1 == a2 and b1 > b2) then a1, b1, a2, b2 = a2, b2, a1, b1 end
     local key = a1 .. "," .. b1 .. "," .. a2 .. "," .. b2 .. "," .. floor((z1 + z2) / 6)
     local r = recs[key]
     if r then r.n = r.n + 1; if always then r.always = true end
     elseif #list < 6000 then
-      r = { x1, y1, x2, y2, col, n = 1, always = always }
+      r = { x1, y1, x2, y2, col, n = 1, always = always, kind = kind }
       recs[key] = r
       list[#list + 1] = r
     end
@@ -565,12 +565,12 @@ local function BuildMesh(map, wx, wy, R)
                   local sameLayer = not floorZ or abs(cz - floorZ) <= 3.5
                   if (cx - wx) ^ 2 + (cy - wy) ^ 2 <= R * R and (sameLayer or not own) then
                     local cliff = Mesh.Cliff(t, p)
-                    local col
-                    if cliff then col = { 1, 0.1, 0.1 }
-                    elseif Mesh.Water(t, p) then col = { 0.25, 0.55, 1 }
-                    elseif Mesh.Steep(t, p) then col = { 1, 0.6, 0.15 }
-                    elseif not sameLayer then col = { 0.5, 0.5, 0.55 }
-                    else col = { 0.3, 1, 0.5 } end
+                    local col, kind
+                    if cliff then col, kind = { 1, 0.1, 0.1 }, "cliff"
+                    elseif Mesh.Water(t, p) then col, kind = { 0.25, 0.55, 1 }, "water"
+                    elseif Mesh.Steep(t, p) then col, kind = { 1, 0.6, 0.15 }, "steep"
+                    elseif not sameLayer then col, kind = { 0.5, 0.5, 0.55 }, "other"
+                    else col, kind = { 0.3, 1, 0.5 }, "walk" end
                     local ps, pi, vx, vy, vz = t.ps, t.pi, t.vx, t.vy, t.vz
                     local a, b = ps[p], ps[p + 1] - 1
                     local j = pi[b]
@@ -578,7 +578,7 @@ local function BuildMesh(map, wx, wy, R)
                     for k = a, b do
                       local i = pi[k]
                       local x2, y2, z2 = vx[i], vy[i], vz[i]
-                      add(x1, y1, z1, x2, y2, z2, col, cliff)
+                      add(x1, y1, z1, x2, y2, z2, col, cliff, kind)
                       x1, y1, z1 = x2, y2, z2
                     end
                   end
@@ -594,8 +594,21 @@ local function BuildMesh(map, wx, wy, R)
   for _, e in ipairs(list) do
     if tri or e.n == 1 or e.always then edges[#edges + 1] = e end
   end
-  meshpool.edges, meshpool.map = edges, map
+  return edges
+end
+
+-- Fills meshpool with the edges around the player for the mesh view.
+local function BuildMesh(map, wx, wy, R)
+  local floorZ = GN.Floor.state.known and GN.Floor.state.z or nil
+  meshpool.edges, meshpool.map = CollectEdges(map, wx, wy, R, floorZ, floorZ and not Overlay.meshAll, Overlay.meshStyle == "tri"), map
   meshpool.ver = meshpool.ver + 1
+end
+
+-- The edges around (wx, wy) on the layer the player stands on (every layer while the floor is unknown), for the screen radar: see CollectEdges. `tri` keeps
+-- every polygon edge instead of the outline.
+function Overlay.Edges(map, wx, wy, R, tri)
+  local floorZ = GN.Floor.state.known and GN.Floor.state.z or nil
+  return GN.RunSync(CollectEdges, map, wx, wy, R, floorZ, floorZ ~= nil, tri and true or false)
 end
 
 -- Cursor -> world ---------------------------------------------------------------------------------------------------------------
@@ -832,7 +845,7 @@ function Overlay.Refresh()
       meshWorld.frame:EnableMouse(false)
     end
   end
-  GN.Floor.want = Active()
+  GN.Floor.want = Active() or (GN.Radar ~= nil and GN.Radar.On())
   mini.frame:SetShown(Active())
   if mini.arrow then mini.arrow.frame:SetShown(Active()) end
   if meshMini.frame then meshMini.frame:SetShown(Active()) end
