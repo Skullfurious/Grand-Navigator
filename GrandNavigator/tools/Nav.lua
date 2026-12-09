@@ -322,6 +322,11 @@ local function plan(first)
       if first then
         P("route: %.0f yd, %d points, %s style%s", res.length, #res.points, GN.StyleTag(), res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
       end
+      if res.shore and res.shore > 3 and not (res.partial and res.partial > 3) then
+        d.nearest = true -- the goal is in water: the route ends on the shore above it, and arriving there ends the route
+        Nav.Status("fail", format("The spot is in the water; the route ends on the shore %.0f yd from it", res.shore))
+        say("route to map %s: the spot is in the water - routing to the shore %.0f yd from it instead of swimming round", GN.Zone(d.map, d.x, d.y) or "?", res.shore)
+      end
       if res.partial and res.partial > 3 then
         d.nearest = true -- later plans for this pin end at the closest spot too, and arriving there ends the route
         -- the pin is on ground the walker cannot reach: the route ends at the closest spot that can be reached

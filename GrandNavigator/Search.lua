@@ -133,6 +133,10 @@ local GOAL_LOWER_PENALTY = 40
 -- floors above it cost GOAL_UPPER_PENALTY yards extra. A click has no height, and a player who sets a goal there is far more often in the cave than on its roof.
 local GOAL_CAVE_GAP = 50
 local GOAL_UPPER_PENALTY = 400
+-- A goal with no height that lies in water, with dry walkable ground within SHORE_YARDS of it, may end on that ground, SHORE_EXTRA yards dearer than the swim
+-- it saves plus the water between (at the swim cost): the way to a quest spot in a moat or a lake under a wall is the shore above it, not a swim round the
+-- headland that the cliff between them forces. The route is reported with `shore`, the yards from where it ends to the goal.
+local SHORE_YARDS, SHORE_EXTRA, SHORE_MAX = 45, 60, 6
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
 local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the bake allows 14.57) and the rim is within this many yards across
@@ -189,6 +193,24 @@ local function ends(map, pt, polys, snap, opts, which)
         for _, c in ipairs(list) do if c.z and c.z - bottom > GOAL_CAVE_GAP then c.pen = GOAL_UPPER_PENALTY end end
       else
         for _, c in ipairs(list) do if c.z and top - c.z > 3 then c.pen = GOAL_LOWER_PENALTY end end
+      end
+    end
+    if which == "to" and pt.z == nil and #list > 0 then
+      local wet = true
+      for _, c in ipairs(list) do if not c.water then wet = false break end end
+      if wet then
+        local swim, have = opts.swim or Search.defaults.swim, {}
+        for _, c in ipairs(list) do have[c.gid] = true end
+        local added = {}
+        for _, c in ipairs(Mesh.OpenOnly(map, Mesh.Candidates(map, pt.x, pt.y, nil, SHORE_YARDS, true)) or {}) do
+          local t, p = Mesh.Of(map, c.gid)
+          if t and not c.water and not c.steep and not have[c.gid] and c.d and c.d > 0 and c.d <= SHORE_YARDS and not Mesh.Cliff(t, p) then
+            c.pen, c.shore = c.d * swim + SHORE_EXTRA, c.d
+            added[#added + 1] = c
+          end
+        end
+        table.sort(added, function(a, b) return a.d < b.d end)
+        for i = 1, math.min(#added, SHORE_MAX) do list[#list + 1] = added[i] end
       end
     end
   end
@@ -696,7 +718,7 @@ local function findOnce(map, from, to, opts)
   result = {
     ok = true, points = points, length = flat, length3d = len3, cost = bestTotal, corridor = corridor,
     from = corridor[1], to = corridor[#corridor], fromCands = #starts, toCands = #goals, fromLayers = #Mesh.Layers(starts), toLayers = #Mesh.Layers(goals),
-    snapFrom = startC.d, snapTo = bestGoal.d, partial = partial, limited = limited, expansions = expansions, ms = GN.work() - t0, tiles = tiles,
+    snapFrom = startC.d, snapTo = bestGoal.d, shore = bestGoal.shore, partial = partial, limited = limited, expansions = expansions, ms = GN.work() - t0, tiles = tiles,
     memKB = collectgarbage and (collectgarbage("count") - mem0) or 0, climbs = climbs, climbRuns = climbRuns,
   }
   if opts.defer then result.finish = finish else finish() end

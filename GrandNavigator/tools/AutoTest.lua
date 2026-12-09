@@ -383,6 +383,19 @@ def("engine", "a goal with no height over a cave is taken to be in the cave", fu
   t.check(tl and tl.z > 80, "a goal given at the hilltop height still ends on the hilltop", tl and format("z %.0f", tl.z))
 end)
 
+def("engine", "a goal in water under a wall ends on the shore above it, not after a swim round the headland", function(t)
+  -- Arathi, Stromgarde Keep: (-1854, -1388) is a water polygon at the foot of the keep's cliff, 41 yd from dry ground at z 40 that the way along the outer wall
+  -- reaches in 112 yd. The only linked way into that water was a 683 yd route with about 300 yd of swimming.
+  local from, to = { x = -1839.9, y = -1535.3, z = 67.9 }, { x = -1854, y = -1388 }
+  local r = GN.Search.Find(0, from, to, {})
+  if not t.check(r.ok, "the route comes back", (not r.ok) and tostring(r.reason) or nil) then return end
+  local last = r.points[#r.points]
+  t.check(r.length < 200 and last and last.z > 20, "it follows the wall and ends above the water", format("%.0f yd, end z %.0f", r.length, last and last.z or -1))
+  t.check(r.shore and r.shore > 30 and r.shore < 50, "the route says how far from the goal it ends", tostring(r.shore))
+  local swim = GN.Search.Find(0, from, { x = to.x, y = to.y, z = 0.2 }, {})
+  t.check(swim.ok and not swim.shore, "a goal given at the water's height is swum to as before", swim.ok and format("%.0f yd", swim.length) or tostring(swim.reason))
+end)
+
 def("engine", "a goal in a small closed pit is reached by a jump from the rim, without searching the world", function(t)
   -- Eastern Kingdoms (-9147, 306) to (-9288, 296): 141 yd, the goal in a pit of four polygons about 2 to 4 yd below the ground around it, whose walls are too
   -- steep to climb and that no baked drop lands in. It took 450000 steps (4 s of work) to end 6 yd short; now the route runs to the rim and ends with a fall.
