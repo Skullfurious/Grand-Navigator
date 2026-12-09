@@ -19,7 +19,7 @@
 -- and so do not shimmer as they slide. A soft round mask (media/radar_mask.tga, `fade`) fades everything toward the edge of the square. Only the route is
 -- placed again as you move. Settings that change the cells (scale, size, detail, fill or walls on or off) are applied after they have stopped changing for
 -- Radar.SETTLE seconds, so a slider can be dragged and watched. Saved in GrandNavigatorDB.opts: radar, radarScale, radarAlpha, radarSize, radarFill,
--- radarWalls, radarDetail, radarFade, radarAt; defaults are not saved.
+-- radarWalls, radarDetail, radarFade, radarShatter, radarAt; defaults are not saved.
 -- The idea follows Path of Exile's overlay map; the code is written for this add-on.
 
 local GN = GrandNavigator
@@ -120,12 +120,18 @@ end
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
-  opts().radarFade = nil
+  opts().radarFade, opts().radarShatter = nil, nil
   if Radar.ApplyLive then Radar.ApplyLive() end
   if Radar.ApplyFade then Radar.ApplyFade() end
 end
 -- Whether everything fades out toward the edge of the square (on by default); off leaves a hard edge.
 function Radar.FadeOn() return opts().radarFade ~= false end
+-- Whether the radar breaks apart and drifts away when it goes (on by default); off lets it fade away whole. How long either takes is `decay`.
+function Radar.ShatterOn() return opts().radarShatter ~= false end
+function Radar.SetShatter(on)
+  if on then opts().radarShatter = nil else opts().radarShatter = false end
+  return Radar.ShatterOn()
+end
 function Radar.SetFade(on)
   if on then opts().radarFade = nil else opts().radarFade = false end
   if Radar.ApplyFade then Radar.ApplyFade() end
@@ -572,7 +578,8 @@ local function startLeave()
   local dur, any = Radar.Decay(), false
   for _, cell in pairs(cells) do if cell.ready then any = true break end end
   if dur <= 0 or not any then finishLeave() return end
-  leaving = { t = 0, dur = dur }
+  leaving = { t = 0, dur = dur, shatter = Radar.ShatterOn() }
+  local shatter = leaving.shatter
   trim(routePool, 0)
   trim(leadPool, 0)
   routeAt = nil
@@ -581,9 +588,9 @@ local function startLeave()
       local east, north = GN.Vec(cell.cx - (state.px or cell.cx), cell.cy - (state.py or cell.cy))
       local len = sqrt(east * east + north * north)
       if len < 1 then east, north, len = math.random() - 0.5, math.random() - 0.5, 1 end
-      local push = 14 + math.random() * 26
-      cell.sx, cell.sy = east / len * push + (math.random() - 0.5) * 14, north / len * push + (math.random() - 0.5) * 14
-      cell.delay, cell.gone = math.random() * 0.45 * dur, false
+      local push = shatter and 14 + math.random() * 26 or 0
+      cell.sx, cell.sy = east / len * push + (math.random() - 0.5) * 14 * (shatter and 1 or 0), north / len * push + (math.random() - 0.5) * 14 * (shatter and 1 or 0)
+      cell.delay, cell.gone = shatter and math.random() * 0.45 * dur or 0, false
     end
   end
 end
@@ -593,7 +600,7 @@ local function stepLeave(step)
   local t, dur = leaving.t, leaving.dur
   for _, cell in pairs(cells) do
     if cell.ready and not cell.gone then
-      local p = max(0, min(1, (t - cell.delay) / (dur * 0.55)))
+      local p = max(0, min(1, (t - cell.delay) / (dur * (leaving.shatter and 0.55 or 1))))
       if p >= 1 then
         cell.field:Hide()
         cell.gone = true

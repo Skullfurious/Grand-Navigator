@@ -3308,7 +3308,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local source = R.source
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
-  opts.radar, opts.radarFade = nil, nil
+  opts.radar, opts.radarFade, opts.radarShatter = nil, nil, nil
   t.check(not R.On() and R.Scale() == 5 and R.Alpha() == 0.7 and R.Size() == 700 and R.Fill() == 0.35 and R.Walls() == 0.9 and R.Detail() == 2 and R.Slopes() == 0.5 and R.Arrow() == 44 and R.Cone() == 0.6 and R.Decay() == 0.8, "the defaults: off, 5 pixels a yard, 0.7, 700, fill 0.35, walls 0.9, slopes 0.5, detail 2, arrow 44, cone 0.6")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 5) == 5 and opts.radarScale == nil, "the default is not saved")
@@ -3340,6 +3340,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#R.Wanted(0 / 0, 0, 700, 5) == 0 and #R.Wanted(0, 0, 700, 0) == 0, "numbers that are not real give no cells")
   t.check(R.Snap(1.3, 0.5) == 1.5 and R.Snap(-1.3, 0.5) == -1.5 and R.Snap(1.3, nil) == 1.3 and R.Snap(0 / 0, 0.5) == 0, "a length is rounded to whole pixels")
   t.check(R.FadeOn() and R.SetFade(false) == false and opts.radarFade == false and R.SetFade(true) == true and opts.radarFade == nil, "the edge fade can be switched off and on, and the default is not saved")
+  t.check(R.ShatterOn() and R.SetShatter(false) == false and opts.radarShatter == false and R.SetShatter(true) == true and opts.radarShatter == nil, "the shatter can be switched off (the radar then fades away whole) and on, and the default is not saved")
   t.check(R.ValidPlace({ "CENTER", "CENTER", 10, -20 }) and not R.ValidPlace({ "NOWHERE", "CENTER", 0, 0 }) and not R.ValidPlace({ "CENTER", "CENTER", 0 / 0, 0 }), "a saved place is checked")
   -- Rects: runs of blocked samples joined into rectangles, whose corners are the same numbers where they meet
   local S = GN.RadarSource
@@ -3400,7 +3401,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
-    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
+    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
     { "RadarSource", GN.RadarSource, { "Surface", "Walls", "Blocked", "Rects", "Routes" } },
   }) do
     for _, fname in ipairs(spec[3]) do

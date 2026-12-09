@@ -53,6 +53,8 @@ local function radarItems()
   end
   return {
     { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end },
+    { kind = "check", text = "Fade away when it hides", get = function() return R.Decay() > 0 end, set = function() R.Set("decay", R.Decay() > 0 and 0 or 0.8) end },
+    { kind = "check", text = "Shatter apart while it fades", get = function() return R.ShatterOn() end, set = function() R.SetShatter(not R.ShatterOn()) end },
     { kind = "check", text = "Fade out softly at the edge", get = function() return R.FadeOn() end, set = function() R.SetFade(not R.FadeOn()) end },
     { kind = "button", text = "Settings window (live preview)...", fn = function() if GN.RadarPanel then GN.RadarPanel.Toggle() end end },
     { kind = "sub", text = "Zoom", items = radios({ 3, 5, 8, 12 }, R.Scale, function(v) R.Set("scale", v) end, function(v) return string.format("%g pixels a yard", v) end) },
