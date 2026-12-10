@@ -3588,6 +3588,8 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   R.Set("fill", 0.8)
   R.Defaults()
   t.check(opts.radarFill == nil and opts.radarScale == nil and R.Fill() == 0.15, "the defaults button puts every number back")
+  t.check(R.RouteAlpha() == 0.6 and R.RouteSize() == 0.7 and R.Set("route", 5) == 1 and R.Set("routeSize", 0) == 0.4 and R.Set("route", "x") == false, "the route has its own opacity and thickness, clamped")
+  R.Defaults()
   t.check(R.IconAlpha() == 0.8 and R.LabelAlpha() == 0.55 and R.PlayerAlpha() == 0.7, "icons, names and your arrow each have an opacity of their own")
   t.check(R.Set("labels", 2) == 1 and R.Set("player", -1) == 0 and R.Set("icons", "0.4") == 0.4 and R.Set("icons", "x") == false, "their opacities are clamped, and text that is no number is refused")
   t.check(opts.radarLabels == 1 and opts.radarPlayer == 0 and opts.radarIcons == 0.4, "and saved under their own keys, a default not at all")

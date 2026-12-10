@@ -68,7 +68,7 @@ local function radarItems()
     { kind = "sub", text = "Opacity of the parts", items = (function()
       local out = {}
       local steps = { 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 }
-      for _, e in ipairs({ { "alpha", "Terrain and route (all of it)" }, { "walls", "Terrain lines" }, { "fill", "Unwalkable fill" }, { "slopes", "Steep slopes" }, { "icons", "Quest and service icons" }, { "labels", "Names beside the icons" }, { "player", "Your arrow" }, { "cone", "Cone of vision" } }) do
+      for _, e in ipairs({ { "alpha", "Terrain and route (all of it)" }, { "route", "Route and target" }, { "walls", "Terrain lines" }, { "fill", "Unwalkable fill" }, { "slopes", "Steep slopes" }, { "icons", "Quest and service icons" }, { "labels", "Names beside the icons" }, { "player", "Your arrow" }, { "cone", "Cone of vision" } }) do
         local name = e[1]
         out[#out + 1] = { kind = "sub", text = e[2], items = radios(steps, function() return R.Get(name) end, function(v) R.Set(name, v) end, function(v) return string.format("%d%%", v * 100) end) }
       end

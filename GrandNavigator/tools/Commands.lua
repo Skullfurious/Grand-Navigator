@@ -133,7 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  radar [on|off|config|scale N|alpha N|size N|fill N|walls N|slopes N|icons N|labels N|player N|detail N|arrow N|cone N|decay N|zoomlog|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through map of walkable and unwalkable ground around you over the game view, kept centred on you")
+  P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|fill N|walls N|slopes N|icons N|labels N|player N|detail N|arrow N|cone N|decay N|zoomlog|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through map of walkable and unwalkable ground around you over the game view, kept centred on you")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
@@ -400,8 +400,8 @@ function C.radar(args)
   elseif v == "lock" then R.Unlock(false)
   elseif v == "reset" then R.Reset(); R.Defaults(); return P("radar: back in the middle of the screen, settings at their defaults") end
   local _, _, _, cellsReady, masked, textures = R.Drawn()
-  P("radar: %d cells drawn, %d of %d textures carry the soft edge (fade %s), size %d, zoom %s", cellsReady, masked, textures, R.FadeOn() and "on" or "off", R.Size(), R.Scale())
-  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|size N|fill N|walls N|slopes N|icons N|labels N|player N|detail N|arrow N|cone N|decay N|zoomlog|shatter|fade|givers|objectives|services|names|unlock|lock|reset)", R.On() and "on" or "off")
+  P("radar: %d cells drawn, %d of %d textures carry the soft edge (fade %s), %d target marks, size %d, zoom %s", cellsReady, masked, textures, R.FadeOn() and "on" or "off", R.TargetsShown(), R.Size(), R.Scale())
+  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|route N|routeSize N|size N|fill N|walls N|slopes N|icons N|labels N|player N|detail N|arrow N|cone N|decay N|zoomlog|shatter|fade|givers|objectives|services|names|unlock|lock|reset)", R.On() and "on" or "off")
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

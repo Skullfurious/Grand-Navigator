@@ -62,6 +62,8 @@ Radar.NUMBERS = {
   scale = { "radarScale", 1.5, 12, 2, 2, 0.5, "Zoom (pixels a yard)" },
   size = { "radarSize", 200, 1400, 650, 0, 50, "Size (pixels)" },
   alpha = { "radarAlpha", 0.1, 1, 1, 2, 0.05, "Terrain and route (all of it)" },
+  route = { "radarRoute", 0.1, 1, 0.6, 2, 0.05, "Route and target" },
+  routeSize = { "radarRouteSize", 0.4, 2, 0.7, 2, 0.05, "Route thickness and dots" },
   fill = { "radarFill", 0, 1, 0.15, 2, 0.05, "Unwalkable fill (0 = off)" },
   walls = { "radarWalls", 0, 1, 0.3, 2, 0.05, "Terrain lines (0 = off)" },
   slopes = { "radarSlopes", 0, 1, 0.2, 2, 0.05, "Steep slopes (0 = off)" },
@@ -73,7 +75,7 @@ Radar.NUMBERS = {
   cone = { "radarCone", 0, 1, 0.55, 2, 0.05, "Cone of vision (0 = off)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "walls", "fill", "slopes", "icons", "labels", "player", "arrow", "cone", "detail", "decay" }
+Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "walls", "fill", "slopes", "icons", "labels", "player", "arrow", "cone", "detail", "decay" }
 Radar.CONE_YARDS = 30             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
 Radar.RIM = 1.3                  -- the black outline behind your arrow is this much larger than it
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
@@ -112,6 +114,8 @@ end
 function Radar.Scale() return Radar.Get("scale") end
 function Radar.Size() return floor(Radar.Get("size") + 0.5) end
 function Radar.Alpha() return Radar.Get("alpha") end
+function Radar.RouteAlpha() return Radar.Get("route") end
+function Radar.RouteSize() return Radar.Get("routeSize") end
 function Radar.IconAlpha() return Radar.Get("icons") end
 function Radar.LabelAlpha() return Radar.Get("labels") end
 function Radar.PlayerAlpha() return Radar.Get("player") end
@@ -239,8 +243,10 @@ local leadsN = 0
 local routeBeads = { n = 0, tex = {}, mk = {} }   -- the dots of the route, on the route frame
 local leadBeads = { n = 0, tex = {}, mk = {} }    -- the dots of the first legs, on the radar frame
 local growR, routeKey, routeGrowing = 0, nil, false -- yards of route drawn from you outward; what the route is (its goals); whether it is still growing
+local targets = { n = 0, x = {}, y = {}, glyph = {}, age = 0, t = 0, color = nil }   -- the X where each route ends: places in pixels from the route frame, its textures
 local routeSt = {}                    -- where the route was laid out around, as a world frame's state: ox, oy, scale
 local leads = {}                     -- what the first legs are drawn from: { x, y, color } in world yards
+local hideTargets                   -- takes the X marks down (defined with them)
 local leadHost                      -- the frame the first legs hang from
 local routeWorld                     -- the frame the route hangs from; it slides and zooms like a world frame
 local routeSlid                      -- where it was put last (see slide)
@@ -621,6 +627,7 @@ local function startLeave()
   trim(leadPool, 0)
   trim(routeBeads, 0)
   trim(leadBeads, 0)
+  hideTargets()
   routeAt = nil
   for _, cell in pairs(cells) do
     if cell.ready then
@@ -667,7 +674,8 @@ function Radar.ApplyLive()
   local size = Radar.Size()
   frame:SetSize(size, size)
   frame:SetAlpha(1) -- the opacities are set on the parts: the terrain and route together (`alpha`), the icons, the names and your arrow each on their own
-  for _, f in ipairs({ worlds[1], worlds[2], routeWorld, leadHost }) do f:SetAlpha(Radar.Alpha()) end
+  for _, f in ipairs({ worlds[1], worlds[2] }) do f:SetAlpha(Radar.Alpha()) end
+  for _, f in ipairs({ routeWorld, leadHost }) do f:SetAlpha(Radar.Alpha() * Radar.RouteAlpha()) end
   if not leaving then
     frame.arrow:SetAlpha(Radar.PlayerAlpha())
     frame.arrowRim:SetAlpha(Radar.PlayerAlpha())
@@ -694,6 +702,7 @@ function Radar.ApplyLive()
     trim(leadPool, 0)
     trim(routeBeads, 0)
     trim(leadBeads, 0)
+    hideTargets()
     routeAt = nil
     reset()
   end
@@ -790,6 +799,8 @@ end
 -- thin rectangle, dashes of it or dots. `phase` is where in the pattern the stretch starts; the pattern position after it is returned (so a pattern runs on along
 -- a route, and stays where it is on the ground).
 local function stretch(look, solid, beads, x0, y0, x1, y1, lo, hi, phase, u)
+  local rs = Radar.RouteSize()
+  local rp = Radar.ROUTE_PIXELS * rs
   local dx, dy = x1 - x0, y1 - y0
   local len = sqrt(dx * dx + dy * dy)
   if not (len > 0) then return phase end
@@ -798,22 +809,96 @@ local function stretch(look, solid, beads, x0, y0, x1, y1, lo, hi, phase, u)
     local first = (P - (phase % P)) % P
     local d = first + (lo > first and ceil((lo - first) / P) or 0) * P
     while d <= hi and beads.n < beads.max do
-      bead(beads, x0 + dx * d / len, y0 + dy * d / len, Radar.BEAD_PIXELS * 2.2)
+      bead(beads, x0 + dx * d / len, y0 + dy * d / len, Radar.BEAD_PIXELS * 2.2 * rs)
       d = d + P
     end
     return (phase + len) % P
   end
   if look == "dashes" then
-    local spans, after = GN.Overlay.DashSpans(len, Radar.ROUTE_PIXELS, "dashes", phase)
+    local spans, after = GN.Overlay.DashSpans(len, rp, "dashes", phase)
     for _, sp in ipairs(spans) do
       local a, b = max(sp[1], lo), min(sp[2], hi)
-      if b > a then segment(solid, x0 + dx * a / len, y0 + dy * a / len, x0 + dx * b / len, y0 + dy * b / len, Radar.ROUTE_PIXELS * 1.5, u) end
+      if b > a then segment(solid, x0 + dx * a / len, y0 + dy * a / len, x0 + dx * b / len, y0 + dy * b / len, rp * 1.5, u) end
     end
     return after
   end
-  if hi > lo then segment(solid, x0 + dx * lo / len, y0 + dy * lo / len, x0 + dx * hi / len, y0 + dy * hi / len, Radar.ROUTE_PIXELS, u) end
+  if hi > lo then segment(solid, x0 + dx * lo / len, y0 + dy * lo / len, x0 + dx * hi / len, y0 + dy * hi / len, rp, u) end
   return phase
 end
+-- The X at the end of a route: two crossed bars with a dark outline, which pops in when the route has grown out to it and then breathes. Made the first time one
+-- is needed, on the route frame, with the soft edge like the rest.
+Radar.TARGET_PIXELS, Radar.TARGET_MAX = 18, 3     -- the length of a bar at the default route size, and the most X marks at once
+local function glyphAt(i)
+  local g = targets.glyph[i]
+  if not g then
+    g = {}
+    for k, def in ipairs({ { "ra", 1, 0, 0, 0, 0.8 }, { "rb", 1, 0, 0, 0, 0.8 }, { "a", 2, 1, 0.9, 0.35, 1 }, { "b", 2, 1, 0.9, 0.35, 1 } }) do
+      local t = routeWorld:CreateTexture(nil, "OVERLAY", nil, def[2])
+      t:SetColorTexture(def[3], def[4], def[5], def[6])
+      t:SetRotation((k % 2 == 1 and 1 or -1) * math.pi / 4)
+      t:Hide()
+      counts.textures = counts.textures + 1
+      mask(t)
+      g[def[1]] = t
+    end
+    targets.glyph[i] = g
+  end
+  return g
+end
+hideTargets = function()
+  for _, g in ipairs(targets.glyph) do for _, t in pairs(g) do t:Hide() end end
+  targets.shown = false
+end
+-- Notes where the routes end (the last point of each, inside the view, not within 5 yd of one noted already), in pixels from the player's place at (wx, wy).
+local function collectTargets(routes, wx, wy, scale, half)
+  targets.n = 0
+  for _, route in ipairs(routes) do
+    local pts = route.points
+    local last = type(pts) == "table" and #pts >= 2 and pts[#pts]
+    if last and GN.GoodXY(last.x, last.y) and targets.n < Radar.TARGET_MAX then
+      local px, py = Radar.Project(last.x - wx, last.y - wy, scale)
+      if px and abs(px) <= half - 12 and abs(py) <= half - 12 then
+        local dup = false
+        for k = 1, targets.n do if abs(targets.x[k] - px) < 5 * scale and abs(targets.y[k] - py) < 5 * scale then dup = true end end
+        if not dup then
+          targets.n = targets.n + 1
+          targets.x[targets.n], targets.y[targets.n] = px, py
+        end
+      end
+    end
+  end
+end
+-- How many X marks are up now (the tests and /gn info read it).
+function Radar.TargetsShown() return targets.shown and targets.n or 0 end
+-- Every frame: the X marks are shown when the routes have finished growing, pop in (larger and clear, settling in a quarter of a second) and breathe.
+local function paintTargets(step)
+  if targets.n == 0 or routeGrowing or leaving or not routeWorld:IsShown() then
+    if targets.shown then hideTargets() end
+    if targets.n == 0 or not leaving then targets.age = 0 end
+    return
+  end
+  targets.shown = true
+  targets.age, targets.t = targets.age + step, targets.t + step
+  local pop = min(1, targets.age / 0.25)
+  local grow = 1 + (1 - pop) * (1 - pop) * 0.9
+  local breathe = 0.85 + 0.15 * math.sin(targets.t * 3.2)
+  local rs = Radar.RouteSize()
+  local len = Radar.TARGET_PIXELS * (0.6 + 0.6 * rs) * grow * (0.94 + 0.06 * breathe)
+  local wid = max(2, 3 * (0.6 + 0.6 * rs)) * grow
+  for i = 1, targets.n do
+    local g = glyphAt(i)
+    for _, k in ipairs({ "ra", "rb" }) do
+      g[k]:SetSize(len + 4, wid + 3); g[k]:SetAlpha(pop * 0.9)
+      g[k]:ClearAllPoints(); g[k]:SetPoint("CENTER", routeWorld, "CENTER", targets.x[i], targets.y[i]); g[k]:Show()
+    end
+    for _, k in ipairs({ "a", "b" }) do
+      g[k]:SetSize(len, wid); g[k]:SetAlpha(pop * breathe)
+      g[k]:ClearAllPoints(); g[k]:SetPoint("CENTER", routeWorld, "CENTER", targets.x[i], targets.y[i]); g[k]:Show()
+    end
+  end
+  for i = targets.n + 1, #targets.glyph do for _, t in pairs(targets.glyph[i]) do t:Hide() end end
+end
+
 -- What the routes are, as one number from where they end: it changes when the goal does, not when the same route is worked out again.
 local function routeSignature(routes)
   local key = 0
@@ -832,7 +917,7 @@ local function paintRoute(src, map, wx, wy)
   routePool.n, routeBeads.n, leadsN = 0, 0, 0
   local routes = src.Routes(map) or {}
   local key = routeSignature(routes)
-  if key ~= routeKey then routeKey, growR = key, 0 end
+  if key ~= routeKey then routeKey, growR, targets.age = key, 0, 0 end
   local scale, u, look = Radar.Scale(), pixel(), lookName()
   local half = Radar.Size() / 2 + 20 + Radar.ROUTE_YARDS * scale
   routeSt.ox, routeSt.oy, routeSt.scale = wx, wy, scale
@@ -873,6 +958,7 @@ local function paintRoute(src, map, wx, wy)
     end
   end
   routeGrowing = growR < longest
+  collectTargets(routes, wx, wy, scale, half)
   trim(routePool, routePool.n)
   trim(routeBeads, routeBeads.n)
 end
@@ -909,6 +995,7 @@ hide = function()
   trim(leadPool, 0)
   trim(routeBeads, 0)
   trim(leadBeads, 0)
+  hideTargets()
   if Radar.Marks then Radar.Marks.Hide() end
   routeAt, last = nil, nil
   worlds[1]:Hide()
@@ -1034,12 +1121,13 @@ local function update(dt)
     end
   end
   if routeGrowing then growR = growR + Radar.GROW_YARDS * step end
-  if not routeAt or routeGrowing or routeAcc >= Radar.ROUTE_SECONDS or routeAt[1] ~= map or routeAt[4] ~= Radar.Scale() or sqrt((routeAt[2] - wx) ^ 2 + (routeAt[3] - wy) ^ 2) > Radar.ROUTE_YARDS then
+  if not routeAt or routeGrowing or routeAcc >= Radar.ROUTE_SECONDS or routeAt[1] ~= map or routeAt[4] ~= Radar.Scale() or routeAt[5] ~= Radar.RouteSize() or sqrt((routeAt[2] - wx) ^ 2 + (routeAt[3] - wy) ^ 2) > Radar.ROUTE_YARDS then
     routeAcc = 0
-    routeAt = { map, wx, wy, Radar.Scale() }
+    routeAt = { map, wx, wy, Radar.Scale(), Radar.RouteSize() }
     paintRoute(src, map, wx, wy)
   end
   routeSlid = slide(routeWorld, routeSt, routeSlid, wx, wy, u)
+  paintTargets(step)
   paintLeads(wx, wy)
   if Radar.Marks then Radar.Marks.Update(map, wx, wy, step, u) end
 end
