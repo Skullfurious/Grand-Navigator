@@ -18,6 +18,7 @@ Coarse.lua
 CoarseData.lua
 CoarseVerts.lua
 RoadData.lua
+TrailData.lua
 Roads.lua
 Gates.lua
 Search.lua

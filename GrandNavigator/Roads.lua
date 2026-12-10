@@ -1,5 +1,5 @@
--- Grand Navigator roads: how much of a spot is painted road, read from RoadData.lua (road coverage generated offline).
---   Roads.At(map, x, y) -> coverage 0..63 (0 off the road), or nil for a map without road data
+-- Grand Navigator roads: how much of a spot is painted road or a path people walk, read from RoadData.lua and TrailData.lua (both generated offline).
+--   Roads.At(map, x, y) -> coverage 0..63 (0 off the road; the larger of the road and the walked path), or nil for a map with neither
 --   Roads.Factor(map, x, y [, detour]) -> cost per yard for Search: 1 on a road, 1 + detour (default Roads.DETOUR) on bare ground, 1 where the map has no road data
 -- A tile's runs are decoded to one string of 16384 level bytes the first time it is asked for, and kept (a tile with paint is 16 KB).
 local GN = GrandNavigator
@@ -14,7 +14,7 @@ do
   for i = 1, #s do B64[byte(s, i)] = i - 1 end
 end
 
-local decoded = {} -- [map][key] = string of 16384 bytes, or false
+local decoded = { RoadData = {}, TrailData = {} } -- [table name][map][key] = string of 16384 bytes, or false
 
 local function decode(runs)
   local parts, n = {}, 0
@@ -28,12 +28,14 @@ local function decode(runs)
   return s
 end
 
-local function tileCells(map, key)
-  local m = decoded[map]
-  if not m then m = {}; decoded[map] = m end
+-- The decoded cells of one tile of the named data table (RoadData or TrailData), or false when it has none.
+local function tileCells(name, map, key)
+  local cache = decoded[name]
+  local m = cache[map]
+  if not m then m = {}; cache[map] = m end
   local c = m[key]
   if c == nil then
-    local data = GN.RoadData and GN.RoadData[map]
+    local data = GN[name] and GN[name][map]
     local runs = data and data[key]
     c = runs and decode(runs) or false
     m[key] = c
@@ -41,20 +43,32 @@ local function tileCells(map, key)
   return c
 end
 
-function Roads.Has(map) return GN.RoadData ~= nil and GN.RoadData[map] ~= nil end
+function Roads.Has(map) return (GN.RoadData ~= nil and GN.RoadData[map] ~= nil) or (GN.TrailData ~= nil and GN.TrailData[map] ~= nil) end
 
 function Roads.At(map, x, y)
-  local data = GN.RoadData and GN.RoadData[map]
-  if not data then return nil end
+  local roads, trails = GN.RoadData and GN.RoadData[map], GN.TrailData and GN.TrailData[map]
+  if not (roads or trails) then return nil end
   local fx, fy = x / T, y / T
   local r, c = 31 - floor(fx), 31 - floor(fy)
-  local cells = tileCells(map, r .. "_" .. c)
-  if not cells then return 0 end
+  local key = r .. "_" .. c
   local a = floor((1 - (fx - floor(fx))) * 128)
   local b = floor((1 - (fy - floor(fy))) * 128)
   if a > 127 then a = 127 end
   if b > 127 then b = 127 end
-  return byte(cells, a * 128 + b + 1)
+  local at = a * 128 + b + 1
+  local cov = 0
+  if roads then
+    local cells = tileCells("RoadData", map, key)
+    if cells then cov = byte(cells, at) end
+  end
+  if trails then
+    local cells = tileCells("TrailData", map, key)
+    if cells then
+      local w = byte(cells, at)
+      if w > cov then cov = w end
+    end
+  end
+  return cov
 end
 
 function Roads.Factor(map, x, y, detour)
