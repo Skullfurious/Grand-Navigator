@@ -3,7 +3,8 @@
 --  2. several: the player was on a layer a moment ago and may only have walked (or fallen) to a polygon the mesh connects to it, so
 --     each hypothesis is followed along the mesh and those with no connection to the new position are dropped;
 --  3. anchors (NPC interaction, /gn anchor) cut the hypotheses to those at the anchor's height;
---  4. /gn floor N forces a layer by hand.
+--  4. /gn floor N forces a layer by hand;
+--  5. a ride (flight path, boat, zeppelin, tram) that ends at a transport node narrows an unknown floor to the layer at the height of that node.
 -- Floor never guesses: while more than one layer remains the state says so, and a search starts from all of them (cheapest wins).
 -- Teleports, loading screens and lifts end the trail: the hypotheses restart from every layer under the new position.
 
@@ -256,6 +257,22 @@ function Floor.Polys()
   return list, state.known
 end
 
+-- Floor.LAND_YD: how near a transport node a set-down must be for its height to count; LAND_TOL: how far a layer may lie from that height.
+Floor.LAND_YD, Floor.LAND_TOL = 40, 4
+local wasCarried = false
+-- When a ride ends (a flight path, a boat, a zeppelin, the tram) the trail is lost and a city with stacked floors leaves several layers under the player. The
+-- ride ends at a transport node whose height is known, so a floor that is still unknown is narrowed to the layer at that height. Returns true when it did.
+function Floor.Land(map, x, y)
+  local carried = GN.Nav and GN.Nav.IsCarried and GN.Nav.IsCarried() and true or false
+  local landed = wasCarried and not carried
+  wasCarried = carried
+  if not landed or state.known or not (GN.Transport and GN.Transport.NodeAt) then return false end
+  local node = GN.Transport.NodeAt(map, x, y, Floor.LAND_YD)
+  if not node then return false end
+  local rec = Floor.Anchor(map, x, y, node.z, Floor.LAND_TOL, "landing")
+  return rec.kept > 0 and state.how == "landing"
+end
+
 -- Samples the player every 0.25 s (when anything wants the floor).
 local acc = 0
 Floor.want = false -- set by the overlay, a tracked route and /gn rec
@@ -266,7 +283,7 @@ function Floor.Tick(dt)
   if GN.Restricted() then return end
   local map, x, y = GN.PlayerWorld()
   if not map or not GN.Mesh.Has(map) then return end
-  GN.Run(function() Floor.Update(map, x, y); Floor.Remember() end)
+  GN.Run(function() Floor.Update(map, x, y); Floor.Land(map, x, y); Floor.Remember() end)
 end
 if CreateFrame then
   local f = CreateFrame("Frame")

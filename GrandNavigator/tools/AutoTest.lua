@@ -2342,6 +2342,32 @@ def("options", "goals: a title and an arrival distance survive a reload, a damag
   t.check(true, "nothing, text and an empty table are ignored")
 end)
 
+def("options", "floor landing: a ride that ends at a flight master narrows the floor to the height of that node", function(t)
+  local Floor, S = GN.Floor, GN.Floor.state
+  if not (GN.Mesh.Has(0) and GN.Mesh.Candidates and GN.Transport and GN.Transport.NodeAt) then return t.skip("no map 0 or transport data") end
+  local saved = { hyp = S.hyp, known = S.known, how = S.how, layers = S.layers, z = S.z, map = S.map, x = S.x, y = S.y, t = S.t, off = S.off, wasOff = S.wasOff }
+  local realCarried = GN.Nav.IsCarried
+  t.cleanup(function() for k, v in pairs(saved) do S[k] = v end; S.hyp = saved.hyp; GN.Nav.IsCarried = realCarried end)
+  S.hyp, S.known, S.how, S.layers, S.z, S.map, S.x, S.y, S.wasOff = {}, false, "none", nil, nil, nil, nil, nil, nil
+  local FX, FY = -4821.8, -1155.4 -- the Ironforge flight master, node 6, height 502.2
+  local node = GN.Transport.NodeAt(0, FX, FY, 40)
+  t.check(node and node.z > 500 and node.z < 505, "the node is found by position", node and tostring(node.z) or "none")
+  Floor.Update(0, FX, FY)
+  local many = not S.known and (S.layers or 0) >= 2
+  if not many then return t.skip("only one floor under the flight master in this data") end
+  local carried = true
+  GN.Nav.IsCarried = function() return carried end
+  t.check(not Floor.Land(0, FX, FY), "while the ride goes on nothing is anchored")
+  carried = false
+  t.check(Floor.Land(0, FX, FY), "when it ends the floor is anchored")
+  t.check(S.known and S.how == "landing" and S.z and math.abs(S.z - node.z) <= Floor.LAND_TOL, "and it is the layer at the height of the node", tostring(S.z))
+  t.check(not Floor.Land(0, FX, FY), "a second sample anchors nothing more")
+  carried = true; Floor.Land(0, FX, FY); carried = false
+  Floor.Update(0, FX + 200, FY + 300)
+  S.known, S.layers = false, 2
+  t.check(not Floor.Land(0, FX + 200, FY + 300), "far from every node nothing is anchored")
+end)
+
 def("options", "floor memory: the floor of the last session is used after a reload, and only then", function(t)
   local Floor, db = GN.Floor, GN.DB()
   if not (GN.Mesh.Has(0) and GN.Mesh.Candidates) then return t.skip("no map 0 data") end

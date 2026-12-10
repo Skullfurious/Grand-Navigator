@@ -191,6 +191,22 @@ local function assumedMaps(data, known, all)
   return assume, sig
 end
 
+-- The transport node (flight master, lift or tram stop) nearest to (x, y) on a map within `radius` yards: { z, name, dist }, or nil. Floor uses its height to
+-- tell which floor a ride set the player down on.
+function T.NodeAt(map, x, y, radius)
+  if not (GN.GoodNumber(map) and GN.GoodXY(x, y) and GN.GoodNumber(radius) and radius > 0) then return nil end
+  local data = loadData()
+  if not data then return nil end
+  local best
+  for _, n in pairs(data.nodes) do
+    if n[1] == map and GN.GoodXY(n[2], n[3]) and GN.GoodNumber(n[4]) then
+      local d = sqrt((n[2] - x) ^ 2 + (n[3] - y) ^ 2)
+      if d <= radius and (not best or d < best.dist) then best = { z = n[4], name = n[5], dist = d } end
+    end
+  end
+  return best
+end
+
 -- The flight masters the planner counts for this character, for the route info report: recorded ones by name, and the continents whose masters are
 -- assumed discovered because no flight map was opened there. Returns { known = { "name (continent)", ... }, assumed = { "continent", ... } } or nil.
 function T.FlightPaths()
