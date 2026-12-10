@@ -61,16 +61,19 @@ Radar.MASK = "Interface\\AddOns\\GrandNavigator\\media\\radar_mask"
 Radar.NUMBERS = {
   scale = { "radarScale", 1.5, 12, 5, 2, 0.5, "Zoom (pixels a yard)" },
   size = { "radarSize", 200, 1400, 700, 0, 50, "Size (pixels)" },
-  alpha = { "radarAlpha", 0.1, 1, 0.7, 2, 0.05, "Opacity of everything" },
-  fill = { "radarFill", 0, 1, 0.35, 2, 0.05, "Fill (0 = off)" },
-  walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Wall lines (0 = off)" },
+  alpha = { "radarAlpha", 0.1, 1, 0.7, 2, 0.05, "Terrain and route (all of it)" },
+  fill = { "radarFill", 0, 1, 0.5, 2, 0.05, "Unwalkable fill (0 = off)" },
+  walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Terrain lines (0 = off)" },
   slopes = { "radarSlopes", 0, 1, 0.5, 2, 0.05, "Steep slopes (0 = off)" },
+  icons = { "radarIcons", 0, 1, 1, 2, 0.05, "Quest and service icons (0 = off)" },
+  labels = { "radarLabels", 0, 1, 1, 2, 0.05, "Names beside the icons (0 = off)" },
+  player = { "radarPlayer", 0, 1, 1, 2, 0.05, "Your arrow" },
   detail = { "radarDetail", 1, 4, 2, 1, 0.5, "Fill detail (yards a sample)" },
   arrow = { "radarArrow", 16, 120, 64, 0, 2, "Your arrow (pixels)" },
   cone = { "radarCone", 0, 1, 0.9, 2, 0.05, "Cone of vision (0 = off)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "fill", "walls", "slopes", "detail", "arrow", "cone", "decay" }
+Radar.ORDER = { "scale", "size", "alpha", "walls", "fill", "slopes", "icons", "labels", "player", "arrow", "cone", "detail", "decay" }
 Radar.CONE_YARDS = 30             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
 Radar.RIM = 1.3                  -- the black outline behind your arrow is this much larger than it
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
@@ -109,6 +112,9 @@ end
 function Radar.Scale() return Radar.Get("scale") end
 function Radar.Size() return floor(Radar.Get("size") + 0.5) end
 function Radar.Alpha() return Radar.Get("alpha") end
+function Radar.IconAlpha() return Radar.Get("icons") end
+function Radar.LabelAlpha() return Radar.Get("labels") end
+function Radar.PlayerAlpha() return Radar.Get("player") end
 function Radar.Fill() return Radar.Get("fill") end
 function Radar.Walls() return Radar.Get("walls") end
 function Radar.Detail() return Radar.Get("detail") end
@@ -118,10 +124,16 @@ function Radar.Cone() return Radar.Get("cone") end
 function Radar.Arrow() return floor(Radar.Get("arrow") + 0.5) end
 -- Zooms the radar one step in (dir above 0) or out (below 0): the scale times 1.2 either way, kept in its range and saved. Returns the scale in force, or false and
 -- a reason for a direction that is not a number.
-function Radar.Zoom(dir)
+function Radar.Zoom(dir, why)
   if type(dir) ~= "number" or not GN.Finite(dir) or dir == 0 then return false, "not a direction" end
-  return Radar.Set("scale", Radar.Get("scale") * (dir > 0 and 1.2 or 1 / 1.2))
+  local before = Radar.Get("scale")
+  local now = Radar.Set("scale", before * (dir > 0 and 1.2 or 1 / 1.2))
+  local log = Radar.zoomLog
+  log[#log + 1] = string.format("%s %s: %.2f -> %s", date and date("%H:%M:%S") or "", tostring(why or "call"), before, tostring(now))
+  if #log > 12 then table.remove(log, 1) end
+  return now
 end
+Radar.zoomLog = {} -- the last 12 zooms and who asked for them (`/gn radar zoomlog`)
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
@@ -228,6 +240,7 @@ local leadBeads = { n = 0, tex = {}, mk = {} }    -- the dots of the first legs,
 local growR, routeKey, routeGrowing = 0, nil, false -- yards of route drawn from you outward; what the route is (its goals); whether it is still growing
 local routeSt = {}                    -- where the route was laid out around, as a world frame's state: ox, oy, scale
 local leads = {}                     -- what the first legs are drawn from: { x, y, color } in world yards
+local leadHost                      -- the frame the first legs hang from
 local routeWorld                     -- the frame the route hangs from; it slides and zooms like a world frame
 local routeSlid                      -- where it was put last (see slide)
 local unlocked = false
@@ -360,9 +373,12 @@ local function build()
   routeWorld:SetSize(1, 1)
   routeWorld:SetPoint("CENTER", frame, "CENTER", 0, 0)
   routePool.parent, routePool.anchor, routePool.max, routePool.color = routeWorld, routeWorld, Radar.MAX_ROUTE, { 1, 0.82, 0.22 }
-  leadPool.parent, leadPool.anchor, leadPool.max, leadPool.color = frame, frame, Radar.MAX_LEAD, { 1, 0.82, 0.22 }
+  leadHost = CreateFrame("Frame", nil, frame) -- the first legs hang from this one, so the opacity of the terrain and route reaches them
+  leadHost:SetSize(1, 1)
+  leadHost:SetPoint("CENTER", frame, "CENTER", 0, 0)
+  leadPool.parent, leadPool.anchor, leadPool.max, leadPool.color = leadHost, frame, Radar.MAX_LEAD, { 1, 0.82, 0.22 }
   routeBeads.parent, routeBeads.anchor, routeBeads.max, routeBeads.color = routeWorld, routeWorld, Radar.MAX_BEADS, { 1, 0.82, 0.22 }
-  leadBeads.parent, leadBeads.anchor, leadBeads.max, leadBeads.color = frame, frame, Radar.MAX_LEAD * 60, { 1, 0.82, 0.22 }
+  leadBeads.parent, leadBeads.anchor, leadBeads.max, leadBeads.color = leadHost, frame, Radar.MAX_LEAD * 60, { 1, 0.82, 0.22 }
   frame.arrowRim = frame:CreateTexture(nil, "OVERLAY", nil, 3) -- a black copy of the arrow behind it, a little larger: an outline that shows on pale ground
   frame.arrowRim:SetTexture("Interface\\Minimap\\MinimapArrow")
   frame.arrowRim:SetVertexColor(0, 0, 0, 1)
@@ -443,9 +459,10 @@ end
 -- Job step: asks the source for the walkable ground again when the player has walked away from where it was asked for.
 local function ensureReach(src, map, rw)
   local px, py = state.px, state.py
-  if epoch and epoch.map == map and sqrt((epoch.x - px) ^ 2 + (epoch.y - py) ^ 2) <= Radar.REACH_YARDS then return end
+  rw = min(rw, Radar.MAX_YARDS) + Radar.REACH_YARDS + 30 -- cells beyond MAX_YARDS are never laid out, so the ground is not asked for further
+  if epoch and epoch.map == map and epoch.rw >= rw and sqrt((epoch.x - px) ^ 2 + (epoch.y - py) ^ 2) <= Radar.REACH_YARDS then return end
   if state.cz then state.z = state.cz end -- the height the walkable ground is found from follows you
-  epoch = { map = map, x = px, y = py, surface = src.Surface(map, px, py, state.z, rw + Radar.REACH_YARDS + 30) }
+  epoch = { map = map, x = px, y = py, rw = rw, surface = src.Surface(map, px, py, state.z, rw) }
 end
 
 -- Job step: lays out one cell from the source, a few rectangles at a time.
@@ -581,8 +598,8 @@ end
 -- setting at 0, or nothing drawn yet, the radar goes at once.
 local function finishLeave()
   leaving = nil
-  frame.arrow:SetAlpha(1)
-  frame.arrowRim:SetAlpha(1)
+  frame.arrow:SetAlpha(Radar.PlayerAlpha())
+  frame.arrowRim:SetAlpha(Radar.PlayerAlpha())
   frame.cone:SetAlpha(Radar.Cone())
   hide()
   reset()
@@ -633,8 +650,8 @@ local function stepLeave(step)
     end
   end
   local a = max(0, 1 - t / dur)
-  frame.arrow:SetAlpha(a)
-  frame.arrowRim:SetAlpha(a)
+  frame.arrow:SetAlpha(a * Radar.PlayerAlpha())
+  frame.arrowRim:SetAlpha(a * Radar.PlayerAlpha())
   frame.cone:SetAlpha(a * Radar.Cone())
   if t >= dur then finishLeave() end
 end
@@ -648,7 +665,12 @@ function Radar.ApplyLive()
   if not want and visible and not leaving then startLeave() end -- before the frame is hidden: the shatter is played on it
   local size = Radar.Size()
   frame:SetSize(size, size)
-  frame:SetAlpha(Radar.Alpha())
+  frame:SetAlpha(1) -- the opacities are set on the parts: the terrain and route together (`alpha`), the icons, the names and your arrow each on their own
+  for _, f in ipairs({ worlds[1], worlds[2], routeWorld, leadHost }) do f:SetAlpha(Radar.Alpha()) end
+  if not leaving then
+    frame.arrow:SetAlpha(Radar.PlayerAlpha())
+    frame.arrowRim:SetAlpha(Radar.PlayerAlpha())
+  end
   frame:EnableMouse(unlocked)
   frame.box:SetShown(unlocked)
   frame.label:SetText(unlocked and "radar: drag me with the left button, then /gn radar lock" or "")
@@ -1030,7 +1052,14 @@ function Radar.Drawn()
 end
 
 -- What the marks module (tools/RadarMarks.lua) needs of the engine: the frame, the sliding of a world frame, the size of a screen pixel.
-Radar.Host = { frame = function() return frame end, slide = slide, pixel = pixel }
+-- Whether the cell a point lies in is drawn (laid out and in the generation on show): marks are shown only on ground the radar has drawn.
+local function ready(x, y)
+  local ix, iy = Radar.CellOf(x, y)
+  if not ix then return false end
+  local c = (old and old.cells or cells)[ix .. ":" .. iy]
+  return c ~= nil and c.ready == true
+end
+Radar.Host = { frame = function() return frame end, slide = slide, pixel = pixel, ready = ready }
 
 function Radar.Start()
   if driver or not CreateFrame then return end

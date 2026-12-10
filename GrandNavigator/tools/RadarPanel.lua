@@ -63,7 +63,7 @@ end
 local function build()
   if frame or not CreateFrame then return end
   frame = CreateFrame("Frame", "GrandNavigatorRadarPanel", UIParent, "BackdropTemplate")
-  frame:SetSize(320, 40 + #Radar.ORDER * 46 + 90)
+  frame:SetSize(320, 40 + #Radar.ORDER * 40 + 90)
   frame:SetPoint("CENTER", UIParent, "CENTER", 360, 0)
   frame:SetFrameStrata("DIALOG")
   frame:SetMovable(true)
@@ -82,8 +82,8 @@ local function build()
   title:SetText("Radar")
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 2, 2)
-  for i, name in ipairs(Radar.ORDER) do slider(frame, name, -34 - (i - 1) * 46) end
-  local base = -34 - #Radar.ORDER * 46
+  for i, name in ipairs(Radar.ORDER) do slider(frame, name, -34 - (i - 1) * 40) end
+  local base = -34 - #Radar.ORDER * 40
   frame.on = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
   frame.on:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base)
   frame.on.text = frame.on:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

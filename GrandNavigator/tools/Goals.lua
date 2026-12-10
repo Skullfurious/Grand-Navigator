@@ -387,7 +387,7 @@ end
 function Goals.RadarWheel(delta)
   if not radarHeld or type(delta) ~= "number" or not GN.Finite(delta) or delta == 0 then return false end
   radarWheeled = true
-  if GN.Radar then GN.Radar.Zoom(delta) end
+  if GN.Radar then GN.Radar.Zoom(delta, "wheel") end
   return true
 end
 -- Whether the wheel frame is up (the key is held).
@@ -433,7 +433,7 @@ function GrandNavigator_Binding(word, state)
   elseif word == "radar" then
     Goals.RadarKey(state)
   elseif word == "zoomin" or word == "zoomout" then
-    if GN.Radar and GN.Radar.On() then GN.Radar.Zoom(word == "zoomin" and 1 or -1) end
+    if GN.Radar and GN.Radar.On() then GN.Radar.Zoom(word == "zoomin" and 1 or -1, "key " .. word) end
   elseif Goals.BINDINGS[word] then
     GN.Cmd(Goals.BINDINGS[word])
   end

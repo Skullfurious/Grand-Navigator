@@ -2,7 +2,9 @@
 -- The marks hang from a frame of their own that slides with the map like the route does, so they stay on the ground between two layouts; they are laid out again
 -- every Marks.EVERY seconds, after Marks.YARDS of walking, or when the zoom, the map or what Places knows changes. Icons keep their size at any zoom. The pictures are
 -- the client's own (gossip and minimap tracking icons); an objective is a small gold diamond drawn from a colour, so it needs no picture.
--- Marks near the edge of the view fade out, so a name is never cut by the edge.
+-- Marks near the edge of the view fade out, so a name is never cut by the edge, and only ground the radar has drawn carries marks. The marks have a frame of
+-- their own, apart from the terrain's, so their opacities (`icons`, `labels`) are theirs. A name that would lie over one already placed is left out (quest
+-- givers are placed first), and the names are drawn with an outline so they read over any ground.
 
 local GN = GrandNavigator
 local Radar = GN.Radar
@@ -13,7 +15,9 @@ Radar.Marks = Marks
 
 Marks.ICON = 16           -- pixels: the side of an icon
 Marks.DOT = 7             -- pixels: the side of an objective diamond
-Marks.MAX_LABELS = 16     -- names drawn at once: the nearest marks'
+Marks.MAX_LABELS = 16     -- names drawn at once
+Marks.LABEL_SIZE = 11     -- the size of a name
+Marks.CHAR = 5.6          -- pixels a letter of a name takes, to keep two names apart
 Marks.EVERY, Marks.YARDS = 0.5, 3
 Marks.EDGE = 0.92         -- marks lie within this share of the way from the middle to the edge of the view
 Marks.ICONS = {
@@ -25,7 +29,7 @@ Marks.ICONS = {
 }
 Marks.QUEST_COLOR, Marks.SERVICE_COLOR, Marks.OBJECTIVE_COLOR = { 1, 0.82, 0 }, { 0.8, 0.9, 1 }, { 1, 0.82, 0.1 }
 
-local mw                      -- the frame the marks hang from
+local mr, mw                  -- the clipping frame over the radar and the frame the marks hang from (it slides)
 local st = { ox = 0, oy = 0, scale = 1 }   -- where they were laid out around (a world frame's state)
 local memo                    -- where the frame was put last
 local icons = { n = 0, tex = {} }          -- picture icons
@@ -40,7 +44,12 @@ local function ensure()
   local host = Radar.Host
   local fr = host and host.frame()
   if not fr then return false end
-  mw = CreateFrame("Frame", nil, fr)
+  mr = CreateFrame("Frame", nil, UIParent)
+  mr:SetAllPoints(fr)
+  mr:SetFrameStrata("LOW")
+  mr:SetFrameLevel(fr:GetFrameLevel() + 30)
+  if mr.SetClipsChildren then mr:SetClipsChildren(true) end
+  mw = CreateFrame("Frame", nil, mr)
   mw:SetSize(1, 1)
   mw:SetPoint("CENTER", fr, "CENTER", 0, 0)
   return true
@@ -68,6 +77,8 @@ local function labelAt(i)
   local fs = labels.fs[i]
   if not fs then
     fs = mw:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    local font = GameFontNormalSmall and GameFontNormalSmall.GetFont and GameFontNormalSmall:GetFont()
+    if font then fs:SetFont(font, Marks.LABEL_SIZE, "OUTLINE") end
     fs:SetShadowOffset(1, -1)
     labels.fs[i] = fs
   end
@@ -81,49 +92,80 @@ local function trimTo(list, n, extra)
   end
 end
 
+-- The boxes of the names placed so far in a layout: centre x, the y of the top, half width (reused between layouts).
+local boxes = { n = 0, x = {}, y = {}, w = {} }
+-- Whether a name's box (centre x, top y, half width w) lies over one already placed.
+local function crowded(x, y, w)
+  for k = 1, boxes.n do
+    if math.abs(boxes.x[k] - x) < boxes.w[k] + w and math.abs(boxes.y[k] - y) < Marks.LABEL_SIZE + 2 then return true end
+  end
+  return false
+end
+
 -- Lays the marks out around (wx, wy) on `map` in pixels from the middle of the view.
 local function paint(map, wx, wy, scale)
   local P = GN.Places
-  icons.n, dots.n, labels.n, shown = 0, 0, 0, 0
+  icons.n, dots.n, labels.n, shown, boxes.n = 0, 0, 0, 0, 0
   st.ox, st.oy, st.scale = wx, wy, scale
   local size = Radar.Size()
   local R = size / 2 * Marks.EDGE
   local list = P and P.Near(map, wx, wy, R / scale) or {}
-  local names = P and P.On("names")
+  local names = P and P.On("names") and Radar.LabelAlpha() > 0
+  local iconA, labelA = Radar.IconAlpha(), Radar.LabelAlpha()
   local ICON = Marks.ICON
-  for _, m in ipairs(list) do
-    local px, py = Radar.Project(m.x - wx, m.y - wy, scale)
-    if px then
-      local d = sqrt(px * px + py * py)
-      if d <= R then
-        local a = min(1, (R - d) / (R * 0.15))
-        shown = shown + 1
-        if m.kind == "objective" then
-          dots.n = dots.n + 1
-          local t, r = dotAt(dots.n)
-          local s = Marks.DOT
-          t:SetSize(s, s); r:SetSize(s + 3, s + 3)
-          t:ClearAllPoints(); t:SetPoint("CENTER", mw, "CENTER", px, py)
-          r:ClearAllPoints(); r:SetPoint("CENTER", mw, "CENTER", px, py)
-          t:SetAlpha(a); r:SetAlpha(a)
-          t:Show(); r:Show()
-        else
-          icons.n = icons.n + 1
-          local t = iconAt(icons.n)
-          local path = Marks.ICONS[m.kind]
-          if t.path ~= path then t.path = path; t:SetTexture(path) end
-          t:SetSize(ICON, ICON)
-          t:ClearAllPoints(); t:SetPoint("CENTER", mw, "CENTER", px, py)
-          t:SetAlpha(a)
-          t:Show()
-          if names and labels.n < Marks.MAX_LABELS and type(m.name) == "string" then
+  local ready = Radar.Host.ready
+  local px, py, a = {}, {}, {}
+  for pass = 1, 2 do -- names of quest marks are placed first, then the rest, each nearest first
+    for idx, m in ipairs(list) do
+      local quest = m.kind == "give" or m.kind == "turnin"
+      if pass == 1 or not quest or m.kind == "objective" then
+        local x, y = px[idx], py[idx]
+        if pass == 1 then
+          x, y = Radar.Project(m.x - wx, m.y - wy, scale)
+          px[idx], py[idx] = x, y
+          if x and ready(m.x, m.y) then
+            local d = sqrt(x * x + y * y)
+            if d <= R then
+              a[idx] = min(1, (R - d) / (R * 0.15))
+              if iconA > 0 then
+                shown = shown + 1
+                if m.kind == "objective" then
+                  dots.n = dots.n + 1
+                  local t, r = dotAt(dots.n)
+                  local sz = Marks.DOT
+                  t:SetSize(sz, sz); r:SetSize(sz + 3, sz + 3)
+                  t:ClearAllPoints(); t:SetPoint("CENTER", mw, "CENTER", x, y)
+                  r:ClearAllPoints(); r:SetPoint("CENTER", mw, "CENTER", x, y)
+                  t:SetAlpha(a[idx] * iconA); r:SetAlpha(a[idx] * iconA)
+                  t:Show(); r:Show()
+                else
+                  icons.n = icons.n + 1
+                  local t = iconAt(icons.n)
+                  local path = Marks.ICONS[m.kind]
+                  if t.path ~= path then t.path = path; t:SetTexture(path) end
+                  t:SetSize(ICON, ICON)
+                  t:ClearAllPoints(); t:SetPoint("CENTER", mw, "CENTER", x, y)
+                  t:SetAlpha(a[idx] * iconA)
+                  t:Show()
+                end
+              end
+            end
+          end
+        end
+        -- a name, for a mark with an icon: quest marks in the first pass, services in the second
+        if names and a[idx] and m.kind ~= "objective" and (quest == (pass == 1)) and labels.n < Marks.MAX_LABELS and type(m.name) == "string" then
+          local w = #m.name * Marks.CHAR / 2
+          local top = py[idx] - ICON / 2 - 1
+          if not crowded(px[idx], top, w) then
+            boxes.n = boxes.n + 1
+            boxes.x[boxes.n], boxes.y[boxes.n], boxes.w[boxes.n] = px[idx], top, w
             labels.n = labels.n + 1
             local fs = labelAt(labels.n)
             if fs.text ~= m.name then fs.text = m.name; fs:SetText(m.name) end
-            local c = (m.kind == "give" or m.kind == "turnin") and Marks.QUEST_COLOR or Marks.SERVICE_COLOR
+            local c = quest and Marks.QUEST_COLOR or Marks.SERVICE_COLOR
             fs:SetTextColor(c[1], c[2], c[3], 1)
-            fs:ClearAllPoints(); fs:SetPoint("TOP", mw, "CENTER", px, py - ICON / 2 - 1)
-            fs:SetAlpha(a)
+            fs:ClearAllPoints(); fs:SetPoint("TOP", mw, "CENTER", px[idx], top)
+            fs:SetAlpha(a[idx] * labelA)
             fs:Show()
           end
         end
@@ -142,24 +184,24 @@ function Marks.Update(map, wx, wy, step, u)
   local scale = Radar.Scale()
   local P = GN.Places
   local ver = P and P.Version() or 0
-  if not at or at.map ~= map or at.scale ~= scale or at.ver ~= ver or acc >= Marks.EVERY or (at.x - wx) ^ 2 + (at.y - wy) ^ 2 > Marks.YARDS ^ 2 then
+  if not at or at.map ~= map or at.scale ~= scale or at.ver ~= ver or at.ia ~= Radar.IconAlpha() or at.la ~= Radar.LabelAlpha() or acc >= Marks.EVERY or (at.x - wx) ^ 2 + (at.y - wy) ^ 2 > Marks.YARDS ^ 2 then
     acc = 0
-    at = { map = map, x = wx, y = wy, scale = scale, ver = ver }
+    at = { map = map, x = wx, y = wy, scale = scale, ver = ver, ia = Radar.IconAlpha(), la = Radar.LabelAlpha() }
     paint(map, wx, wy, scale)
   end
   memo = Radar.Host.slide(mw, st, memo, wx, wy, u)
-  if not mw:IsShown() then mw:Show() end
+  if not mr:IsShown() then mr:Show() end
 end
 
 -- Takes every mark down (the radar is hidden or going).
 function Marks.Hide()
   at, memo = nil, nil
   icons.n, dots.n, labels.n, shown = 0, 0, 0, 0
-  if not mw then return end
+  if not mr then return end
   trimTo(icons.tex, 0)
   trimTo(dots.tex, 0, dots.rim)
   trimTo(labels.fs, 0)
-  mw:Hide()
+  mr:Hide()
 end
 
 -- How many marks are drawn, how many of them are names (the tests and /gn info read it).
