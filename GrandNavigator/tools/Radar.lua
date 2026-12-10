@@ -1043,7 +1043,11 @@ local function update(dt)
   local key = Radar.Key()
   local over = state.map ~= map
   -- another floor (a lift, a cave under a hill): a height this far from the one the cells were laid out at, for FLOOR_SECONDS on end; a hillside climbed is not
-  if not over and z and state.z and abs(z - state.z) > Radar.FLOOR_GAP then
+  -- cells laid out while the floor memory knew no height (the first seconds after login or a reload) found their ground without a floor, which in a city of stacked
+  -- floors can be the wrong one: they start over once a height is known
+  if not over and state.key and z and not state.z then
+    over = true
+  elseif not over and z and state.z and abs(z - state.z) > Radar.FLOOR_GAP then
     zAway = zAway + step
     over = zAway >= Radar.FLOOR_SECONDS
   else
