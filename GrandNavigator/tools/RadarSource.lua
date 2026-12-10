@@ -8,6 +8,7 @@ local floor, min, max = math.floor, math.min, math.max
 
 local Source = {}
 Source.MAX_YARDS = 500   -- the largest radius the source answers for; a larger one is refused
+Source.LAYER_GAP = 10 -- yards of height between two stacked floors of the ground in one radar cell (see Surface)
 GN.RadarSource = Source
 
 -- Whether the radar should draw nothing now: inside an instance (the client hides positions there), with the world map open (it would cover it), or on a flight
@@ -39,6 +40,8 @@ function Source.Surface(map, x, y, z, R)
   if not set then return false end
   local C = GN.Radar.CELL
   local cells, n = {}, 0
+  -- first the polygons with their outlines and heights, grouped by the radar cell their middle lies in
+  local recs, homes = {}, {}
   for gid in pairs(set) do
     local t, p = Mesh.Of(map, gid)
     if t and not Mesh.Cliff(t, p) then
@@ -53,9 +56,53 @@ function Source.Surface(map, x, y, z, R)
         if py < miny then miny = py end
         if py > maxy then maxy = py end
       end
-      local rec = { t, p, minx, maxx, miny, maxy }
-      for ix = floor(minx / C), floor(maxx / C) do
-        for iy = floor(miny / C), floor(maxy / C) do
+      local _, _, cz = Mesh.Centre(t, p)
+      local rec = { t, p, minx, maxx, miny, maxy, gid = gid, z = cz }
+      recs[#recs + 1] = rec
+      local hk = floor((minx + maxx) / 2 / C) .. ":" .. floor((miny + maxy) / 2 / C)
+      local h = homes[hk]
+      if not h then h = {}; homes[hk] = h end
+      h[#h + 1] = rec
+    end
+    n = n + 1
+    if n % 64 == 0 then GN.Slice() end
+  end
+  -- stacked floors (a city of towers, ramps and halls over one another): inside one radar cell the heights of the polygons fall into layers with a gap of more
+  -- than LAYER_GAP yards between them; the layer nearest the player's height stays and the others are left out of the set and the cells, so the radar shows the
+  -- floor you are on. Ground that rises continuously (a hillside, a ramp) has no such gap and stays whole.
+  local dropped = {}
+  if z then
+    for _, h in pairs(homes) do
+      if #h > 1 then
+        table.sort(h, function(l, r) return l.z < r.z end)
+        local layers, from = {}, 1
+        for i = 2, #h + 1 do
+          if i > #h or h[i].z - h[i - 1].z > Source.LAYER_GAP then
+            layers[#layers + 1] = { from, i - 1 }
+            from = i
+          end
+        end
+        if #layers > 1 then
+          local best, bestD = nil, 1e9
+          for li, l in ipairs(layers) do
+            local d = max(0, h[l[1]].z - z, z - h[l[2]].z)
+            if d < bestD then best, bestD = li, d end
+          end
+          for li, l in ipairs(layers) do
+            if li ~= best then for i = l[1], l[2] do dropped[h[i].gid] = true end end
+          end
+        end
+      end
+      GN.Slice()
+    end
+  end
+  for i = 1, #recs do
+    local rec = recs[i]
+    if dropped[rec.gid] then
+      set[rec.gid] = nil
+    else
+      for ix = floor(rec[3] / C), floor(rec[4] / C) do
+        for iy = floor(rec[5] / C), floor(rec[6] / C) do
           local key = ix .. ":" .. iy
           local list = cells[key]
           if not list then list = {}; cells[key] = list end
@@ -63,8 +110,7 @@ function Source.Surface(map, x, y, z, R)
         end
       end
     end
-    n = n + 1
-    if n % 64 == 0 then GN.Slice() end
+    if i % 256 == 0 then GN.Slice() end
   end
   return { set = set, map = map, cells = cells }
 end
