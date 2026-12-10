@@ -802,9 +802,13 @@ local function findImpl(map, from, to, opts)
           local jump = dropsOn and goal and fall > 0 and fall <= JUMP_MAX_FALL and across <= JUMP_MAX_RUN
           if not jump and not opts.nearest then return { ok = false, reason = "unreachable", enclosed = true, ms = 0, expansions = 0 } end
           -- the rim is open ground, so a plain search reaches it quickly; the one that falls back to the closest explored spot only runs if that fails
+          -- The rim is the nearest open ground to the goal, not always ground you can walk to (the top of a bank, the far side of a river): a search for it that
+          -- cannot get there would run to the whole default limit (150000 steps, Stranglethorn Vale: 10 s offline, over 20 s in game) and the fallback after it
+          -- the same again. Both are given what a route of that length needs (6000 steps and 25 a yard of the straight line, about 22000 for 640 yd, where the
+          -- route to a rim that can be walked to took 14000) and the fallback ends at the closest spot it reached.
           local rim = { x = best.x, y = best.y, z = best.z }
-          local r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false, nearest = false }))
-          if not r.ok and opts.nearest then r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false })) end
+          local cap = floor(min(opts.limit or Search.defaults.limit, 6000 + 25 * sqrt((from.x - rim.x) ^ 2 + (from.y - rim.y) ^ 2)))
+          local r = findImpl(map, from, rim, copyOpts(opts, { toPolys = false, nearest = opts.nearest and true or false, limit = cap })) -- (nearest: a rim that is reached ends the route there, as the plain search would)
           if r.ok then
             r.enclosed = true
             if jump and not r.partial then r.jump = { x = goal.x, y = goal.y, z = goal.z } else r.partial = across end

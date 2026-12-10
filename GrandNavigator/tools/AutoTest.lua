@@ -426,6 +426,25 @@ def("engine", "a goal in a small closed pit is reached by a jump from the rim, w
   t.check(sw.ok and not sw.enclosed and not sw.partial and not sw.jumped, "an ordinary route is unaffected", (not sw.ok) and tostring(sw.reason) or nil)
 end)
 
+def("engine", "a goal in a closed patch whose nearest open ground cannot be walked to ends at the closest reachable spot in bounded work (Stranglethorn)", function(t)
+  -- Rebel Camp (-11341.9, -216.2, z 75.7) to a quest spot (-11491, 403): the goal lies in a closed patch, the open ground nearest to it is across a bank that cannot
+  -- be walked to, and the search for that ground ran to the whole default limit in several stages (859026 steps in all offline). The route that comes back is 710 yd
+  -- and ends 6 yd short at the closest spot that could be reached.
+  local from, to = { x = -11341.88, y = -216.18, z = 75.7 }, { x = -11491, y = 403 }
+  GN.Search.trace = {}
+  local r = GN.Search.Find(0, from, to, { nearest = true })
+  local steps = 0
+  for _, e in ipairs(GN.Search.trace) do steps = steps + (e.steps or 0) end
+  local stages = {}
+  for _, e in ipairs(GN.Search.trace) do stages[#stages + 1] = format("%d/%s", e.steps or 0, tostring(e.ok)) end
+  GN.Search.trace = nil
+  if not t.check(r.ok, "a route comes back with `nearest`", (not r.ok) and tostring(r.reason) or nil) then return end
+  t.check(r.enclosed and r.partial and r.partial < 15, "it ends a few yards short and says so", r.partial and format("%.1f yd", r.partial) or "no partial")
+  t.check(steps <= 150000, "in bounded work (all stages together 859026 steps before)", tostring(steps) .. " in " .. table.concat(stages, " "))
+  local a = GN.Audit and GN.Audit.Path and GN.Audit.Path(0, r.points)
+  if a then t.check(a.off == 0, "every yard of the walk lies on the mesh", tostring(a.off) .. " off of " .. tostring(a.samples)) end
+end)
+
 def("engine", "a route heads toward its goal from the first yards and does not zigzag round a dip in the ground (Dun Morogh)", function(t)
   -- Dun Morogh quest route (-5375.8, -433.2) to (-5197.6, 54.7): 519 yd in a line. The smoothing compared the ground with the straight line between two route
   -- points, so ground that dips between them refused every shortcut: the route left north (70 degrees off the goal) and the styles took different ways
