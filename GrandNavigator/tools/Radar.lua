@@ -59,18 +59,18 @@ Radar.WALL_PIXELS, Radar.ROUTE_PIXELS = 2, 3   -- widths in screen pixels
 Radar.MASK = "Interface\\AddOns\\GrandNavigator\\media\\radar_mask"
 -- The numbers a user can change: name -> { saved key, lowest, highest, default, decimals, step, label }. The settings window and the slash command read this.
 Radar.NUMBERS = {
-  scale = { "radarScale", 1.5, 12, 5, 2, 0.5, "Zoom (pixels a yard)" },
-  size = { "radarSize", 200, 1400, 700, 0, 50, "Size (pixels)" },
-  alpha = { "radarAlpha", 0.1, 1, 0.7, 2, 0.05, "Terrain and route (all of it)" },
-  fill = { "radarFill", 0, 1, 0.5, 2, 0.05, "Unwalkable fill (0 = off)" },
-  walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Terrain lines (0 = off)" },
-  slopes = { "radarSlopes", 0, 1, 0.5, 2, 0.05, "Steep slopes (0 = off)" },
-  icons = { "radarIcons", 0, 1, 1, 2, 0.05, "Quest and service icons (0 = off)" },
-  labels = { "radarLabels", 0, 1, 1, 2, 0.05, "Names beside the icons (0 = off)" },
-  player = { "radarPlayer", 0, 1, 1, 2, 0.05, "Your arrow" },
-  detail = { "radarDetail", 1, 4, 2, 1, 0.5, "Fill detail (yards a sample)" },
-  arrow = { "radarArrow", 16, 120, 64, 0, 2, "Your arrow (pixels)" },
-  cone = { "radarCone", 0, 1, 0.9, 2, 0.05, "Cone of vision (0 = off)" },
+  scale = { "radarScale", 1.5, 12, 2, 2, 0.5, "Zoom (pixels a yard)" },
+  size = { "radarSize", 200, 1400, 650, 0, 50, "Size (pixels)" },
+  alpha = { "radarAlpha", 0.1, 1, 1, 2, 0.05, "Terrain and route (all of it)" },
+  fill = { "radarFill", 0, 1, 0.15, 2, 0.05, "Unwalkable fill (0 = off)" },
+  walls = { "radarWalls", 0, 1, 0.3, 2, 0.05, "Terrain lines (0 = off)" },
+  slopes = { "radarSlopes", 0, 1, 0.2, 2, 0.05, "Steep slopes (0 = off)" },
+  icons = { "radarIcons", 0, 1, 0.8, 2, 0.05, "Quest and service icons (0 = off)" },
+  labels = { "radarLabels", 0, 1, 0.55, 2, 0.05, "Names beside the icons (0 = off)" },
+  player = { "radarPlayer", 0, 1, 0.7, 2, 0.05, "Your arrow" },
+  detail = { "radarDetail", 1, 4, 1, 1, 0.5, "Fill detail (yards a sample)" },
+  arrow = { "radarArrow", 16, 120, 46, 0, 2, "Your arrow (pixels)" },
+  cone = { "radarCone", 0, 1, 0.55, 2, 0.05, "Cone of vision (0 = off)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
 Radar.ORDER = { "scale", "size", "alpha", "walls", "fill", "slopes", "icons", "labels", "player", "arrow", "cone", "detail", "decay" }
