@@ -188,6 +188,7 @@ end
 function Radar.Wanted(x, y, size, scale)
   local out = {}
   local rv = Radar.Visible(size, scale)
+  if rv and not Radar.FadeOn() then rv = rv * 1.42 end -- a hard edge shows the corners of the square too
   if not (rv and GN.GoodXY(x, y)) then return out end
   local rw = min(Radar.MAX_YARDS, rv + Radar.CELL * 0.71 + Radar.AHEAD)
   local C = Radar.CELL
@@ -546,7 +547,7 @@ local function runCells(src, map)
     cell.ix, cell.iy, cell.cx, cell.cy, cell.building, cell.ready = pick.ix, pick.iy, pick.cx, pick.cy, true, false
     buildCell(src, cell, map)
     cell.building = false
-    if wantedSet[pick.key] and state.key == Radar.Key() then
+    if wantedSet[pick.key] then -- a cell belongs to the layout in force (`state`), whatever the settings are being dragged to meanwhile
       anchorCell(cell)
       cell.ready, cell.fade = true, old and 1 or 0 -- a generation laid out behind the shown one appears whole, at the swap
       cell.field:SetAlpha(cell.fade)

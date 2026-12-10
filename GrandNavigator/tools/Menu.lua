@@ -131,15 +131,71 @@ function Menu.Entries(context)
   return out
 end
 
+-- Keeps a check box or radio open after a click (the client's menu closes on any click otherwise) and re-reads its tick. A client without the response codes
+-- keeps its own behaviour.
+local function stayOpen(el)
+  local mr = GN.Global("MenuResponse")
+  if el and mr and mr.Refresh and el.SetResponse then pcall(el.SetResponse, el, mr.Refresh) end
+  return el
+end
+
 -- Fills a native menu description (the object MenuUtil hands to a generator) from entries. Exposed so the tests can pass a recorder.
 function Menu.Fill(root, items)
   for _, e in ipairs(items) do
     if e.kind == "title" then root:CreateTitle(e.text)
     elseif e.kind == "divider" then root:CreateDivider()
     elseif e.kind == "button" then root:CreateButton(e.text, e.fn)
-    elseif e.kind == "check" then root:CreateCheckbox(e.text, e.get, e.set)
-    elseif e.kind == "radio" then root:CreateRadio(e.text, e.get, e.set)
+    elseif e.kind == "check" then stayOpen(root:CreateCheckbox(e.text, e.get, e.set))
+    elseif e.kind == "radio" then stayOpen(root:CreateRadio(e.text, e.get, e.set))
     elseif e.kind == "sub" then Menu.Fill(root:CreateButton(e.text), e.items) end
+  end
+end
+
+-- The menu closes when the cursor has left it (and its submenus) for Menu.LEAVE seconds, after having been on it. Checked every 0.1 s while a menu of ours is open.
+Menu.LEAVE = 0.3
+local watcher
+-- Whether the cursor is over a menu frame of the client's (the open menu or a submenu): any frame under it that is, or hangs from, one that has a menu manager.
+local function overMenu(manager)
+  local get = GN.Global("GetMouseFoci")
+  local foci = get and get()
+  if not foci then
+    local one = GN.Global("GetMouseFocus")
+    foci = one and { one() } or {}
+  end
+  local open = manager.GetOpenMenu and manager:GetOpenMenu()
+  for _, f in ipairs(foci) do
+    local depth = 0
+    while type(f) == "table" and depth < 10 do
+      if f == open or type(f.menuManager) == "table" then return true end
+      f = f.GetParent and f:GetParent() or nil
+      depth = depth + 1
+    end
+  end
+  return open and open.IsMouseOver and open:IsMouseOver() or false
+end
+local function watch()
+  if not (CreateFrame and Menu.Manager) then return end
+  if not watcher then watcher = CreateFrame("Frame") end
+  local armed, off = false, 0
+  watcher:SetScript("OnUpdate", GN.Timed("menu watch", function(self, dt)
+    local manager = Menu.Manager()
+    if not (manager and manager:IsAnyMenuOpen()) then self:SetScript("OnUpdate", nil) return end
+    if overMenu(manager) then armed, off = true, 0
+    elseif armed then
+      off = off + dt
+      if off >= Menu.LEAVE then
+        self:SetScript("OnUpdate", nil)
+        pcall(manager.CloseMenus, manager)
+      end
+    end
+  end))
+end
+-- The client's menu manager, or nothing.
+function Menu.Manager()
+  local m = GN.Global("Menu")
+  if type(m) == "table" and m.GetManager then
+    local ok, manager = pcall(m.GetManager)
+    if ok and type(manager) == "table" and manager.IsAnyMenuOpen and manager.CloseMenus then return manager end
   end
 end
 
@@ -168,7 +224,7 @@ function Menu.Open(context)
   local mu = GN.Global("MenuUtil")
   if mu and mu.CreateContextMenu then
     local ok, err = pcall(mu.CreateContextMenu, UIParent, function(_, root) Menu.Fill(root, items) end)
-    if ok then return true end
+    if ok then watch() return true end
     GN.Fail("menu", err)
   end
   if UIDropDownMenu_Initialize and UIDropDownMenu_AddButton and UIDropDownMenu_CreateInfo and ToggleDropDownMenu and CreateFrame then

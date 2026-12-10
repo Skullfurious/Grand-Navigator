@@ -399,6 +399,8 @@ function C.radar(args)
   elseif v == "unlock" then R.Unlock(true); return P("radar: drag it where you want it, then /gn radar lock")
   elseif v == "lock" then R.Unlock(false)
   elseif v == "reset" then R.Reset(); R.Defaults(); return P("radar: back in the middle of the screen, settings at their defaults") end
+  local _, _, _, cellsReady, masked, textures = R.Drawn()
+  P("radar: %d cells drawn, %d of %d textures carry the soft edge (fade %s), size %d, zoom %s", cellsReady, masked, textures, R.FadeOn() and "on" or "off", R.Size(), R.Scale())
   P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|size N|fill N|walls N|slopes N|icons N|labels N|player N|detail N|arrow N|cone N|decay N|zoomlog|shatter|fade|givers|objectives|services|names|unlock|lock|reset)", R.On() and "on" or "off")
 end
 

@@ -100,7 +100,7 @@ end
 -- (a global an add-on assigns stays tainted until /reload, even when the old value is put back). nil makes the name absent. Only names the add-on
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
 local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
-  GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true,
+  GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, MenuResponse = true, LibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
   GetBindLocation = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
@@ -1322,6 +1322,18 @@ def("api", "the right-click menu holds the tools and the arrow settings", functi
   local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Radio", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Radio = "radio", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
   M.Fill(node(), M.Entries("minimap"))
   t.check(seen.title == 1 and seen.button > 8 and seen.check >= 6 and seen.radio >= 6 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks, %d radios", seen.button, seen.check, seen.radio))
+  -- check boxes and radios ask the client to keep the menu open
+  swap(t, "MenuResponse", { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 })
+  local responses = {}
+  local function keeper() local n = node(); n.SetResponse = function(_, r) responses[#responses + 1] = r end return n end
+  local root = node()
+  root.CreateCheckbox = function() return keeper() end
+  root.CreateRadio = function() return keeper() end
+  root.CreateButton = function() return root end -- a submenu's entries land on the same recorder
+  M.Fill(root, M.Entries("minimap"))
+  local allRefresh = #responses >= 12
+  for _, r in ipairs(responses) do if r ~= 2 then allRefresh = false end end
+  t.check(allRefresh, "every check box and radio answers Refresh, so a click leaves the menu open", #responses .. " answers")
   local opened = false
   swap(t, "MenuUtil", { CreateContextMenu = function(owner, gen) opened = true; gen(owner, node()) end })
   local ownerSeen
