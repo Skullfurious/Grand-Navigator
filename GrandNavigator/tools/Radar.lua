@@ -126,6 +126,7 @@ end
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
   opts().radarFade, opts().radarShatter = nil, nil
+  opts().radarGivers, opts().radarObjectives, opts().radarServices, opts().radarNames = nil, nil, nil, nil
   if Radar.ApplyLive then Radar.ApplyLive() end
   if Radar.ApplyFade then Radar.ApplyFade() end
 end
@@ -595,6 +596,7 @@ local function startLeave()
   for _, cell in pairs(cells) do if cell.ready then any = true break end end
   if dur <= 0 or not any then finishLeave() return end
   cancelJob() -- no cell is laid out any more: one finished after this would have no place in the shatter
+  if Radar.Marks then Radar.Marks.Hide() end
   leaving = { t = 0, dur = dur, shatter = Radar.ShatterOn() }
   local shatter = leaving.shatter
   trim(routePool, 0)
@@ -884,6 +886,7 @@ hide = function()
   trim(leadPool, 0)
   trim(routeBeads, 0)
   trim(leadBeads, 0)
+  if Radar.Marks then Radar.Marks.Hide() end
   routeAt, last = nil, nil
   worlds[1]:Hide()
   worlds[2]:Hide()
@@ -1015,6 +1018,7 @@ local function update(dt)
   end
   routeSlid = slide(routeWorld, routeSt, routeSlid, wx, wy, u)
   paintLeads(wx, wy)
+  if Radar.Marks then Radar.Marks.Update(map, wx, wy, step, u) end
 end
 
 -- How many fill rectangles and wall segments are on the screen, how many route segments, how many cells are ready, and how many textures are masked of all made
@@ -1024,6 +1028,9 @@ function Radar.Drawn()
   for _, cell in pairs(old and old.cells or cells) do if cell.ready then fills = fills + cell.fills.n + cell.slopes.n; walls = walls + cell.walls.n; ready = ready + 1 end end
   return fills, walls, routePool.n + leadPool.n + routeBeads.n + leadBeads.n, ready, counts.masked, counts.textures
 end
+
+-- What the marks module (tools/RadarMarks.lua) needs of the engine: the frame, the sliding of a world frame, the size of a screen pixel.
+Radar.Host = { frame = function() return frame end, slide = slide, pixel = pixel }
 
 function Radar.Start()
   if driver or not CreateFrame then return end

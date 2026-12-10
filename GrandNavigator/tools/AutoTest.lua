@@ -102,7 +102,7 @@ end
 local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
-  IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
+  UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
   GetBindLocation = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
@@ -3171,6 +3171,168 @@ local function find(t, query)
   t.wait(function() return res ~= nil end, 10)
   return res
 end
+
+-- Radar places: the stand-in database has quest givers (flag 2) with quests, a quest log, and the services of servicesEnv.
+local function placesEnv(t)
+  local env = servicesEnv(t, function(def)
+    def.npcInfo[20] = { flags = 2, name = "Giver Gale", fac = "AH" }        -- offers quests 100 (level 10), 101, 102 (done)
+    def.npcs[20] = { [12] = { { 30, 30 } } }                                -- (300, 300)
+    def.npcInfo[21] = { flags = 2 + 128, name = "Merchant Mo", fac = "A" }   -- a quest giver that is also a vendor
+    def.npcs[21] = { [12] = { { 31, 31 } } }
+    def.npcInfo[22] = { flags = 2, name = "Horde Hana", fac = "H" }          -- the other faction
+    def.npcs[22] = { [12] = { { 32, 32 } } }
+    def.npcInfo[23] = { flags = 0, name = "Boar", fac = nil }                -- an objective creature
+    def.npcs[23] = { [12] = { { 33, 33 } } }
+    def.quests = {
+      [100] = { name = "Too High", level = 10, req = 10, starts = true },
+      [101] = { name = "Easy Pickings", level = 3, req = 1 },
+      [102] = { name = "Already Done", level = 3, req = 1 },
+      [103] = { name = "Second Step", level = 3, req = 1, single = { 102 } },
+      [104] = { name = "Needs Many", level = 3, req = 1, group = { 102, 999 } },
+      [105] = { name = "Too Easy", level = 1, req = 1 },
+      [106] = { name = "Horde Only", level = 3, req = 1, races = 2 },
+      [200] = { name = "Boar Hunt", level = 3, req = 1 },
+    }
+    def.starts = { [20] = { 100, 102, 101 }, [21] = { 103, 104 }, [22] = { 101 } }
+    def.finishedBy = { [200] = { { 20 } } }
+    def.objectives = { [200] = { { { 23, "Boar slain" } } } }
+  end)
+  local def = env.def
+  local lib = GN.Global("LibQuestieDB")
+  lib.Enum.npcFlags.QUEST_GIVER = 2
+  lib.Enum.raceMaskById = { [1] = 1, [2] = 2 }
+  lib.Enum.classKeys = { WARRIOR = 1 }
+  local function q(field) return function(id) local d = def.quests[id]; return d and d[field] end end
+  lib.Quest.name, lib.Quest.requiredLevel, lib.Quest.questLevel = q("name"), q("req"), q("level")
+  lib.Quest.preQuestSingle, lib.Quest.preQuestGroup, lib.Quest.requiredRaces = q("single"), q("group"), q("races")
+  lib.Quest.finishedBy = function(id) return def.finishedBy[id] end
+  lib.Quest.objectives = function(id) return def.objectives[id] end
+  lib.Npc.questStarts = function(id) return def.starts[id] end
+  env.level, env.done, env.entries = 5, { [102] = true }, {}
+  swap(t, "UnitLevel", function() return env.level end)
+  swap(t, "UnitRace", function() return "Human", "Human", 1 end)
+  swap(t, "UnitClass", function() return "Warrior", "WARRIOR" end)
+  swap(t, "C_QuestLog", {
+    GetNumQuestLogEntries = function() return #env.entries end,
+    GetInfo = function(i) return env.entries[i] end,
+    IsComplete = function(id) return env.log[id] and env.log[id].complete or false end,
+    IsQuestFlaggedCompleted = function(id) return env.done[id] == true end,
+    GetTitleForQuestID = function(id) return env.log[id] and env.log[id].title end,
+    GetQuestObjectives = function(id) return env.log[id] and env.log[id].objs or {} end,
+    GetLogIndexForQuestID = function(id) return env.log[id] and 1 or nil end,
+  })
+  GN.Places.Forget()
+  t.cleanup(function() GN.Places.Forget() end)
+  env.take = function(id, complete, title)
+    env.log[id] = { complete = complete, title = title or def.quests[id].name, objs = {} }
+    env.entries[#env.entries + 1] = { questID = id, isHeader = false }
+    GN.Places.Changed()
+  end
+  env.near = function(r)
+    local P = GN.Places
+    local out
+    t.wait(function() out = P.Near(0, 300, 300, r or 300); return P.Near(0, 300, 300, 1) and GN.Places.Ready and GN.Places.Ready(0) end, 10)
+    return P.Near(0, 300, 300, r or 300)
+  end
+  return env
+end
+local function byName(list, name) for _, m in ipairs(list) do if m.name == name then return m end end end
+
+def("options", "places: quest givers, turn-ins, objectives and services near you", function(t)
+  local env = placesEnv(t)
+  local P = GN.Places
+  local list = env.near()
+  local gale = byName(list, "Giver Gale")
+  t.check(gale and gale.kind == "give" and gale.sub == "Easy Pickings", "a giver offers the first quest you can take: one too high a level and one done are passed over", gale and gale.sub or "none")
+  local mo = byName(list, "Merchant Mo")
+  t.check(mo and mo.kind == "give" and mo.sub == "Second Step", "a vendor with a quest is one mark, the quest first", mo and (mo.kind .. "/" .. tostring(mo.sub)) or "none")
+  t.check(not byName(list, "Horde Hana"), "a giver of the other faction is left out")
+  t.check(byName(list, "Smith Near") and byName(list, "Smith Near").kind == "repair", "a service NPC of your faction is marked with its kind")
+  t.check(not byName(list, "Horde Smith") and not byName(list, "Other Smith"), "the other faction and another continent are not")
+  for i = 2, #list do t.check(list[i - 1].d <= list[i].d, "nearest first") end
+  env.level = 11
+  P.Changed()
+  list = env.near()
+  gale = byName(list, "Giver Gale")
+  t.check(gale and gale.sub == "Too High", "at level 11 the quest of level 10 is offered first", gale and gale.sub or "none")
+  env.level = 5
+  env.take(101, false)
+  P.Changed()
+  list = env.near()
+  t.check(not byName(list, "Giver Gale") or byName(list, "Giver Gale").kind ~= "give", "a quest in the log is not offered again", tostring(byName(list, "Giver Gale") and byName(list, "Giver Gale").sub))
+  env.level = 10
+  t.check(P.Available(105) == false and select(2, P.Available(105)) == "trivial", "a quest eight levels below you is trivial")
+  env.level = 5
+  t.check(select(2, P.Available(106)) == "race", "a quest for another race is not available")
+  t.check(select(2, P.Available(104)) == "quests before it", "a group of quests that is not all done blocks it")
+  t.check(P.Available(103) == true, "one done quest before it is enough")
+end)
+
+def("options", "places: turn-ins and objectives come from the quest log", function(t)
+  local env = placesEnv(t)
+  local P = GN.Places
+  env.take(200, false, "Boar Hunt")
+  local list = env.near()
+  local boar = byName(list, "Boar Hunt")
+  t.check(boar and boar.kind == "objective" and boar.x == 330 and boar.y == 330, "an objective place is marked at its spawn", boar and boar.kind or "none")
+  env.log[200].complete = true
+  P.Changed()
+  list = env.near()
+  local turn = byName(list, "Boar Hunt")
+  t.check(turn and turn.kind == "turnin" and turn.x == 300, "a complete quest is marked at its finisher", turn and turn.kind or "none")
+  t.check(not P.Near(0, 300, 300, 5)[1] or P.Near(0, 300, 300, 5)[1].d <= 5, "only what lies within the radius")
+end)
+
+def("options", "places: the switches, and nothing breaks on garbage", function(t)
+  local env = placesEnv(t)
+  local P, opts = GN.Places, GN.DB().opts
+  t.cleanup(function() opts.radarGivers, opts.radarObjectives, opts.radarServices, opts.radarNames = nil, nil, nil, nil end)
+  env.take(200, false, "Boar Hunt")
+  local list = env.near()
+  local n = #list
+  t.check(P.On("givers") and P.On("services") and P.On("objectives") and P.On("names"), "all on by default")
+  P.Set("services", false)
+  t.check(opts.radarServices == false and not byName(env.near(), "Smith Near") and byName(env.near(), "Giver Gale"), "switching services off leaves the givers")
+  P.Set("givers", false)
+  t.check(not byName(env.near(), "Giver Gale") and byName(env.near(), "Boar Hunt"), "givers off leaves the objectives")
+  P.Set("objectives", false)
+  t.check(#env.near() == 0, "all three off gives nothing")
+  P.Set("services", true); P.Set("givers", true); P.Set("objectives", true)
+  t.check(opts.radarServices == nil and opts.radarGivers == nil and #env.near() == n, "back on, and a default is not saved")
+  t.check(select(2, P.Set("bogus", true)) == "no such switch" and P.On("bogus") == false, "a name that is no switch is refused")
+  for _, bad in ipairs({ "x", 0 / 0, 1 / 0, {}, false }) do
+    t.check(#P.Near(bad, bad, bad, bad) == 0, "garbage gives an empty list: " .. tostring(bad))
+  end
+  t.check(#P.Near(0, 300, 300, -5) == 0 and #P.Near(0, 300, 300, 0) == 0, "a radius of zero or less gives nothing")
+end)
+
+def("options", "radar marks: icons and names lie where the ground puts them", function(t)
+  local env = placesEnv(t)
+  local R = GN.Radar
+  local host = R.Host
+  if not (R.Marks and host and host.frame()) then return t.skip("the radar has no frame here") end
+  local M = R.Marks
+  t.cleanup(function() M.Hide() end)
+  env.near()
+  env.take(200, false, "Boar Hunt")
+  env.px, env.py = 300, 300
+  GN.Places.Changed()
+  env.near()
+  local scale = R.Scale()
+  M.Update(0, 300, 300, 1, nil)
+  local shown, names = M.Drawn()
+  t.check(shown >= 4, "the marks around the player are drawn", tostring(shown))
+  t.check(names >= 3 and names <= M.MAX_LABELS, "with names beside the icons", tostring(names))
+  GN.Places.Set("names", false)
+  t.cleanup(function() GN.DB().opts.radarNames = nil end)
+  M.Update(0, 300, 300, 1, nil)
+  t.check(select(2, M.Drawn()) == 0, "names off: no names")
+  M.Update(0, 300 + 4000, 300, 1, nil)
+  t.check(M.Drawn() == 0, "far from everything: nothing is drawn")
+  M.Hide()
+  t.check(M.Drawn() == 0, "Hide takes everything down")
+  t.check(scale == R.Scale(), "and the zoom is not touched")
+end)
 
 def("options", "services: queries are read as a kind and a word", function(t)
   local S = GN.Services

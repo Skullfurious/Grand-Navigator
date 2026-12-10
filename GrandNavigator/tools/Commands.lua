@@ -133,7 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  radar [on|off|config|scale N|alpha N|size N|fill N|walls N|slopes N|detail N|arrow N|cone N|decay N|shatter on|off|fade on|off|unlock|lock|reset]   a see-through map of walkable and unwalkable ground around you over the game view, kept centred on you")
+  P("  radar [on|off|config|scale N|alpha N|size N|fill N|walls N|slopes N|detail N|arrow N|cone N|decay N|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through map of walkable and unwalkable ground around you over the game view, kept centred on you")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
@@ -388,10 +388,14 @@ function C.radar(args)
   elseif v == "shatter" then
     if rest == "on" or rest == "off" then R.SetShatter(rest == "on") end
     return P("radar: when it hides it %s over %g s (/gn radar shatter on|off, /gn radar decay N)", R.ShatterOn() and "breaks apart" or "fades away whole", R.Decay())
+  elseif GN.Places and GN.Places.SWITCHES and (v == "givers" or v == "objectives" or v == "services" or v == "names") then
+    if rest == "on" or rest == "off" then GN.Places.Set(v, rest == "on") end
+    local what = { givers = "quest givers and turn-ins", objectives = "quest objectives", services = "vendors and services", names = "names beside the icons" }
+    return P("radar: %s are %s on the radar (/gn radar %s on|off)", what[v], GN.Places.On(v) and "shown" or "not shown", v)
   elseif v == "unlock" then R.Unlock(true); return P("radar: drag it where you want it, then /gn radar lock")
   elseif v == "lock" then R.Unlock(false)
   elseif v == "reset" then R.Reset(); R.Defaults(); return P("radar: back in the middle of the screen, settings at their defaults") end
-  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|size N|fill N|walls N|slopes N|detail N|arrow N|cone N|decay N|shatter|fade|unlock|lock|reset)", R.On() and "on" or "off")
+  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|size N|fill N|walls N|slopes N|detail N|arrow N|cone N|decay N|shatter|fade|givers|objectives|services|names|unlock|lock|reset)", R.On() and "on" or "off")
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

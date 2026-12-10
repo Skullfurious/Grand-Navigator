@@ -32,10 +32,12 @@ tools\Goals.lua
 tools\QuestieData.lua
 tools\Quest.lua
 tools\Services.lua
+tools\Places.lua
 tools\Arrow.lua
 tools\Party.lua
 tools\Radar.lua
 tools\RadarSource.lua
+tools\RadarMarks.lua
 tools\RadarPanel.lua
 tools\Debug.lua
 tools\Commands.lua

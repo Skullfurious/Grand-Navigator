@@ -87,6 +87,9 @@ local function objectives(id)
   return ok and type(list) == "table" and list or {}
 end
 
+-- The log's title of a quest, or nil.
+Quest.Title = title
+
 -- A short text that changes when the quest does: complete or not, and how much of each objective is done. A change means a new place may be due.
 function Quest.State(id)
   local parts = { tostring(id), complete(id) and "c" or "i" }
@@ -120,11 +123,13 @@ function Quest.Nearest(points, map, px, py)
   return best, #points
 end
 
-function Quest.FromQuestie(id, isComplete, map, px, py)
-  local f = QDB and QDB.Fit()
-  if not f then return nil, "no Questie data" end
-  local lib = f.lib
+-- Every place Questie knows for a quest: the places of what is still to do, or the finishers when it is complete. Returns the world points (a list, empty when
+-- there is none) and a word for what they are ("objective", "area" or "turn in").
+function Quest.Points(id, isComplete)
   local points, name = {}, nil
+  local f = QDB and QDB.Fit()
+  if not f then return points end
+  local lib = f.lib
   local function read(fn, ...) if type(fn) ~= "function" then return nil end local ok, v = pcall(fn, ...) if ok then return v end end
   if isComplete then
     local by = read(lib.Quest.finishedBy, id)
@@ -160,6 +165,12 @@ function Quest.FromQuestie(id, isComplete, map, px, py)
       if type(trig) == "table" then QDB.Points(trig[2], points); name = "area" end
     end
   end
+  return points, name
+end
+
+function Quest.FromQuestie(id, isComplete, map, px, py)
+  if not (QDB and QDB.Fit()) then return nil, "no Questie data" end
+  local points, name = Quest.Points(id, isComplete)
   if #points == 0 then return nil, "Questie has no place for it" end
   local p = Quest.Nearest(points, map, px, py)
   return { map = p.map, x = p.x, y = p.y, how = "Questie " .. tostring(name) }
