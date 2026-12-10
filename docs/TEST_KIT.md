@@ -44,7 +44,7 @@ Checks that need nobody to judge them, next to the manual Test suite. `/gn auto`
 | report | the status lines and the route info report (the test's own report is removed from the saved ones) |
 | env | Lua memory, tile cache size, frame rate; a frame-time profile (frames with and without a job, slice lengths and 33 ms-or-longer slices by phase, per-frame handlers, data addon load times); the test runner's own slices are listed but do not count as hitches; a check that no test replaced one of the client's own functions (that would taint it) |
 
-Results are PASS, WARN (a value drifted but is still near the record), FAIL, SKIP (a trip is being followed) or INFO (timings for the log). The `nav` group moves a simulated player: stand still and set no pin while it runs; your destination is paused and restored afterwards. The same file runs offline: `python3 auto_run.py [quick|full|group]` in the harness folder runs it against the real data with a simulated clock and exits 1 on any failure. Lengths and step counts were recorded on 2026-12-04; after a deliberate engine change, rerun the harness and update `CASES` in `tools/AutoTest.lua`.
+Results are PASS, WARN (a value drifted but is still near the record), FAIL, SKIP (a trip is being followed) or INFO (timings for the log). The `nav` group moves a simulated player: stand still and set no pin while it runs; your destination is paused and restored afterwards. The same file also runs outside the game, against the real data with a simulated clock. Lengths and step counts were recorded on 2026-12-04; after a deliberate engine change, rerun the tests and update `CASES` in `tools/AutoTest.lua`.
 
 ## `/debug`
 Toggle. First call starts recording: everything the addon prints, every audit record, your position and floor each second, clicks, events, Lua errors that mention Grand Navigator, and a walk recording. Second call stops and opens the log in a copy window (Ctrl+A, Ctrl+C). Also saved to `GrandNavigatorDB.debug`.
@@ -62,7 +62,7 @@ Toggle. First call starts recording: everything the addon prints, every audit re
 `/gn help` lists them. The ones the bar does not cover: `/gn pos`, `/gn status`, `/gn cache N`, `/gn overlay` (restart drawing after an error), `/gn rec show NAME`, `/gn go x y [z] [cliffs] [nodrops] [nowater] [inset=N] [swim=N]`, `/gn errors [clear]` (the Lua errors the addon caught in itself). Every command with its arguments is in `docs/REFERENCE.md`.
 
 ## Audit
-Every route is checked sample by sample: each yard of a route must lie on a polygon whose height is within what a step can climb of the height a step earlier. Falls are checked at their ledge and landing. Routes this engine makes are corridor-bound, so any miss on one of them is an engine fault; on a hand-made path it shows where the line leaves the mesh. `the offline audit script in the tooling repository` repeats the check offline on the saved variables.
+Every route is checked sample by sample: each yard of a route must lie on a polygon whose height is within what a step can climb of the height a step earlier. Falls are checked at their ledge and landing. Routes this engine makes are corridor-bound, so any miss on one of them is an engine fault; on a hand-made path it shows where the line leaves the mesh. The same check can be run offline on the saved variables.
 
 ## Floor detection
 The client gives no player height, so the layer is inferred: one layer under you means that one; several are narrowed by following the layers you could have walked from, by NPC conversations (creature id and known spawn height) and by `/gn anchor`; `/gn floor N` forces one. It never guesses: ambiguous results are labelled and searches start from every remaining layer.
@@ -77,18 +77,6 @@ The client gives no player height, so the layer is inferred: one layer under you
 - `/gn info [note]` (or `/gn bad`) / Route info button: writes position, facing, floor state, the on-screen route (every point with the mesh layers under it), the polygons around you and the straight-line audit to the copy window and to `GrandNavigatorDB.bad`. `/reload` afterwards so the file is written.
 - `/gn mesh [yards|off] [tri|outline] [all|own]`: mesh view on the minimap, World Map and OpenMap. Outline is the default; `tri` draws every triangle.
 
-## Offline checks (tooling repository, `gn-tools/harness`)
+## Offline checks
 
-All run without the game, with Lua 5.1 through lupa, against the real addon files and data.
-
-| Script | What it does |
-|---|---|
-| `auto_run.py [quick\|full\|group]` | The automatic tests above. Run one group per command (a group takes up to about 170 s). |
-| `bench/bench_gate.py` | 50 seeded routes against the saved baseline; a lost route or one over 5% longer fails. Required after a change to Mesh, Search, Gates, Coarse, Roads, Floor or Nav. |
-| `bench/bench_ab.py run NAME "lua" [map]`, `report [NAME ...]` | A/B test of a routing constant without editing the addon: the Lua snippet runs after load (for example `GrandNavigator.Roads.DETOUR = 0.3`), results are saved per variant and compared on length, turns, steps and time. |
-| `static_audit.py` | Syntax, unused locals, functions that nothing calls, files named in the TOC and files missing from it. |
-| `globals_audit.py` | Every global the addon writes while loading; only `GrandNavigator`, `GrandNavigatorAPI`, `GrandNavigatorDB` and the slash command names are allowed. |
-| `bridges/find_bridges.py scan\|build\|verify` | Finds gaps in the mesh from the other engines' routes and writes `Bridges.lua`; run after a new bake, then the gate and the automatic tests. |
-| `fuzz.py` | NaN, infinity, text, tables, functions and huge values into every public API call and the slash commands; none may throw. |
-| `memcost.py` | Lua memory and load time per file, to find what costs the most. |
-| `docs_check.py` | Commands, API calls, saved options, saved variables and modules against the documentation. |
+Further checks (the route gate, static and global audits, fuzzing, a documentation check) run outside the game with the maintainer's own tooling, which is not part of this repository.

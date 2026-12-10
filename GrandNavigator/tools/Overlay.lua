@@ -471,7 +471,7 @@ local function DrawWorld(map)
   -- A point's canvas position, even far outside the map (a flight leg or a long route runs past the shown zone); nil only when it has
   -- no position on this map at all. Segments are clipped to a box instead of being dropped when one end is outside. On OpenMap's stitched
   -- map the view shows far beyond the canvas rectangle (the map's own is only the host map), so the box is 1000 canvas widths each way
-  -- (the same as Pathlab's); on Blizzard's map it is the canvas and 20% more.
+  -- (the same as Pathlab's); on the client's map it is the canvas and 20% more.
   local stitched = OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched() and true or false
   local over = stitched and 1000 or 0.2
   local hw, hh = cw * (0.5 + over), ch * (0.5 + over)
@@ -531,7 +531,7 @@ meshpool.ver = 0
 -- The polygon edges within R yards of (wx, wy): { x1, y1, x2, y2, colour, n = polygons sharing the edge, always, kind = "cliff" | "water" | "steep" | "other" |
 -- "walk" }. An edge only one polygon has is the outline of the walkable ground (a wall, a cliff foot, a shore); `tri` keeps every edge. `own` keeps only the polygons
 -- within 3.5 yd of `floorZ`, the layer the player is on; `reach` (a set of global polygon ids, Mesh.Reach) keeps only those polygons instead. `noSeams` leaves out
--- an outline edge that lies on a tile border with walkable ground of another polygon across it at about the same height: the baked mesh does not always link
+-- an outline edge that lies on a tile border with walkable ground of another polygon across it at about the same height: the precomputed mesh does not always link
 -- the two tiles there, and that is a gap in the data, not a wall. At most 6000 edges.
 -- Yields through GN.Slice inside a job.
 local function CollectEdges(map, wx, wy, R, floorZ, own, tri, reach, noSeams)

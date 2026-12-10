@@ -17,8 +17,8 @@ local STEEP_UP = 2.5
 local CLIMB_GAIN = 2.5
 Search.STEEP_UP, Search.CLIMB_GAIN = STEEP_UP, CLIMB_GAIN
 -- The tiles a search touched stay pinned until its call (Search.Find) is over, up to this many: the stages of one call (walking, climbing, the rings of a corridor, the
--- legs of a baked route) sweep the same tiles from the start to the goal, and a least-recently-used cache of 14 threw out the start of the route just before the next stage
--- needed it (217 tile decodes for one 3800 yard route). The hold counts against the cache's 14, so it is kept small: at 10 the route finishing and the baked route's window
+-- legs of a precomputed route) sweep the same tiles from the start to the goal, and a least-recently-used cache of 14 threw out the start of the route just before the next stage
+-- needed it (217 tile decodes for one 3800 yard route). The hold counts against the cache's 14, so it is kept small: at 10 the route finishing and the precomputed route's window
 -- searches, which move between neighbouring tiles, had too few free slots (case 26 of the benchmark 1.8 s to 2.7 s); 6 was the fastest of 0, 6 and 10. Over the cap a tile is let go at the end of its stage as before.
 Search.HOLD_TILES = 6
 local holds = setmetatable({}, { __mode = "k" }) -- the holds Search.Find made: a hold passed in by a caller is ignored unless it is one of these
@@ -139,7 +139,7 @@ local GOAL_UPPER_PENALTY = 400
 local SHORE_YARDS, SHORE_EXTRA, SHORE_MAX = 45, 60, 6
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
-local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the bake allows 14.57) and the rim is within this many yards across
+local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the data allows 14.57) and the rim is within this many yards across
 local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in all (stairs and ramps); more is a hillside or a wall
 -- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
 -- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
@@ -424,7 +424,7 @@ local function findOnce(map, from, to, opts)
           if tw then
             touch(tw)
             if not d.snapped then
-              -- The baked ledge and landing points are raycast hits, up to half a yard off their polygons: put both on the mesh
+              -- The precomputed ledge and landing points are raycast hits, up to half a yard off their polygons: put both on the mesh
               -- (nearest point of the polygon, height from the polygon) so every point of a route lies on walkable surface.
               local dist, cx, cy = Mesh.Distance(t, p, d.sx, d.sy)
               if dist > 0 and cx then d.sx, d.sy = cx, cy end
@@ -790,7 +790,7 @@ local function findImpl(map, from, to, opts)
         end
         if best then
           -- A small pit is entered by a jump from its rim: the route runs to the rim and ends with a fall onto the goal (kind "drop" then "land", as for a
-          -- baked drop). Search.Find adds the last two points once the route is finished. A deep pit, or one with no rim close enough, is not jumped into.
+          -- precomputed drop). Search.Find adds the last two points once the route is finished. A deep pit, or one with no rim close enough, is not jumped into.
           local goal
           for _, gl in ipairs(goals) do
             if patch[gl.gid] and (not goal or gl.d < goal.d) then goal = gl end
@@ -879,11 +879,11 @@ local function findImpl(map, from, to, opts)
         if want > Search.defaults.limit then opts = copyOpts(opts, { limit = want }) end
       end
       local plan = GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, from, to)
-      -- far apart, or near but a long way round on foot (the way out of Ironforge): the baked shortcuts answer
+      -- far apart, or near but a long way round on foot (the way out of Ironforge): the precomputed shortcuts answer
       local straight2 = (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2
       local around = plan and plan.length -- the shortcut table's way round (real searches), not the tile chain
       local useGates = plan and (straight2 > 3500 ^ 2 or (around and around > 3500 and around > 2.2 * sqrt(straight2)))
-      -- beyond about 3500 yd the exact search costs 100k+ expansions (seconds): answer from the baked table (near-shortest, up to ~30% longer)
+      -- beyond about 3500 yd the exact search costs 100k+ expansions (seconds): answer from the precomputed table (near-shortest, up to ~30% longer)
       if plan and not opts.noGates and useGates then
         local r = GN.Gates.Route(map, from, to, opts)
         if r then return r end
@@ -965,7 +965,7 @@ end
 -- Mine to Southshore: 745 yd against 718), the middle rule zigzags in large polygons (up to 11% longer on other routes). Each is better on some routes, so a
 -- search that is cheap (SECOND_STEPS, SECOND_YD) is run with both and the route that costs less stands. Costs are measured on the finished line, the same way for both.
 Search.SECOND_STEPS = 12000 -- search steps in all stages of the first search
-Search.SECOND_YD = 1500 -- and a route no further than this in a straight line (longer ones come from the baked shortcuts or cost seconds a search)
+Search.SECOND_YD = 1500 -- and a route no further than this in a straight line (longer ones come from the precomputed shortcuts or cost seconds a search)
 
 -- What a finished line costs: its length, times the road premium where the style has one and the hard-ground (or swim) factor, sampled every few yards.
 function Search.PathCost(map, points, opts)
@@ -1020,7 +1020,7 @@ function Search.Find(map, from, to, opts)
   if not GN.GoodXY(to.x, to.y) then return { ok = false, reason = "goal_off_mesh" } end
   if opts then opts = Search.SaneOpts(opts) end
   local tally = { n = 0 }
-  -- the call's hold (see Search.HOLD_TILES): a search started inside another call (the legs of a baked route) shares that call's hold and leaves releasing it to that call
+  -- the call's hold (see Search.HOLD_TILES): a search started inside another call (the legs of a precomputed route) shares that call's hold and leaves releasing it to that call
   local hold = opts and holds[opts.hold] and opts.hold
   local ownHold = not hold
   if ownHold then hold = { keys = {}, n = 0 }; holds[hold] = true end

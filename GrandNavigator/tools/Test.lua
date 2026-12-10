@@ -502,7 +502,7 @@ function Test.Toggle(on)
 end
 
 -- Reads the saved route options. Falls were switched off in the saved options of anyone who had tried the Drops button while testing, and stayed off for
--- every route (the pit jump, the baked drops): the switch is turned on once, by the `dropsOn` mark, and kept as the player sets it after that.
+-- every route (the pit jump, the precomputed drops): the switch is turned on once, by the `dropsOn` mark, and kept as the player sets it after that.
 function Test.LoadOpts()
   local db = GN.DB()
   local o = db.opts.test

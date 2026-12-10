@@ -440,7 +440,7 @@ check("mesh and floor under you", function()
   local map, x, y = GN.PlayerWorld()
   if not (map and Mesh.Has(map)) then return info("mesh under you", "not on a map with data") end
   local cands = Mesh.Candidates(map, x, y, nil, Floor.SNAP)
-  if #cands == 0 then return warn("mesh under you", "no walkable polygon within " .. Floor.SNAP .. " yd of you (outside the baked area, or somewhere the mesh does not cover)") end
+  if #cands == 0 then return warn("mesh under you", "no walkable polygon within " .. Floor.SNAP .. " yd of you (outside the precomputed area, or somewhere the mesh does not cover)") end
   local layers = Mesh.Layers(cands)
   local zs = {}
   for i, l in ipairs(layers) do zs[i] = format("%.1f", l.z) end

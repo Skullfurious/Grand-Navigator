@@ -1,4 +1,4 @@
--- Grand Navigator roads: how much of a spot is painted road, read from RoadData.lua (the terrain's own road textures, baked by gn-tools/roads).
+-- Grand Navigator roads: how much of a spot is painted road, read from RoadData.lua (road coverage generated offline).
 --   Roads.At(map, x, y) -> coverage 0..63 (0 off the road), or nil for a map without road data
 --   Roads.Factor(map, x, y [, detour]) -> cost per yard for Search: 1 on a road, 1 + detour (default Roads.DETOUR) on bare ground, 1 where the map has no road data
 -- A tile's runs are decoded to one string of 16384 level bytes the first time it is asked for, and kept (a tile with paint is 16 KB).

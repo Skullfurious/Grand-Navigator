@@ -1,5 +1,5 @@
--- Grand Navigator shortcut table: baked crossings between neighbouring 533 yd tiles ("gates") and the baked walking distance between every pair of
--- gates of a tile (GateData.lua, from coarse/build_gates.py). Gates.Plan(map, from, to) runs A* over that graph and returns the chain of tiles and gates
+-- Grand Navigator shortcut table: precomputed crossings between neighbouring 533 yd tiles ("gates") and the precomputed walking distance between every pair of
+-- gates of a tile (GateData.lua, generated offline). Gates.Plan(map, from, to) runs A* over that graph and returns the chain of tiles and gates
 -- of a near-shortest walk, with its length, in well under a millisecond per hundred gates. Search.Find confines its polygon search to that chain.
 local GN = GrandNavigator
 local floor, sqrt, huge = math.floor, math.sqrt, math.huge
@@ -104,7 +104,7 @@ function Gates.Plan(map, from, to, ban)
   local function add(t) if not seen[t] then seen[t] = true; out[#out + 1] = t end end
   for _, t in ipairs(tiles) do add(t) end
   for _, id in ipairs(gl) do add(m.gates[id][3]); add(m.gates[id][4]) end
-  -- the baked legs between consecutive gates: leg k runs gate k -> gate k+1 inside tile legTile[k]
+  -- the precomputed legs between consecutive gates: leg k runs gate k -> gate k+1 inside tile legTile[k]
   local legTile = {}
   for k = 2, #gl do legTile[k - 1] = via[gl[k]] end
   return { tiles = out, gates = gl, length = bestTotal, legTile = legTile, startTile = ts, goalTile = te }
@@ -129,7 +129,7 @@ local function decode(str, into)
   end
 end
 
--- Route from the baked table: a real search from the start to the first gate and from the last gate to the goal (each inside one tile pair), with the baked
+-- Route from the precomputed table: a real search from the start to the first gate and from the last gate to the goal (each inside one tile pair), with the precomputed
 -- paths between. Returns a Search.Find style result, or nil, reason when the table cannot answer (the caller then searches normally).
 local function routeWith(map, from, to, opts, plan)
   local m = Gates.maps[map]
@@ -177,7 +177,7 @@ local function routeWith(map, from, to, opts, plan)
   for _, p in ipairs(last.points) do pts[#pts + 1] = p end
   length, len3d = length + last.length, len3d + (last.length3d or last.length)
   climbs, exp = climbs + (last.climbs or 0), exp + (last.expansions or 0)
-  -- The baked legs run from gate to gate, so the stitched route zigzags across tile borders. Re-search short windows of it (inside the chain's tiles
+  -- The precomputed legs run from gate to gate, so the stitched route zigzags across tile borders. Re-search short windows of it (inside the chain's tiles
   -- plus a ring) and keep a window's new path where it is clearly shorter. Windows holding a drop are left alone.
   local allow = Gates.Corridor(plan, 1)
   local function dist(p, q) return sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end

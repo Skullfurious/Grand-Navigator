@@ -3,7 +3,7 @@
 -- It aims at the point 15 yards along the drawn line (the line starts where you stand), so it turns into a bend before you reach it. While no line
 -- exists yet (a search is running or has failed) it points straight at the goal in orange, as Shortest Path Forever does; a goal on another map or a ride
 -- in progress hides it. A gap of up to 3 s in the player's position or facing (a map border, a zone change) does not hide a shown arrow; /gn info says
--- why it is hidden. When the aim is behind you the arrow fades to a dim one (and back) over about a second. The picture is Blizzard's own minimap arrow, rotated; the maths below is plain and tested.
+-- why it is hidden. When the aim is behind you the arrow fades to a dim one (and back) over about a second. The picture is the client's own minimap arrow, rotated; the maths below is plain and tested.
 -- The idea follows the arrows of Shortest Path Forever and Polestar; the code is written for this add-on.
 
 local GN = GrandNavigator

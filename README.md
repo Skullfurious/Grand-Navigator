@@ -1,13 +1,13 @@
 # Grand Navigator
 
-Walking and travel navigation for World of Warcraft Forever (client 1.60.1, Interface 16001). Grand Navigator plans routes over a navigation mesh that was baked offline, draws them on the minimap, the World Map and OpenMap, and plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals. Other addons can request routes through a small public API.
+Walking and travel navigation for World of Warcraft Forever (client 1.60.1, Interface 16001). Grand Navigator plans routes over a navigation mesh that was precomputed offline, draws them on the minimap, the World Map and OpenMap, and plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals. Other addons can request routes through a small public API.
 
 Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are the best tested; Horde-side docks and zeppelins have open issues (see `docs/ARCHITECTURE.md`, section 9).
 
 ## Features
 
 - **Routes that stay on walkable ground.** Every point of a route lies on the mesh, including routes through cities with stacked floors, stairs, ramps and bridges. Each route can be audited sample by sample.
-- **Both continents.** Eastern Kingdoms and Kalimdor, with an instant check for goals that cannot be reached on foot and baked shortcuts for very long walks.
+- **Both continents.** Eastern Kingdoms and Kalimdor, with an instant check for goals that cannot be reached on foot and precomputed shortcuts for very long walks.
 - **Roads and comfort.** Painted roads cost less than bare ground and steep hillsides cost more, so long routes follow roads and avoid slopes when a gentler way exists.
 - **Trip planner.** Flights (only from flight masters the character has discovered), boats, zeppelins, the Deeprun Tram, lifts and portals, with expected waits. A far destination is compared against a trip and the faster one is followed leg by leg.
 - **Map pin routing.** Set a pin on the World Map and the route appears. A pin on ground that cannot be walked to routes to the nearest reachable spot and says how far short it ends.
@@ -215,7 +215,7 @@ end
 ### Behaviour to rely on
 
 - A route starting at the player is planned from the floor Grand Navigator believes the player is on; pass `fromZ` if you know better.
-- Every point of a successful route lies on the baked mesh. The baked mesh is a snapshot of the world, so a route can cross terrain the game has since changed; walk checks (`audit`) prove consistency with the mesh and not with the live world.
+- Every point of a successful route lies on the precomputed mesh. The precomputed mesh is a snapshot of the world, so a route can cross terrain the game has since changed; walk checks (`audit`) prove consistency with the mesh and not with the live world.
 - Searches run a few milliseconds per frame and take turns when several are queued, so a long search does not block a short one.
 - Memory is shared: at most 14 decoded tiles stay resident across all callers, so asking for routes all over both continents pays the decode time again for each region.
 - The API is part of `GrandNavigator`, and `GrandNavigator/Api.lua` lists every call with its arguments at the top of the file.
@@ -233,7 +233,7 @@ end
 
 ## Data generation
 
-The data is built by a separate tooling repository (`gn-tools`, agent-only tooling that is not shipped with the addon: baker driver, tile export, gate and patch graph builders, road extractor, transport exporter, offline test harness). This repository holds the generated output and the addon code only. Each tile file records the client build and the baker recipe it came from.
+The navigation data is generated offline by tooling that is not part of this repository, which holds the generated output and the addon code only. Each tile file records its build number and recipe hash.
 
 ## License
 

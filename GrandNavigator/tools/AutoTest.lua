@@ -1,6 +1,6 @@
 -- Grand Navigator automatic tests: checks that run by themselves, one after another, and end in a report to copy (and saved in GrandNavigatorDB.auto).
 -- They sit next to the manual Test suite (tools/Suite.lua), which needs a person to judge each route. These need nobody to judge anything: every check
--- has a number or a yes/no behind it. The same file runs offline in the test harness (gn-tools/harness/auto_run.py), so a change can be checked there
+-- has a number or a yes/no behind it. The same file also runs outside the game, so a change can be checked there
 -- before it is played in game.
 --
 --   /gn auto            the focused list (Auto.focus below: the tests the current work needs, with in-game timings); left-click on the bar button
@@ -18,7 +18,7 @@
 --
 -- The nav group moves a simulated player: GN.PlayerWorld and the speed functions are replaced while it runs and put back afterwards, so stand still and do
 -- not set a pin while it runs. Your own destination is paused and restored. Baselines (lengths and steps) were recorded on 2026-12-04 by the offline
--- harness; when the engine changes on purpose, rerun the harness and update CASES.
+-- outside the game; when the engine changes on purpose, rerun the tests and update CASES.
 
 local GN = GrandNavigator
 local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "api", "trip", "edge", "options", "report", "env" } }
@@ -180,7 +180,7 @@ local function perfCount() return GN.perfTotal or (GN.perf and #GN.perf or 0) en
 local function lastPerf() return GN.perf and GN.perf[#GN.perf] end
 
 -- data ---------------------------------------------------------------------------------------------------------------------------
-def("data", "map data and baked tables", function(t)
+def("data", "map data and precomputed tables", function(t)
   local M = GN.Mesh
   t.check(M.Has(0), "Eastern Kingdoms mesh data")
   t.check(M.Has(1), "Kalimdor mesh data")
@@ -398,7 +398,7 @@ end)
 
 def("engine", "a goal in a small closed pit is reached by a jump from the rim, without searching the world", function(t)
   -- Eastern Kingdoms (-9147, 306) to (-9288, 296): 141 yd, the goal in a pit of four polygons about 2 to 4 yd below the ground around it, whose walls are too
-  -- steep to climb and that no baked drop lands in. It took 450000 steps (4 s of work) to end 6 yd short; now the route runs to the rim and ends with a fall.
+  -- steep to climb and that no precomputed drop lands in. It took 450000 steps (4 s of work) to end 6 yd short; now the route runs to the rim and ends with a fall.
   local from, to = { x = -9147.1, y = 305.9 }, { x = -9287.7, y = 295.5 }
   GN.Search.trace = {}
   local r = GN.Search.Find(0, from, to, {})
@@ -477,9 +477,9 @@ def("engine", "a route leaves toward its goal when the straight way is walkable 
   end
 end)
 
-def("engine", "a gap in the baked mesh that other engines walk across is bridged (Felwood corpse route)", function(t)
+def("engine", "a gap in the precomputed mesh that other engines walk across is bridged (Felwood corpse route)", function(t)
   -- Kalimdor (6087.6, -1288.7) to (7016.1, -2111.5): 1241 yd in a line. The mesh has no polygon across an 11 yd stretch at (6097, -1310): the route was 1923 yd
-  -- round it, PathLab's 1399. Bridges.lua lays a thin polygon across gaps like it (made from the other engines' routes by gn-tools/harness/bridges).
+  -- round it, PathLab's 1399. Bridges.lua lays a thin polygon across gaps like it.
   local from, to = { x = 6087.6, y = -1288.7 }, { x = 7016.1, y = -2111.5 }
   local r = GN.Search.Find(1, from, to, {})
   if not t.check(r.ok, "the route comes back", (not r.ok) and tostring(r.reason) or nil) then return end

@@ -1,6 +1,6 @@
 # Grand Navigator reference
 
-Every slash command, saved variable, saved option, tunable constant and error message in one place. `README.md` is the user guide and the API guide, `docs/ARCHITECTURE.md` explains how the parts work, `docs/TEST_KIT.md` covers the test tools, and `CLAUDE.md` holds the working rules. This file is checked by `docs_check.py` in the tooling repository: a command, API function, saved option or module that is missing from the documentation is reported.
+Every slash command, saved variable, saved option, tunable constant and error message in one place. `README.md` is the user guide and the API guide, `docs/ARCHITECTURE.md` explains how the parts work, `docs/TEST_KIT.md` covers the test tools, and `CLAUDE.md` holds the working rules. This file is checked by the maintainer's tooling: a command, API function, saved option or module that is missing from the documentation is reported.
 
 ## 1. Slash commands
 
@@ -99,7 +99,7 @@ A setting equal to its default is removed from the file.
 
 ## 6. Tunable constants and how they were tested
 
-Change one only with a before and after on the route gate. Experiment runner: `harness/bench/bench_ab.py` in the tooling repository (`run NAME "lua snippet" [map]`, then `report`).
+Change one only with a before and after on the route gate.
 
 | Constant | Value | Where | Notes |
 |---|---|---|---|
