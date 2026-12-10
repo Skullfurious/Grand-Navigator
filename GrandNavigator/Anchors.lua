@@ -1,6 +1,6 @@
 -- Grand Navigator anchors: places whose floor is known, used to settle which layer the player stands on.
 --  * NPC interaction: talking to a vendor, trainer, quest giver or flight master puts the player within a few yards of an NPC
---    that stands still at a spawn whose surface height is known (creature id from UnitGUID; data from tools/gn_anchors.py).
+--    that stands still at a spawn whose surface height is known (creature id from UnitGUID; the data is generated offline).
 --  * Player anchors: /gn anchor stores the layer you are on now (the one /gn floor chose or you forced) at this spot.
 -- An anchor tells Floor the player's height within TOL yards at a position; Floor keeps the layers consistent with it.
 

@@ -1,5 +1,5 @@
 -- Grand Navigator trip planner: walking legs joined by flight paths, boats, zeppelins, the tram and portals, with expected waits.
--- Data: GrandNavigator_Data_Transport (Tools/export_transport.py). World yards: x north, y west; a map is a continent's world map id.
+-- Data: GrandNavigator_Data_Transport. World yards: x north, y west; a map is a continent's world map id.
 -- Plan(from, to, opts) is pure and fast (walking between stops is a straight-line estimate); Check/Trip run it as a job and walk every
 -- walking leg through the navmesh search, replacing the estimate, and replan without any leg the mesh cannot walk.
 
