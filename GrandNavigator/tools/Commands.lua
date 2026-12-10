@@ -138,12 +138,12 @@ function C.help()
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
-  P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram and portals (no numbers: your map pin)")
+  P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram, portals and teleports (no numbers: your map pin)")
   P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
   P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | auto [group|list] | quick")
-  P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram   switch a ride type off for the trip planner;  help   this list")
+  P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram | noteleport   switch a ride type off for the trip planner;  help   this list")
   P("  diag (also /diag)   run every check and open the report;   debug (also /debug)   start recording, again to stop and open the log")
 end
 
@@ -511,8 +511,8 @@ function C.taxi()
   P("stored as discovered: %d (Reachable=%s Current=%s)", known, E and tostring(E.Reachable) or "?", E and tostring(E.Current) or "?")
 end
 
--- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat, /gn notram
-for _, k in ipairs({ "flight", "zeppelin", "boat", "tram" }) do
+-- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat, /gn notram, /gn noteleport
+for _, k in ipairs({ "flight", "zeppelin", "boat", "tram", "teleport" }) do
   C["no" .. k] = function()
     local off = GN.Transport.Toggle(k)
     P("%ss are %s for the trip planner", k, off and "OFF" or "allowed again")

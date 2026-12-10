@@ -102,7 +102,8 @@ end
 local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, LibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
-  PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
+  IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
+  GetBindLocation = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
   t.swapped = t.swapped or {}
@@ -1476,6 +1477,73 @@ def("trip", "the switches remove a kind of ride", function(t)
   local without = plan(a, b, { faction = "A", allKnown = true, noFlight = true })
   t.check(with.ok, "Stormwind to Ironforge is found", with.ok and legKinds(with) or tostring(with.reason))
   t.check(not hasKind(without, "flight"), "with 'No flights' it has no flight leg", without.ok and legKinds(without) or tostring(without.reason))
+end)
+
+def("trip", "a teleport is a ride from wherever you stand", function(t)
+  local a, b = stopPoint("Auberdine", "A"), stopPoint("Stormwind", "A")
+  if not (a and b) then return t.skip("transport data lacks the stops") end
+  local base = plan(a, b, { faction = "A", allKnown = true })
+  local tele = { { name = "Teleport: Stormwind", map = b.map, x = b.x, y = b.y, seconds = 15 } }
+  local r = plan(a, b, { faction = "A", allKnown = true, teleports = tele })
+  if not t.check(r.ok and base.ok, "a trip is found with and without the cast", tostring(r.reason)) then return end
+  t.check(r.legs[1].kind == "teleport", "the cast is the first leg", legKinds(r))
+  t.check(r.seconds < base.seconds, "and it is quicker than the rides", format("%.0f s against %.0f s", r.seconds, base.seconds))
+  t.check(r.legs[1].edge.name == "Teleport: Stormwind", "the leg names the spell")
+  local clean = GN.Transport.CleanLeg(r.legs[1])
+  t.check(clean.kind == "teleport" and clean.from.name == nil and clean.to.name == "Teleport: Stormwind", "API legs carry the kind and the place")
+  t.check(#GN.Transport.Describe(r) == #r.legs and GN.Transport.Describe(r)[1]:find("cast"), "Describe says to cast it")
+  local no = plan(a, b, { faction = "A", allKnown = true, teleports = tele, noTeleport = true })
+  t.check(not hasKind(no, "teleport"), "noTeleport leaves it out", legKinds(no))
+  local no2 = plan(a, b, { faction = "A", allKnown = true, teleports = tele, noRides = true })
+  t.check(not hasKind(no2, "teleport"), "so does noRides")
+  tele[1].seconds = 5000
+  local slow = plan(a, b, { faction = "A", allKnown = true, teleports = tele })
+  t.check(not hasKind(slow, "teleport"), "a cast that costs more than the way is not taken", legKinds(slow))
+  local junk = plan(a, b, { faction = "A", allKnown = true, teleports = { 5, "x", { map = "a" }, { map = 0, x = 0 / 0, y = 1, seconds = 1 }, { map = 0, x = 1, y = 1, seconds = -1 / 0 } } })
+  t.check(junk.ok and not hasKind(junk, "teleport"), "garbage entries are skipped", tostring(junk.reason))
+end)
+
+def("trip", "the client's items and spells decide which teleports are offered", function(t)
+  local DB = GN.DB()
+  local oldBind = DB.bind
+  t.cleanup(function() DB.bind = oldBind end)
+  local now, known, cd, count = 1000, { [3561] = true, [18960] = true }, {}, { [6948] = 1, [17031] = 0 }
+  swap(t, "GetTime", function() return now end)
+  swap(t, "IsSpellKnown", function(id) return known[id] == true end)
+  swap(t, "C_Spell", nil)
+  swap(t, "GetSpellCooldown", function(id) local c = cd[id]; if c then return c[1], c[2] end return 0, 0 end)
+  swap(t, "C_Item", nil)
+  swap(t, "GetItemCount", function(id) return count[id] or 0 end)
+  swap(t, "C_Container", nil)
+  swap(t, "GetItemCooldown", function(id) local c = cd[-id]; if c then return c[1], c[2] end return 0, 0 end)
+  swap(t, "GetBindLocation", function() return "Goldshire" end)
+  swap(t, "UnitIsGhost", function() return false end)
+  DB.bind = { map = 0, x = -9400, y = 70, name = "Goldshire" }
+  local function names(list) local n = {} for _, e in ipairs(list) do n[#n + 1] = e.name end return table.concat(n, ",") end
+  local list = GN.Transport.Teleports()
+  t.check(names(list) == "Hearthstone,Teleport: Moonglade", "the Hearthstone and the druid spell; the mage spell needs its rune", names(list))
+  t.check(list[1].map == 0 and list[1].x == -9400 and list[1].seconds == 15, "the Hearthstone goes to the bind place", tostring(list[1].seconds))
+  count[17031] = 2
+  t.check(names(GN.Transport.Teleports()):find("Teleport: Stormwind"), "with a Rune of Teleportation the mage spell is offered")
+  cd[-6948] = { 900, 1800 } -- 1,700 s left
+  t.check(not names(GN.Transport.Teleports()):find("Hearthstone"), "a Hearthstone cooling down for half an hour is left out")
+  cd[-6948] = { 900, 215 }  -- 115 s left
+  local near = GN.Transport.Teleports()
+  local hs
+  for _, e in ipairs(near) do if e.name == "Hearthstone" then hs = e end end
+  t.check(hs and hs.seconds == 130, "one that is nearly ready is offered with the wait added", hs and tostring(hs.seconds) or "none")
+  swap(t, "GetBindLocation", function() return "Stormwind City" end)
+  t.check(not names(GN.Transport.Teleports()):find("Hearthstone"), "a bind name that changed since it was learned means the place is unknown")
+  swap(t, "GetBindLocation", function() return "Goldshire" end)
+  swap(t, "UnitIsGhost", function() return true end)
+  t.check(#GN.Transport.Teleports() == 0, "a ghost casts nothing")
+  swap(t, "UnitIsGhost", function() return false end)
+  local off = GN.Transport.Toggle("teleport")
+  t.cleanup(function() if GN.Transport.Disabled("teleport") then GN.Transport.Toggle("teleport") end end)
+  t.check(off and #GN.Transport.Teleports() == 0, "the switch turns them all off")
+  GN.Transport.Toggle("teleport")
+  DB.bind = { map = "x", x = 0 / 0, y = 1 }
+  t.check(GN.Transport.Bind() == nil and not names(GN.Transport.Teleports()):find("Hearthstone"), "a damaged bind record is ignored")
 end)
 
 def("trip", "a continent is assumed discovered until its flight map was opened", function(t)

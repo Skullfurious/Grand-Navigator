@@ -47,7 +47,7 @@ The TOC loads, in order:
 | `Gates.lua` | 242 | Precomputed tile-border crossings and legs for very long routes |
 | `Search.lua` | 1065 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
 | `Api.lua` | 408 | Public API, tracked routes, current route, events |
-| `Transport.lua` | 724 | Trip planner (rides, flights, portals), trip following |
+| `Transport.lua` | 839 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |
 | `tools/Overlay.lua` | 891 | Draws routes, dots, mesh, player arrow on the maps |
 | `tools/Test.lua` | 519 | Test mode: waypoints, click handling |
@@ -67,7 +67,7 @@ The TOC loads, in order:
 | `tools/Debug.lua` | 865 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 674 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 430 | In-game suite of hard routes |
-| `tools/AutoTest.lua` | 4082 | Automatic tests, run in game and outside it |
+| `tools/AutoTest.lua` | 4150 | Automatic tests, run in game and outside it |
 | `tools/Bar.lua` | 295 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.
@@ -167,9 +167,9 @@ The public surface, version 1. See the header of `Api.lua` for each function. `A
 
 ### 5.10 Transport
 
-`T.Plan` runs Dijkstra over stops. Walk edges between stops use the straight distance, replaced by `Coarse.NodeDist` or the gate plan length where available. Ride edges (boats, zeppelins, tram, lifts, portals, passages) come from the data addon with expected waits. Flight edges exist only between flight masters the character has discovered; `T.Refresh` records those from `C_TaxiMap.GetAllTaxiNodes` when the taxi map opens (states Reachable and Current), and prints how many are available. The client shows one continent's taxi map at a time, so a continent is assumed fully discovered until it is witnessed (one of its masters is recorded, or its taxi map was opened; `db.taxiSeen`); the plan reports the assumed continents in `assumed`. The planner yields to the frame between Dijkstra steps when it runs inside a job. `T.Trip` runs the plan as a job and replaces each walking estimate with a real search, replanning without any leg the mesh cannot walk. `T.Follow` steps through the legs, calling `Nav.GoTo` for walking legs and showing a status line for rides.
+`T.Teleports` lists the casts available now (the Hearthstone and Astral Recall to the bind place the addon learned from `HEARTHSTONE_BOUND`, the mage teleports to the capitals, the druid teleport to Moonglade): the item or spell must be there and within 120 s of ready, and a mage teleport needs a Rune of Teleportation. `T.Plan` adds one arrival stop per cast, reached from the start at the cooldown left plus 15 s. `T.Plan` runs Dijkstra over stops. Walk edges between stops use the straight distance, replaced by `Coarse.NodeDist` or the gate plan length where available. Ride edges (boats, zeppelins, tram, lifts, portals, passages) come from the data addon with expected waits. Flight edges exist only between flight masters the character has discovered; `T.Refresh` records those from `C_TaxiMap.GetAllTaxiNodes` when the taxi map opens (states Reachable and Current), and prints how many are available. The client shows one continent's taxi map at a time, so a continent is assumed fully discovered until it is witnessed (one of its masters is recorded, or its taxi map was opened; `db.taxiSeen`); the plan reports the assumed continents in `assumed`. The planner yields to the frame between Dijkstra steps when it runs inside a job. `T.Trip` runs the plan as a job and replaces each walking estimate with a real search, replanning without any leg the mesh cannot walk. `T.Follow` steps through the legs, calling `Nav.GoTo` for walking legs and showing a status line for rides.
 
-Test switches `noflight`, `nozeppelin`, `noboat`, `notram` (saved in `db.opts.noTransport`) remove a ride kind from the plan.
+Test switches `noflight`, `nozeppelin`, `noboat`, `notram`, `noteleport` (saved in `db.opts.noTransport`) remove a ride kind from the plan.
 
 ### 5.11 tools/Audit
 

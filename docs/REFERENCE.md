@@ -43,7 +43,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `floor [N]`, `anchor`, `track [on\|off]` | Floor layers under you (N forces one), store a floor anchor, floor sampling. |
 | `mesh [yards\|off]`, `labels on\|off`, `clear`, `overlay`, `bar [show\|hide\|reset]`, `cache N` | Display and memory settings. |
 | `taxi` | What the client says about flight paths right now. |
-| `noflight`, `nozeppelin`, `noboat`, `notram` | Toggle one ride kind off for the trip planner (saved). |
+| `noflight`, `nozeppelin`, `noboat`, `notram`, `noteleport` | Toggle one ride kind off for the trip planner (saved). |
 
 ## 2. Public API
 
@@ -59,6 +59,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `anchors` | `/gn anchor` | Floor anchors the player added. |
 | `opts` | many | Settings, see section 4. |
 | `dest` | `Nav` | The destination of the route in progress, so a `/reload` carries on with it. |
+| `bind` | `Transport` | Where the Hearthstone goes: map, x, y and the client's bind name, learned when the client reports the bind; ignored when the name no longer matches. |
 | `taxi`, `taxiSeen` | `Transport.Refresh` | Flight masters recorded when the taxi map opened; continents whose taxi map was seen. |
 | `floorMemo` | `Floor` | Last known floor, written at most every 5 s while tracking and at logout. |
 | `errors` | `GN.Fail` | The last 10 errors the addon caught (name, message, count, time). |

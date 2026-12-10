@@ -9,7 +9,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 - **Routes that stay on walkable ground.** Every point of a route lies on the mesh, including routes through cities with stacked floors, stairs, ramps and bridges. Each route can be audited sample by sample.
 - **Both continents.** Eastern Kingdoms and Kalimdor, with an instant check for goals that cannot be reached on foot and precomputed shortcuts for very long walks.
 - **Roads and comfort.** Painted roads cost less than bare ground and steep hillsides cost more, so long routes follow roads and avoid slopes when a gentler way exists.
-- **Trip planner.** Flights (only from flight masters the character has discovered), boats, zeppelins, the Deeprun Tram, lifts and portals, with expected waits. A far destination is compared against a trip and the faster one is followed leg by leg.
+- **Trip planner.** Flights (only from flight masters the character has discovered), boats, zeppelins, the Deeprun Tram, lifts, portals and teleports (the Hearthstone, Astral Recall, the mage teleports and the druid teleport to Moonglade, when ready), with expected waits. A far destination is compared against a trip and the faster one is followed leg by leg.
 - **Map pin routing.** Set a pin on the World Map and the route appears. A pin on ground that cannot be walked to routes to the nearest reachable spot and says how far short it ends.
 - **Floor detection.** The client reports no player height. Grand Navigator infers which layer the player stands on from the mesh, from NPC conversations and from manual anchors.
 - **Test kit.** An action bar, a suite of hard routes, `/diag`, `/debug`, a walk recorder, mesh view and route info reports (`docs/TEST_KIT.md`).
@@ -175,7 +175,7 @@ GrandNavigatorAPI.Trip({ map = 0, x = -8832.8, y = 478.6 }, { map = 1, x = 6341.
   if not trip.ok then return print("no trip", trip.reason) end
   print(("about %d s"):format(trip.seconds))
   for _, leg in ipairs(trip.legs) do
-    -- leg.kind: "walk", "flight", "boat", "zeppelin", "tram", "portal", "lift"
+    -- leg.kind: "walk", "flight", "boat", "zeppelin", "tram", "portal", "teleport", "lift"
     print(leg.kind, leg.from.name, "->", leg.to.name, leg.seconds, leg.yards)
   end
 end)

@@ -223,6 +223,105 @@ local function graphFor(faction, known, assume, asig)
   return g
 end
 
+-- Teleports --------------------------------------------------------------------------------------------------------------------
+-- Rides the player casts from wherever they stand: the Hearthstone (to the place learned when it was bound), Astral Recall (the same place), the
+-- mage teleports to the six capitals and the druid teleport to Moonglade. Offered only when the item or spell is in hand and nearly off cooldown.
+local HEARTHSTONE, ASTRAL_RECALL, RUNE_OF_TELEPORTATION = 6948, 556, 17031
+local TELEPORT_SECONDS = 15   -- the cast (10 s) and the loading screen
+local COOLDOWN_WAIT = 120     -- a ride still cooling down for longer than this is not offered
+-- spell -> map, x, y (world yards, x north, y west), place name, whether it needs a Rune of Teleportation
+local TELEPORTS = {
+  [3561] = { 0, -9003.5, 870.0, "Stormwind", true },
+  [3562] = { 0, -4613.6, -915.4, "Ironforge", true },
+  [3563] = { 0, 1773.5, 61.1, "Undercity", true },
+  [3565] = { 1, 9664.1, 2526.4, "Darnassus", true },
+  [3566] = { 1, -965.0, 283.4, "Thunder Bluff", true },
+  [3567] = { 1, 1469.9, -4221.5, "Orgrimmar", true },
+  [18960] = { 1, 7991.9, -2679.8, "Moonglade", false },
+}
+T.TELEPORTS = TELEPORTS
+
+-- The Hearthstone's bind place, learned when the client says it was bound (the client gives the place's name only). It is kept while the
+-- client's bind name is the one saved with it; a bind made without the addon loaded leaves the name different, and the place is then unknown.
+local function bindName()
+  local f = GN.Global("GetBindLocation")
+  local ok, name = false, nil
+  if f then ok, name = pcall(f) end
+  return ok and type(name) == "string" and name or nil
+end
+GN.On("HEARTHSTONE_BOUND", function()
+  local map, x, y = GN.PlayerWorld()
+  if not (map and GN.GoodXY(x, y)) then return end
+  GN.DB().bind = { map = map, x = x, y = y, name = bindName() }
+end)
+-- The place the Hearthstone goes to: { map, x, y, name }, or nil when it is not known.
+function T.Bind()
+  local b = GN.DB().bind
+  if type(b) ~= "table" or type(b.map) ~= "number" or not GN.GoodXY(b.x, b.y) then return nil end
+  local now = bindName()
+  if b.name and now and b.name ~= now then return nil end
+  return b
+end
+
+-- Seconds until a cooldown is over: 0 when it is ready (or the client gives nothing). `start, duration` as the client reports them.
+local function cooldownLeft(start, duration)
+  if type(start) ~= "number" or type(duration) ~= "number" or duration <= 1.5 or start <= 0 then return 0 end -- 1.5 s is the global cooldown
+  local now = GN.Global("GetTime")
+  return math.max(0, start + duration - (now and now() or 0))
+end
+local function spellLeft(spell)
+  local known = GN.Global("IsSpellKnown")
+  if not (known and known(spell)) then return nil end
+  local info = GN.Global("C_Spell")
+  if info and info.GetSpellCooldown then
+    local ok, c = pcall(info.GetSpellCooldown, spell)
+    if ok and type(c) == "table" then return cooldownLeft(c.startTime, c.duration) end
+  end
+  local old = GN.Global("GetSpellCooldown")
+  if old then
+    local ok, start, duration = pcall(old, spell)
+    if ok then return cooldownLeft(start, duration) end
+  end
+  return 0
+end
+local function itemCount(item)
+  local c = GN.Global("C_Item")
+  local f = c and c.GetItemCount or GN.Global("GetItemCount")
+  if not f then return nil end
+  local ok, n = pcall(f, item)
+  return ok and type(n) == "number" and n or nil
+end
+local function itemLeft(item)
+  if (itemCount(item) or 0) < 1 then return nil end
+  local c = GN.Global("C_Container")
+  local f = c and c.GetItemCooldown or GN.Global("GetItemCooldown")
+  if not f then return 0 end
+  local ok, start, duration = pcall(f, item)
+  return ok and cooldownLeft(start, duration) or 0
+end
+
+-- The teleports the player can use now: a list of { name, map, x, y, seconds } (seconds: cooldown left, the cast and the loading).
+function T.Teleports()
+  local out = {}
+  local ghost = GN.Global("UnitIsGhost")
+  if (ghost and ghost("player")) or T.Disabled("teleport") then return out end
+  local bind = T.Bind()
+  if bind then
+    local left, name = itemLeft(HEARTHSTONE), "Hearthstone"
+    if not left then left, name = spellLeft(ASTRAL_RECALL), "Astral Recall" end
+    if left and left <= COOLDOWN_WAIT then out[#out + 1] = { name = name, map = bind.map, x = bind.x, y = bind.y, seconds = left + TELEPORT_SECONDS } end
+  end
+  local runes = itemCount(RUNE_OF_TELEPORTATION)
+  for spell, t in pairs(TELEPORTS) do
+    local left = spellLeft(spell)
+    if left and left <= COOLDOWN_WAIT and (not t[5] or runes == nil or runes > 0) then
+      out[#out + 1] = { name = "Teleport: " .. t[4], map = t[1], x = t[2], y = t[3], seconds = left + TELEPORT_SECONDS }
+    end
+  end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
 -- Planning ---------------------------------------------------------------------------------------------------------------------
 local function walkSeconds(a, b, speed)
   local dx, dy = a.x - b.x, a.y - b.y
@@ -267,23 +366,35 @@ function T.Plan(from, to, opts)
   local all = {}
   for i = 1, n do all[i] = V[i] end
   all[n + 1], all[n + 2] = S, G
+  -- teleports: one arrival vertex each, reached from the start by casting (opts.teleports stands in for what the client offers)
+  local casts = {}
+  if not opts.noTeleport and not opts.noRides then
+    for _, t in ipairs(opts.teleports or T.Teleports()) do
+      if type(t) == "table" and type(t.map) == "number" and GN.GoodXY(t.x, t.y) and GN.GoodNumber(t.seconds) then
+        local v = { kind = "arrival", map = t.map, x = t.x, y = t.y, name = t.name, i = #all + 1, land = landOf(data, t.map, t.x, t.y), cast = true }
+        all[#all + 1] = v
+        casts[#casts + 1] = { to = v, cost = t.seconds, kind = "teleport", name = t.name }
+      end
+    end
+  end
   local forbid = opts.forbid or {}
 
   local dist, prev, via, done = {}, {}, {}, {}
-  for i = 1, n + 2 do dist[i] = huge end
+  for i = 1, #all do dist[i] = huge end
   dist[S.i] = 0
   local function relax(u, v, cost, edge)
     local nd = dist[u.i] + cost
     if nd < dist[v.i] then dist[v.i], prev[v.i], via[v.i] = nd, u.i, edge end
   end
-  for _ = 1, n + 2 do
+  for _ = 1, #all do
     GN.Slice() -- inside a job the plan gives the frame back now and then; elsewhere this does nothing
     local u, du = nil, huge
-    for i = 1, n + 2 do if not done[i] and dist[i] < du then u, du = all[i], dist[i] end end
+    for i = 1, #all do if not done[i] and dist[i] < du then u, du = all[i], dist[i] end end
     if not u then break end
     done[u.i] = true
     if u == G then break end
-    for i = 1, n + 2 do
+    if u == S then for _, c in ipairs(casts) do relax(u, c.to, c.cost, c) end end
+    for i = 1, #all do
       local v = all[i]
       if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] then
         local sec = walkSeconds(u, v, speed)
@@ -354,7 +465,7 @@ function T.Plan(from, to, opts)
       l.yards = sqrt((l.a.x - l.b.x) ^ 2 + (l.a.y - l.b.y) ^ 2) * DETOUR
       l.seconds = l.yards / speed
       l.estimate = true
-    elseif l.kind == "flight" or l.kind == "portal" then
+    elseif l.kind == "flight" or l.kind == "portal" or l.kind == "teleport" then
       l.seconds = l.edge.seconds or l.edge.cost
     else
       l.seconds, l.wait = l.edge.cost, l.edge.wait
@@ -403,6 +514,7 @@ local function legText(l, i, n, legs)
   if l.kind == "walk" then return head .. string.format("walk to %s (about %.0f yd, %s)", to, l.yards or 0, mmss(l.seconds or 0)) end
   if l.kind == "flight" then return head .. string.format("fly from %s to %s (about %s): talk to the flight master", from, to, mmss(l.seconds or 0)) end
   if l.kind == "portal" then return head .. string.format("take the portal at %s to %s", from, to) end
+  if l.kind == "teleport" then return head .. string.format("cast %s (about %s)", l.edge.name or "a teleport", mmss(l.seconds or 0)) end
   return head .. string.format("take the %s at %s to %s (wait about %s, then ride %s)", l.kind, from, to, mmss(l.wait or 0), mmss(l.ride or ((l.seconds or 0) - (l.wait or 0))))
 end
 
@@ -416,13 +528,14 @@ local function legShort(l, i, n, legs)
   if l.kind == "walk" then what = string.format("Walk to %s (%.0f yd)", to, l.yards or 0)
   elseif l.kind == "flight" then what = "Fly to " .. to
   elseif l.kind == "portal" then what = "Portal to " .. to
+  elseif l.kind == "teleport" then what = "Cast " .. (l.edge.name or "a teleport")
   else what = (l.kind:sub(1, 1):upper() .. l.kind:sub(2)) .. " to " .. to end
   return string.format("%d/%d  %s  %s", i, n, mmss(left), what)
 end
 
 -- Drawing the whole trip: rides as straight green lines with their duration, the walking legs after the first as searched routes (yellow, blue in water).
 local tripLayers = {}
-local KIND_NAME = { flight = "Flight", boat = "Boat", tram = "Tram", zeppelin = "Zeppelin", portal = "Portal" }
+local KIND_NAME = { flight = "Flight", boat = "Boat", tram = "Tram", zeppelin = "Zeppelin", portal = "Portal", teleport = "Teleport" }
 local function clearTrip()
   local O = GN.Overlay
   for name in pairs(tripLayers) do if O then O.Clear(name) end end
@@ -616,6 +729,8 @@ function T.Describe(trip)
       s = string.format("fly %s -> %s (%s)", legName(l.a), legName(l.b), mmss(l.seconds))
     elseif l.kind == "portal" then
       s = string.format("take the %s (%s)", legName(l.a), mmss(l.seconds))
+    elseif l.kind == "teleport" then
+      s = string.format("cast %s (%s)", l.edge.name or "a teleport", mmss(l.seconds))
     else
       local site = (l.edge.site and l.edge.site ~= "") and (" " .. l.edge.site) or ""
       s = string.format("%s%s %s -> %s: wait about %s, ride %s (loop %s)", l.edge.kind, site, legName(l.a), legName(l.b), mmss(l.edge.wait), mmss(l.edge.ride), mmss(l.edge.period))
@@ -684,7 +799,7 @@ function T.CleanTrip(res)
   for i, l in ipairs(res.legs) do legs[i] = T.CleanLeg(l) end
   return { ok = true, seconds = res.seconds, legs = legs, assumed = res.assumed, speed = res.speed }
 end
--- kind: "walk" (walk it with API.Route), "flight", "boat", "zeppelin", "tram", "portal", "lift". seconds include the wait.
+-- kind: "walk" (walk it with API.Route), "flight", "boat", "zeppelin", "tram", "portal", "teleport" (the Hearthstone or a spell, cast where you stand), "lift". seconds include the wait.
 function GN.API.Trip(from, to, opts, callback)
   if type(callback) ~= "function" then callback = nil end
   if type(from) ~= "table" or type(to) ~= "table" or type(from.map) ~= "number" or type(to.map) ~= "number" or not GN.GoodXY(from.x, from.y) or not GN.GoodXY(to.x, to.y)

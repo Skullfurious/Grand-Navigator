@@ -87,7 +87,7 @@ local function toolItems()
   items[#items + 1] = { kind = "sub", text = "Line look", items = looks }
   if T then
     local sw = {}
-    for _, e in ipairs({ { "flight", "noflight", "No flights" }, { "zeppelin", "nozeppelin", "No zeppelins" }, { "boat", "noboat", "No boats" }, { "tram", "notram", "No tram" } }) do
+    for _, e in ipairs({ { "flight", "noflight", "No flights" }, { "zeppelin", "nozeppelin", "No zeppelins" }, { "boat", "noboat", "No boats" }, { "tram", "notram", "No tram" }, { "teleport", "noteleport", "No teleports" } }) do
       sw[#sw + 1] = { kind = "check", text = e[3], get = function() return T.Disabled(e[1]) and true or false end, set = function() cmd(e[2]) end }
     end
     items[#items + 1] = { kind = "sub", text = "Trip switches (test)", items = sw }
