@@ -32,6 +32,24 @@ function GN.Print(fmt, ...)
   if chat then chat:AddMessage("|cff66ccffGN:|r " .. text) else print("GN: " .. text) end
 end
 
+-- Writes one diagnostic line to chat, tagged, only while debug is on (`/gn debug`); nothing at all otherwise. The same line twice within 2 s is dropped, so a
+-- value that is read every frame does not flood the chat. Returns true when a line was written.
+local traced = {}
+function GN.Trace(tag, fmt, ...)
+  if not (GN.Debug and GN.Debug.on) then return false end
+  local ok, text = pcall(format, fmt, ...)
+  if not ok then return false end
+  text = "[" .. tostring(tag) .. "] " .. text
+  local now = GetTime and GetTime() or 0
+  if traced[text] and now - traced[text] < 2 then return false end
+  traced[text] = now
+  local n = 0
+  for _ in pairs(traced) do n = n + 1 end
+  if n > 60 then traced = { [text] = now } end
+  GN.Print(text)
+  return true
+end
+
 -- Saved data ------------------------------------------------------------------------------------------------------
 -- GrandNavigatorDB.log    ring of the last LOG_MAX audit records (routes, floor decisions, checks)
 -- GrandNavigatorDB.walks  recorded walks: name -> { map, t0, samples = { {t, x, y, facing, floorGid, known}, ... } }

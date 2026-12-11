@@ -3639,9 +3639,16 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(R.Set("labels", 2) == 1 and R.Set("player", -1) == 0 and R.Set("icons", "0.4") == 0.4 and R.Set("icons", "x") == false, "their opacities are clamped, and text that is no number is refused")
   t.check(opts.radarLabels == 1 and opts.radarPlayer == 0 and opts.radarIcons == 0.4, "and saved under their own keys, a default not at all")
   R.Defaults()
-  local at = #R.zoomLog
+  local lines, realPrint, wasOn = {}, GN.Print, GN.Debug.on
+  GN.Print = function(fmt, ...) lines[#lines + 1] = select("#", ...) > 0 and string.format(fmt, ...) or fmt end
+  t.cleanup(function() GN.Print = realPrint; GN.Debug.on = wasOn end)
+  GN.Debug.on = false
   R.Zoom(1, "test"); R.Zoom(-1, "test")
-  t.check(#R.zoomLog == math.min(12, at + 2) and R.zoomLog[#R.zoomLog]:find("test", 1, true) ~= nil and R.Zoom(0) == false, "every zoom is logged with who asked for it")
+  t.check(#lines == 0 and R.Zoom(0) == false, "with debug off a zoom writes nothing to chat")
+  GN.Debug.on = true
+  R.Zoom(1, "test"); R.Zoom(-1, "wheel")
+  t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
+  GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
   t.check(R.Key() == "2|650|1|fws" and R.Set("fill", 0) == 0 and R.Key() == "2|650|1|-ws" and R.Set("slopes", 0) == 0 and R.Key() == "2|650|1|-w-" and R.Set("detail", 3) == 3 and R.Key() == "2|650|3|-w-", "the cells' key follows what changes them")
   R.Defaults()

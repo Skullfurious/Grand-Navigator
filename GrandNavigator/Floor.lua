@@ -67,6 +67,7 @@ local function record()
   for _, h in ipairs(state.hyp) do zs[#zs + 1] = floor(h.z * 10) / 10 end
   if key ~= lastLogged.key then
     lastLogged.key = key
+    GN.Trace("floor", "%s (%s), %d layer(s)%s", state.known and "known" or "not known", tostring(state.how), state.layers or 0, state.known and state.z and string.format(", z %.1f", state.z) or "")
     GN.Log("floor", { map = state.map, x = state.x, y = state.y, known = state.known, how = state.how, layers = state.layers, heights = zs })
   end
 end

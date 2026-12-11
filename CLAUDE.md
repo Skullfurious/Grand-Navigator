@@ -76,6 +76,7 @@ The offline checks cannot judge drawing, click handling or the client's API beha
 - Write plain, factual public text. No emojis, no marketing tone. Avoid sentences of the form "not X, but Y".
 - Group questions in a bulleted list at the end of a message.
 - When explaining multi-step work or a command line, say why each step is taken and what each flag does.
+- The user never types slash commands except `/gn debug`. Do not ask them to run a command or read command output. Diagnostics go to chat through `GN.Trace(tag, fmt, ...)`, which writes only while debug is on. A check that has to be made in game becomes a test in the Suite or the automatic tests, and the user is asked to run that test.
 - The user is often away. Do the work that needs no input, say which reading of the request you took, and list what to check on return.
 - Commits end with the attribution lines the session supplies. One logical change per commit.
 

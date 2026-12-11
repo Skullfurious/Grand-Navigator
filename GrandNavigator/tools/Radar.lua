@@ -132,12 +132,9 @@ function Radar.Zoom(dir, why)
   if type(dir) ~= "number" or not GN.Finite(dir) or dir == 0 then return false, "not a direction" end
   local before = Radar.Get("scale")
   local now = Radar.Set("scale", before * (dir > 0 and 1.2 or 1 / 1.2))
-  local log = Radar.zoomLog
-  log[#log + 1] = string.format("%s %s: %.2f -> %s", date and date("%H:%M:%S") or "", tostring(why or "call"), before, tostring(now))
-  if #log > 12 then table.remove(log, 1) end
+  GN.Trace("radar", "zoom %s: %.2f -> %s", tostring(why or "call"), before, tostring(now))
   return now
 end
-Radar.zoomLog = {} -- the last 12 zooms and who asked for them (`/gn radar zoomlog`)
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
@@ -1002,6 +999,16 @@ hide = function()
   worlds[2]:Hide()
 end
 
+local statusAcc = 0
+-- While debug is on: the cells drawn, the soft-edge masks in use and the floor height the ground was found from, one line every 3 s when any of it changed.
+local function traceStatus(step)
+  statusAcc = statusAcc + step
+  if statusAcc < 3 then return end
+  statusAcc = 0
+  if not (GN.Debug and GN.Debug.on) then return end
+  local _, _, _, ready, masked, textures = Radar.Drawn()
+  GN.Trace("radar", "%d cells drawn, %d of %d textures with the soft edge (fade %s), ground found from z %s", ready, masked, textures, Radar.FadeOn() and "on" or "off", state.z and string.format("%.1f", state.z) or "unknown")
+end
 local function update(dt)
   acc, routeAcc = acc + dt, routeAcc + dt
   if acc < 0.033 then return end
@@ -1010,6 +1017,7 @@ local function update(dt)
   if leaving then stepLeave(step) return end
   local src = Radar.source
   if not (Radar.On() or unlocked) or not src then return end
+  traceStatus(step)
   local map, wx, wy, z = src.Player()
   if src.Hidden() then
     lost = 0
@@ -1042,14 +1050,17 @@ local function update(dt)
   -- what the cells are for: a new map, another floor (a cave under a hill) or new settings that have stopped changing start them over
   local key = Radar.Key()
   local over = state.map ~= map
+  if over and state.map then GN.Trace("radar", "restart: map %s to %s", tostring(state.map), tostring(map)) end
   -- another floor (a lift, a cave under a hill): a height this far from the one the cells were laid out at, for FLOOR_SECONDS on end; a hillside climbed is not
   -- cells laid out while the floor memory knew no height (the first seconds after login or a reload) found their ground without a floor, which in a city of stacked
   -- floors can be the wrong one: they start over once a height is known
   if not over and state.key and z and not state.z then
     over = true
+    GN.Trace("radar", "restart: the floor became known (z %.1f), the cells were laid out without one", z)
   elseif not over and z and state.z and abs(z - state.z) > Radar.FLOOR_GAP then
     zAway = zAway + step
     over = zAway >= Radar.FLOOR_SECONDS
+    if over then GN.Trace("radar", "restart: another floor, z %.1f against %.1f", z, state.z) end
   else
     zAway = 0
   end
