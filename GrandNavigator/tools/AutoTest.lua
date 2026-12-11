@@ -45,7 +45,7 @@ local CASES = {
   { "Log case 4", 0, -10314, 531, -10323, 488, 44, 3 },
   { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 138, 1119 },
   { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 817, 1025 },
-  { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1302, 4328 },
+  { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1373, 6928 },
   { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 3996, 2414 },
   { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3002, 45280 },
   { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2460, 121675, slow = true },
@@ -455,7 +455,8 @@ def("engine", "a route heads toward its goal from the first yards and does not z
   for _, style in ipairs({ "fastest", "balanced" }) do
     local r = GN.Search.Find(0, from, to, { style = style })
     if t.check(r.ok, style .. ": the route comes back", (not r.ok) and tostring(r.reason) or nil) then
-      t.check(r.length <= straight * 1.09, style .. ": no more than 9% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
+      -- 11%: the fastest route avoids a steep climb on the way (Search.SteepRisk) and is 572 yd of 519; before that check it was 563
+      t.check(r.length <= straight * 1.11, style .. ": no more than 11% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
       -- the first point at least 60 yd out: how far it lies off the goal's bearing
       local p
       for i = 2, #r.points do
@@ -508,9 +509,25 @@ def("engine", "a gap in the precomputed mesh that other engines walk across is b
   if a then t.check(a.off == 0, "every yard of it lies on the mesh, the bridge included", tostring(a.off) .. " off of " .. tostring(a.samples)) end
 end)
 
+def("engine", "a route up a steep face is marked as risky, and a walkable one is taken when there is one (Stranglethorn Cape)", function(t)
+  -- (-14399.4, 260.9, z 68.8) to (-14445, 300): the only way in the mesh is straight up a steep polygon of 50 degrees that rises 7.5 yd, which a player cannot walk
+  -- (seen in game). The route is still drawn, marked `steepRisk`, so that Nav can say it may not be walkable. Before, nothing marked it.
+  local r = GN.Search.Find(0, { x = -14399.35, y = 260.86, z = 68.8 }, { x = -14445, y = 300 }, {})
+  if not t.check(r.ok, "a route comes back", (not r.ok) and tostring(r.reason) or nil) then return end
+  t.check(r.steepRisk == true, "and it is marked as climbing steep ground", tostring(r.steepRisk))
+  t.check(GN.Search.SteepRisk(0, r.points) == true, "walking along its points finds the steep polygon too")
+  -- a flat road is not marked: Stormwind to Goldshire
+  local sw = GN.Search.Find(0, { x = -8800, y = 600 }, { x = -9460, y = 63 }, {})
+  t.check(sw.ok and not sw.steepRisk and GN.Search.SteepRisk(0, sw.points) == false, "an ordinary route is not marked", tostring(sw.steepRisk))
+  -- hostile input
+  t.check(GN.Search.SteepRisk(0, nil) == false and GN.Search.SteepRisk(0, "x") == false and GN.Search.SteepRisk(0, {}) == false and GN.Search.SteepRisk(0, { {} }) == false, "no points, text and empty tables are no risk")
+  local ok = pcall(GN.Search.SteepRisk, 0, { { x = 0 / 0, y = 1 }, { x = 1, y = 2 } })
+  t.check(ok, "a point that is not a number raises no error")
+end)
+
 def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh to the Gnomeregan quest)", function(t)
   -- (-5151.7, -148) to (-4925.5, 827.9): 1002 yd in a line. Polestar, SPF and PathLab walk it in 1274 to 1326 yd over hills of 40 to 50 degrees that rise 15 to
-  -- 25 yd in a run. The run limit (MAX_STEEP_RUN, 20 yd) was applied to every polygon of 40 degrees or more, so every way over them was banned: the route was
+  -- 25 yd in a run. The run limit (STEEP_LOOSE, 20 yd) was applied to every polygon of 40 degrees or more, so every way over them was banned: the route was
   -- 3250 yd round by the west coast (12 s offline) and in game the search ran out of steps and ended 250 yd short, after 450000 steps and 1 GB of tiles.
   -- The limit belongs to polygons of 50 degrees and more (the client's walkable limit); 40 to 50 degrees only costs HARD_COST.
   local from, to = { x = -5151.68, y = -148.05 }, { x = -4925.5, y = 827.9 }
@@ -526,7 +543,7 @@ def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh 
     t.info("%s: %.0f ms wall clock, %d steps, %.0f yd, Lua memory %+.0f MB", style, ms, steps, r.length or 0, (collectgarbage("count") - kb0) / 1024)
     if t.check(r.ok and not r.partial, style .. ": the route reaches the goal", (not r.ok) and tostring(r.reason) or (r.partial and format("%.0f yd short", r.partial)) or nil) then
       t.check(r.length <= straight * 1.4, style .. ": no more than 40% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
-      t.check(steps <= 120000, style .. ": in a bounded number of search steps", tostring(steps))
+      t.check(steps <= 135000, style .. ": in a bounded number of search steps (the 120000 of the search itself and at most 15000 for the check for steep climbs)", tostring(steps))
     end
   end
 end)

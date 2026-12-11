@@ -140,7 +140,11 @@ local SHORE_YARDS, SHORE_EXTRA, SHORE_MAX = 45, 60, 6
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
 local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the data allows 14.57) and the rim is within this many yards across
-local MAX_STEEP_RUN = 20 -- yards a run of steep polygons may rise or fall in all (stairs and ramps); more is a hillside or a wall
+-- Yards a run of steep polygons may rise or fall in all (steep polygons are the ones of 50 degrees and more, which the client does not let a player stand on):
+-- STEEP_LOOSE (stairs and ramps, but also hillsides) is the limit of every search; STEEP_SAFE (a step or a kerb) is the limit of the follow-up search that
+-- Search.Find makes when a route climbs more than that (opts.strictSteep). STEEP_DETOUR: how much longer than the climbing route the walkable one may be.
+local STEEP_SAFE, STEEP_LOOSE, STEEP_DETOUR = 4, 20, 4
+local function steepMax(opts) return opts.strictSteep and STEEP_SAFE or STEEP_LOOSE end
 -- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
 -- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
 local HARD_COST = 1.6
@@ -225,6 +229,7 @@ local function findOnce(map, from, to, opts)
   local snap = opts.snap or def.snap
   local limit = opts.limit or def.limit
   local climb = opts.steepUp
+  local steepLimit = steepMax(opts)
   if not climb or climb <= 0 then climb = nil elseif climb < 1 then climb = 1 end
   local useDrops = opts.drops
   if useDrops == nil then useDrops = def.drops end
@@ -282,7 +287,7 @@ local function findOnce(map, from, to, opts)
   local idOf, sgid, ns = {}, {}, 0
   local g, parent, ax, ay, az, via, link = {}, {}, {}, {}, {}, {}, {}
   local climbedTo = {} -- states reached by climbing steep ground
-  local rz = {} -- height where the run of steep polygons a state is in began (a run may only rise or fall MAX_STEEP_RUN in all)
+  local rz = {} -- height where the run of steep polygons a state is in began (a run may only rise or fall steepLimit in all)
   local heap = newHeap()
   for _, s in ipairs(starts) do
     local skey = stateKey(s.gid, s.z, s.steep and not climb)
@@ -380,7 +385,7 @@ local function findOnce(map, from, to, opts)
             touch(tw)
             -- the same edge point seen from the neighbour: the same height inside this tile (across a tile border the two tiles' own vertices decide)
             local zW = widx == tIdx and zEdge or nil
-            -- A run of steep polygons (50 degrees and more; ground of 40 to 50 degrees is walkable and only costs HARD_COST) may rise or fall MAX_STEEP_RUN in all. The height of the neighbour is only worked out when its vertices do not already
+            -- A run of steep polygons (50 degrees and more; ground of 40 to 50 degrees is walkable and only costs HARD_COST) may rise or fall steepLimit in all. The height of the neighbour is only worked out when its vertices do not already
             -- lie within that distance of the run's start (the height at the shared edge cannot be outside them); a run's start height is found when
             -- the next state needs it, not when the run is entered.
             local runZ, tooLong
@@ -388,9 +393,15 @@ local function findOnce(map, from, to, opts)
               if not curRun then curRun = rz[key] or Mesh.Height(t, p, kx, ky) end
               runZ = curRun
               local plw = Mesh.Plane(tw, pw)
-              if plw[6] < runZ - MAX_STEEP_RUN or plw[7] > runZ + MAX_STEEP_RUN then
-                tooLong = abs((zW or Mesh.Height(tw, pw, mx, my)) - runZ) > MAX_STEEP_RUN
+              if plw[6] < runZ - steepLimit or plw[7] > runZ + steepLimit then
+                tooLong = abs((zW or Mesh.Height(tw, pw, mx, my)) - runZ) > steepLimit
               end
+            end
+            -- A steep polygon that itself spans more height than the limit is no ramp whatever the height of the edge it is entered by (the run check above only
+            -- sees the heights of the edges, so one big steep polygon was a free climb of any height: Stranglethorn Cape, 7 yd up a 45 to 50 degree face that cannot be walked)
+            if climb and opts.strictSteep and not tooLong and Mesh.Steep(tw, pw) then
+              local plw = Mesh.Plane(tw, pw)
+              if plw[7] - plw[6] > steepLimit then tooLong = true end
             end
             if not tooLong and not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
               local steepW = Mesh.Steep(tw, pw) and not climb
@@ -823,7 +834,7 @@ local function findImpl(map, from, to, opts)
   -- hillside seen in game north-west of Stormwind is not). opts.steepUp = false forbids every climb.
   if opts.steepUp ~= nil then return findOnce(map, from, to, copyOpts(opts, { defer = true })) end
   -- Steep polygons (50 degrees and more) are what the client will not let you stand on: the surface decides, not the direction you cross it. Stairs and
-  -- ramps are short, so a route may use a run of steep polygons that rises or falls at most MAX_STEEP_RUN yards in all. A longer run (a hillside, the back
+  -- ramps are short, so a route may use a run of steep polygons that rises or falls at most STEEP_SAFE yards in all. A longer run (a hillside, the back
   -- wall of Ironforge) has its polygons banned and the search runs again, a few times, until no run is too long.
   local function solve(over)
     over = copyOpts(over, { defer = true })
@@ -834,7 +845,7 @@ local function findImpl(map, from, to, opts)
       if not r.ok then return r end
       local bad = false
       for _, run in ipairs(r.climbRuns or {}) do
-        if run.rise > MAX_STEEP_RUN then
+        if run.rise > steepMax(opts) then
           bad = true
           if ban == opts.ban then ban = {}; for k in pairs(opts.ban or {}) do ban[k] = true end end
           for _, g in ipairs(run.gids) do ban[g] = true end
@@ -938,7 +949,7 @@ local function findImpl(map, from, to, opts)
   if o.ok and not o.partial and o.length <= c.length * CLIMB_GAIN then return o end -- (a way round that stops short is not an answer: the climbing route reaches the goal)
   -- the climbing route stands: take the hillsides out of it (the first search had none banned)
   local bad = false
-  for _, run in ipairs(c.climbRuns or {}) do if run.rise > MAX_STEEP_RUN then bad = true break end end
+  for _, run in ipairs(c.climbRuns or {}) do if run.rise > steepMax(opts) then bad = true break end end
   if bad then
     local c2 = solve({ steepUp = STEEP_UP })
     if c2.ok then c = c2 end
@@ -1015,6 +1026,36 @@ function Search.PathCost(map, points, opts)
 end
 
 -- The public search: the route it returns is finished (smoothed and water-sampled); the searches it compared on the way were not.
+-- Whether a route crosses a steep polygon that itself rises more than a step (STEEP_SAFE): sampled every 2 yd along its segments, each sample on the polygon nearest
+-- the line's height. Returns true or false.
+function Search.SteepRisk(map, points)
+  if type(points) ~= "table" then return false end
+  for i = 1, #points - 1 do
+    local a, b = points[i], points[i + 1]
+    if type(a) ~= "table" or type(b) ~= "table" or not (GN.GoodXY(a.x, a.y) and GN.GoodXY(b.x, b.y)) then return false end
+    local d = sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
+    local n = max(1, floor(d / 2))
+    for k = 0, n do
+      local f = k / n
+      local x, y = a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f
+      local z = GN.GoodNumber(a.z) and GN.GoodNumber(b.z) and a.z + (b.z - a.z) * f or nil
+      local best, bd = nil, huge
+      for _, c in ipairs(Mesh.Candidates(map, x, y, nil, 1.5) or {}) do
+        local dz = z and abs(c.z - z) or 0
+        if dz < bd then best, bd = c, dz end
+      end
+      if best and (not z or bd <= 3) then
+        local t, p = Mesh.Of(map, best.gid)
+        if t and Mesh.Steep(t, p) then
+          local pl = Mesh.Plane(t, p)
+          if pl[7] - pl[6] > STEEP_SAFE then return true end
+        end
+      end
+    end
+  end
+  return false
+end
+
 function Search.Find(map, from, to, opts)
   if (opts ~= nil and type(opts) ~= "table") or type(from) ~= "table" or type(to) ~= "table" or type(from.x) ~= "number" or type(from.y) ~= "number"
     or type(to.x) ~= "number" or type(to.y) ~= "number" then
@@ -1030,6 +1071,13 @@ function Search.Find(map, from, to, opts)
   if ownHold then hold = { keys = {}, n = 0 }; holds[hold] = true end
   opts = copyOpts(opts or {}, { stepCount = tally, hold = hold })
   local r = findImpl(map, from, to, opts)
+  -- The route is walked along for a steep polygon that rises more than a step (STEEP_SAFE, see steepMax); such a climb is ground the client may not let a player
+  -- stand on. One search more, bounded by the steps and the time of the first and without those climbs, replaces it when it finds a route up to STEEP_DETOUR times as long;
+  -- when it finds none the first route stays and is marked `steepRisk`, which Nav tells the player.
+  if r.ok and not r.partial and not opts.strictSteep and not opts.single and not opts.allow and Search.SteepRisk(map, r.points) then
+    local rs = findImpl(map, from, to, copyOpts(opts, { strictSteep = true, steepUp = STEEP_UP, stepCount = false, limit = min(15000, max(6000, 2 * (r.expansions or 0))), maxMs = max(1500, min(4000, r.ms or 0)) }))
+    if rs.ok and not rs.partial and (r.length or 0) > 0 and rs.length <= (r.length or 0) * STEEP_DETOUR then r = rs else r.steepRisk = true end
+  end
   if r.finish then r.finish() end
   -- A second opinion on a cheap search (see Search.SECOND_STEPS): the better route stands.
   if r.ok and not r.partial and not r.jump and tally.n <= Search.SECOND_STEPS and (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 <= Search.SECOND_YD ^ 2 and not (opts.allow or opts.midEdge or opts.single) then

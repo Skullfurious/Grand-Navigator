@@ -322,6 +322,10 @@ local function plan(first)
       if first then
         P("route: %.0f yd, %d points, %s style%s", res.length, #res.points, GN.StyleTag(), res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
       end
+      if res.steepRisk then
+        Nav.Status("warn", "No route over walkable ground was found; this one climbs steep ground that may not be walkable")
+        say("route to map %s: no route without a steep climb; the route drawn climbs steep ground and may not be walkable", GN.Zone(d.map, d.x, d.y) or "?")
+      end
       if res.shore and res.shore > 3 and not (res.partial and res.partial > 3) then
         d.nearest = true -- the goal is in water: the route ends on the shore above it, and arriving there ends the route
         Nav.Status("fail", format("The spot is in the water; the route ends on the shore %.0f yd from it", res.shore))
