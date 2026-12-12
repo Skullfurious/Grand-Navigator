@@ -8,7 +8,8 @@
 --   Hidden()                              -> true while nothing should be drawn (combat, an instance, the world map open)
 --   Facing()                              -> radians        the way the player faces
 --   Surface(map, x, y, z, R)              -> any value      what the walkable ground connected to the player is, within R yards; may yield (GN.Slice)
---   Walls(map, cx, cy, R, z, surface)     -> { {x1, y1, x2, y2}, ... }   wall segments near (cx, cy), world yards; may yield
+--   Walls(map, cx, cy, size, res, z, surface) -> { {x1, y1, x2, y2}, ... }   the wall segments of the square of `size` yards round (cx, cy), world yards, each wall
+--                                          in one square only (a square owns the walls on its east and north sides); found at `res` yards a sample; may yield
 --   Blocked(map, cx, cy, size, res, z, surface) -> blocked, steep   the ground in the square of `size` yards around (cx, cy) that cannot be walked, as
 --                                          { {x0, y0, x1, y1}, ... } axis-aligned rectangles in world yards found at `res` yards a sample, and (second, optional)
 --                                          the ground too steep to climb in the same form; may yield
@@ -473,7 +474,6 @@ end
 local function buildCell(src, cell, map)
   local C, scale, u = Radar.CELL, state.scale, pixel()
   local detail = Radar.Detail()
-  local x0, x1, y0, y1 = cell.ix * C, (cell.ix + 1) * C, cell.iy * C, (cell.iy + 1) * C
   local cx, cy = cell.cx, cell.cy
   local rects, steep = {}, {}
   if Radar.Fill() > 0 or Radar.Slopes() > 0 then rects, steep = src.Blocked(map, cx, cy, C, detail, state.z, epoch.surface) end
@@ -497,17 +497,13 @@ local function buildCell(src, cell, map)
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
   end
   trim(slopes, slopes.n)
-  local edges = Radar.Walls() > 0 and src.Walls(map, cx, cy, C * 0.71 + 30, state.z, epoch.surface) or {}
+  local edges = Radar.Walls() > 0 and src.Walls(map, cx, cy, C, detail, state.z, epoch.surface) or {}
   local walls = cell.walls
   walls.n = 0
   for i, e in ipairs(edges) do
-    local mx, my = (e[1] + e[3]) / 2, (e[2] + e[4]) / 2
-    -- a wall belongs to the cell its middle lies in, so none is drawn twice
-    if mx >= x0 and mx < x1 and my >= y0 and my < y1 then
-      local ax, ay = Radar.Project(e[1] - cx, e[2] - cy, scale)
-      local bx, by = Radar.Project(e[3] - cx, e[4] - cy, scale)
-      if ax and bx then segment(walls, ax, ay, bx, by, Radar.WALL_PIXELS, u) end
-    end
+    local ax, ay = Radar.Project(e[1] - cx, e[2] - cy, scale)
+    local bx, by = Radar.Project(e[3] - cx, e[4] - cy, scale)
+    if ax and bx then segment(walls, ax, ay, bx, by, Radar.WALL_PIXELS, u) end
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
   end
   trim(walls, walls.n)

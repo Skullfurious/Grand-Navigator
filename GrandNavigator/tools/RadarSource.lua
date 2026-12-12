@@ -115,12 +115,208 @@ function Source.Surface(map, x, y, z, R)
   return { set = set, map = map, cells = cells }
 end
 
--- The wall segments near (cx, cy): the outline of the walkable ground, in world yards. Yields through GN.Slice inside a job.
-function Source.Walls(map, cx, cy, R, z, surface)
-  if not (GN.GoodNumber(map) and GN.GoodXY(cx, cy) and GN.GoodNumber(R) and R > 0 and R <= Source.MAX_YARDS) then return {} end
-  if z ~= nil and not GN.GoodNumber(z) then z = nil end
-  if type(surface) ~= "table" then surface = nil end
-  return Overlay.EdgesJob(map, cx, cy, R, false, z, surface and surface.set or false)
+-- The ground in the square of `size` yards around (cx, cy) sampled every `res` yards, as grid[i][j] for i, j = 1..n+1 (i going east, j going north; sample i, j lies
+-- at x0 + (i - 0.5) * res with x0 = cx - size / 2, and likewise in y), n = size / res rounded: 1 where a polygon of the connected surface lies (ground that can be
+-- walked), 2 where only a steep polygon lies, nothing where no polygon does. The last row and column belong to the next square: the outline of this square needs
+-- them to know whether its outermost edge is one. Returns grid, n; false when the surface or the numbers are bad. The result of the last call is kept in the
+-- surface, so the walls and the fill of one square are found from one pass over the polygons. Yields through GN.Slice inside a job.
+function Source.Coverage(map, cx, cy, size, res, z, surface)
+  if type(surface) ~= "table" or not surface.cells or not GN.GoodNumber(map) or not GN.GoodXY(cx, cy) or not (GN.GoodNumber(size) and size > 0 and GN.GoodNumber(res) and res > 0) then return false end
+  local n = floor(size / res + 0.5)
+  if n < 1 or n > 256 then return false end
+  local key = map .. "|" .. cx .. "|" .. cy .. "|" .. size .. "|" .. res
+  local kept = surface.kept
+  if kept and kept.key == key then return kept.grid, n end
+  local x0, y0 = cx - size / 2, cy - size / 2
+  local C = GN.Radar.CELL
+  local ix, iy = floor(cx / C), floor(cy / C)
+  local covered, m = {}, n + 1
+  for i = 1, m do covered[i] = {} end
+  local seen, count = {}, 0
+  for _, k in ipairs({ ix .. ":" .. iy, (ix + 1) .. ":" .. iy, ix .. ":" .. (iy + 1), (ix + 1) .. ":" .. (iy + 1) }) do
+    for _, rec in ipairs(surface.cells[k] or {}) do
+      if not seen[rec] then
+        seen[rec] = true
+        local t, p, minx, maxx, miny, maxy = rec[1], rec[2], rec[3], rec[4], rec[5], rec[6]
+        local mark = Mesh.Steep(t, p) and 2 or 1
+        local i0, i1 = max(1, floor((minx - x0) / res + 0.5)), min(m, floor((maxx - x0) / res + 0.5) + 1)
+        local j0, j1 = max(1, floor((miny - y0) / res + 0.5)), min(m, floor((maxy - y0) / res + 0.5) + 1)
+        if i0 <= i1 and j0 <= j1 then
+          local ps, pi, vx, vy = t.ps, t.pi, t.vx, t.vy
+          local a, b = ps[p], ps[p + 1] - 1
+          for i = i0, i1 do
+            local sx = x0 + (i - 0.5) * res
+            if sx >= minx and sx <= maxx then
+              local col = covered[i]
+              for j = j0, j1 do
+                local sy = y0 + (j - 0.5) * res
+                if sy >= miny and sy <= maxy and col[j] ~= 1 and (mark == 1 or not col[j]) then
+                  -- inside a convex polygon: every edge has the point on the same side
+                  local inside, sign = true, 0
+                  local jj = pi[b]
+                  local x1, y1 = vx[jj], vy[jj]
+                  for q = a, b do
+                    local w = pi[q]
+                    local x2, y2 = vx[w], vy[w]
+                    local cr = (x2 - x1) * (sy - y1) - (y2 - y1) * (sx - x1)
+                    if cr ~= 0 then
+                      local sg = cr > 0 and 1 or -1
+                      if sign == 0 then sign = sg elseif sg ~= sign then inside = false break end
+                    end
+                    x1, y1 = x2, y2
+                  end
+                  if inside then col[j] = mark end
+                end
+              end
+            end
+          end
+        end
+        count = count + 1
+        if count % 16 == 0 then GN.Slice() end
+      end
+    end
+  end
+  surface.kept = { key = key, grid = covered }
+  return covered, n
+end
+
+Source.WALL_TOLERANCE = 1.0  -- samples: a wall is straightened to within this much of the ground's edge (a staircase of one sample a step becomes a line)
+Source.WALL_SPECK = 6        -- samples: an island or a hole whose outline is no longer than this is left out (one sample, one sample by two)
+
+-- Straightens a chain of grid points (xs[a..b], ys[a..b]) to within `tol`: keeps the points that stick out (Douglas and Peucker). Returns the kept indices in order.
+local function straighten(xs, ys, a, b, tol)
+  local keep, stack, top = { [a] = true, [b] = true }, { a, b }, 2
+  while top > 0 do
+    local hi, lo = stack[top], stack[top - 1]
+    top = top - 2
+    if hi - lo > 1 then
+      local x1, y1, dx, dy = xs[lo], ys[lo], xs[hi] - xs[lo], ys[hi] - ys[lo]
+      local len = math.sqrt(dx * dx + dy * dy)
+      local far, at = -1, nil
+      for k = lo + 1, hi - 1 do
+        local px, py = xs[k] - x1, ys[k] - y1
+        local d = len > 0 and math.abs(dx * py - dy * px) / len or math.sqrt(px * px + py * py)
+        if d > far then far, at = d, k end
+      end
+      if far > tol then
+        keep[at] = true
+        stack[top + 1], stack[top + 2], stack[top + 3], stack[top + 4] = lo, at, at, hi
+        top = top + 4
+      end
+    end
+  end
+  local out = {}
+  for k = a, b do if keep[k] then out[#out + 1] = k end end
+  return out
+end
+
+-- The wall segments of a grid of samples (the shape Source.Coverage returns; n squares a side and one more row and column, `res` yards a sample, the lower corner
+-- of the first sample at (x0, y0)): the outline of the samples that hold anything. The edges between a sample with ground and one without are joined into chains,
+-- and each chain is straightened (WALL_TOLERANCE), so a wall is a few long lines whichever way it runs, and nothing is drawn inside open ground. The square owns the
+-- edges that lie on its east and north sides and inside it, so neighbouring squares draw a wall that crosses their border once, from the same corner. Islands and
+-- holes of no more than WALL_SPECK samples round are left out. Returns { {x1, y1, x2, y2}, ... } in world yards, {} for bad input. Yields through GN.Slice inside a job.
+function Source.Outline(covered, n, res, x0, y0)
+  if type(covered) ~= "table" or not (GN.GoodNumber(n) and n >= 1 and n <= 256 and GN.GoodNumber(res) and res > 0 and GN.GoodXY(x0, y0)) then return {} end
+  n = floor(n)
+  for i = 1, n + 1 do if type(covered[i]) ~= "table" then return {} end end
+  local m = n + 1
+  -- every edge between unlike samples, directed so that the ground lies on its left: nxt[v] (and nxt2[v] where two meet) is the vertex it leads to
+  local nxt, nxt2, indeg = {}, {}, {}
+  local function link(x1, y1, x2, y2)
+    local a, b = x1 * m + y1, x2 * m + y2
+    if nxt[a] == nil then nxt[a] = b else nxt2[a] = b end
+    indeg[b] = (indeg[b] or 0) + 1
+  end
+  for X = 1, n do
+    local left, right = covered[X], covered[X + 1]
+    for j = 1, n do
+      local l, r = left[j] ~= nil, right[j] ~= nil
+      if l ~= r then
+        if l then link(X, j - 1, X, j) else link(X, j, X, j - 1) end
+      end
+    end
+    if X % 8 == 0 then GN.Slice() end
+  end
+  for Y = 1, n do
+    for i = 1, n do
+      local below, above = covered[i][Y] ~= nil, covered[i][Y + 1] ~= nil
+      if below ~= above then
+        if below then link(i, Y, i - 1, Y) else link(i - 1, Y, i, Y) end
+      end
+    end
+    if Y % 8 == 0 then GN.Slice() end
+  end
+  local out, tol, speck = {}, Source.WALL_TOLERANCE, Source.WALL_SPECK
+  -- a vertex's next edge, taken off the graph
+  local function take(v)
+    local w = nxt[v]
+    if w == nil then return nil end
+    nxt[v], nxt2[v] = nxt2[v], nil
+    return w
+  end
+  local function emit(xs, ys, count, closed)
+    if count < 2 then return end
+    if closed and count - 1 <= speck then return end
+    local kept
+    if closed then
+      -- a loop has no ends: cut it at the point furthest from its start, straighten the two halves
+      local far, at = -1, 2
+      for k = 2, count - 1 do
+        local d = (xs[k] - xs[1]) ^ 2 + (ys[k] - ys[1]) ^ 2
+        if d > far then far, at = d, k end
+      end
+      local first, second = straighten(xs, ys, 1, at, tol), straighten(xs, ys, at, count, tol)
+      kept = first
+      for k = 2, #second do kept[#kept + 1] = second[k] end
+    else
+      kept = straighten(xs, ys, 1, count, tol)
+    end
+    for k = 2, #kept do
+      local p, q = kept[k - 1], kept[k]
+      out[#out + 1] = { x0 + xs[p] * res, y0 + ys[p] * res, x0 + xs[q] * res, y0 + ys[q] * res }
+    end
+  end
+  local function chain(v, closed)
+    local xs, ys, count = {}, {}, 0
+    local start = v
+    while true do
+      count = count + 1
+      xs[count], ys[count] = floor(v / m), v % m
+      local w = take(v)
+      if w == nil then break end
+      v = w
+      if closed and v == start then
+        count = count + 1
+        xs[count], ys[count] = floor(v / m), v % m
+        break
+      end
+    end
+    emit(xs, ys, count, closed)
+  end
+  -- open chains first (they begin where nothing leads in: on the border of the square), then the loops
+  local starts = {}
+  for v in pairs(nxt) do starts[#starts + 1] = v end
+  table.sort(starts)
+  local done = 0
+  for _, v in ipairs(starts) do
+    if nxt[v] ~= nil and not indeg[v] then chain(v, false) end
+    done = done + 1
+    if done % 32 == 0 then GN.Slice() end
+  end
+  for _, v in ipairs(starts) do
+    while nxt[v] ~= nil do chain(v, true) end
+    done = done + 1
+    if done % 32 == 0 then GN.Slice() end
+  end
+  return out
+end
+
+-- The outline of the walkable ground (and the steep ground, which is ground too) in the square of `size` yards around (cx, cy): Source.Outline of the samples of
+-- Source.Coverage, as wall segments in world yards. Yields through GN.Slice inside a job.
+function Source.Walls(map, cx, cy, size, res, z, surface)
+  local covered, n = Source.Coverage(map, cx, cy, size, res, z, surface)
+  if not covered then return {} end
+  return Source.Outline(covered, n, res, cx - size / 2, cy - size / 2)
 end
 
 -- Rectangles covering the true entries of a grid: blocked[i][j] for i, j = 1..n, i going east and j going north, each entry a sample `res` yards across with its
@@ -159,49 +355,9 @@ end
 -- no polygon of the connected surface, and inside a mesh tile that exists (the sea and the places without data are left empty). Cliff polygons count as unwalkable.
 -- Yields through GN.Slice inside a job.
 function Source.Blocked(map, cx, cy, size, res, z, surface)
-  if type(surface) ~= "table" or not surface.cells or not GN.GoodNumber(map) or not GN.GoodXY(cx, cy) or not (GN.GoodNumber(size) and size > 0 and GN.GoodNumber(res) and res > 0) then return {}, {} end
-  local n = floor(size / res + 0.5)
-  if n < 1 or n > 256 then return {}, {} end
+  local covered, n = Source.Coverage(map, cx, cy, size, res, z, surface)
+  if not covered then return {}, {} end
   local x0, y0 = cx - size / 2, cy - size / 2
-  local C = GN.Radar.CELL
-  local list = surface.cells[floor(cx / C) .. ":" .. floor(cy / C)] or {}
-  local covered = {}
-  for i = 1, n do covered[i] = {} end
-  for count, rec in ipairs(list) do
-    local t, p, minx, maxx, miny, maxy = rec[1], rec[2], rec[3], rec[4], rec[5], rec[6]
-    local ps, pi, vx, vy = t.ps, t.pi, t.vx, t.vy
-    local a, b = ps[p], ps[p + 1] - 1
-    local mark = Mesh.Steep(t, p) and 2 or 1
-    local i0, i1 = max(1, floor((minx - x0) / res + 0.5)), min(n, floor((maxx - x0) / res + 0.5) + 1)
-    local j0, j1 = max(1, floor((miny - y0) / res + 0.5)), min(n, floor((maxy - y0) / res + 0.5) + 1)
-    for i = i0, i1 do
-      local sx = x0 + (i - 0.5) * res
-      if sx >= minx and sx <= maxx then
-        local col = covered[i]
-        for j = j0, j1 do
-          local sy = y0 + (j - 0.5) * res
-          if sy >= miny and sy <= maxy and col[j] ~= 1 and (mark == 1 or not col[j]) then
-            -- inside a convex polygon: every edge has the point on the same side
-            local inside, sign = true, 0
-            local jj = pi[b]
-            local x1, y1 = vx[jj], vy[jj]
-            for k = a, b do
-              local q = pi[k]
-              local x2, y2 = vx[q], vy[q]
-              local cr = (x2 - x1) * (sy - y1) - (y2 - y1) * (sx - x1)
-              if cr ~= 0 then
-                local sg = cr > 0 and 1 or -1
-                if sign == 0 then sign = sg elseif sg ~= sign then inside = false break end
-              end
-              x1, y1 = x2, y2
-            end
-            if inside then col[j] = mark end
-          end
-        end
-      end
-    end
-    if count % 16 == 0 then GN.Slice() end
-  end
   -- what is not covered is blocked, where there is a mesh tile to say so
   local hasTile, blocked, steep = {}, {}, {}
   for i = 1, n do

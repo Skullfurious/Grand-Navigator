@@ -3698,6 +3698,42 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   for _, r in ipairs(rects) do area = area + (r[3] - r[1]) * (r[4] - r[2]) end
   t.check(#rects == 2 and area == 5 * 4, "an L of five samples is two rectangles covering exactly five samples", #rects .. " rectangles, area " .. area)
   t.check(#S.Rects({}, 0, 2, 0, 0) == 0 and #S.Rects({ { true } }, 1, 2, 0, 0) == 1, "an empty grid gives none, one sample gives one")
+  -- Outline: the wall of a grid of samples (island, hole, open ground, specks, edge ownership, one wall across two squares)
+  local function gridOf(n, f)
+    local g = {}
+    for i = 1, n + 1 do
+      g[i] = {}
+      for j = 1, n + 1 do if f(i, j) then g[i][j] = 1 end end
+    end
+    return g
+  end
+  local function perimeter(list)
+    local sum = 0
+    for _, e in ipairs(list) do sum = sum + math.sqrt((e[3] - e[1]) ^ 2 + (e[4] - e[2]) ^ 2) end
+    return sum
+  end
+  local island = S.Outline(gridOf(20, function(i, j) return i >= 5 and i <= 14 and j >= 5 and j <= 14 end), 20, 2, 100, 200)
+  t.check(#island == 4 and math.abs(perimeter(island) - 80) < 0.01, "an island of ten by ten samples has a wall of four lines, 80 yards round", #island .. " lines, " .. perimeter(island) .. " yards")
+  local hole = S.Outline(gridOf(20, function(i, j) return not (i >= 5 and i <= 14 and j >= 5 and j <= 14) end), 20, 2, 100, 200)
+  t.check(#hole == 4 and math.abs(perimeter(hole) - 80) < 0.01, "a hole in open ground has the same wall", #hole .. " lines")
+  t.check(#S.Outline(gridOf(20, function() return true end), 20, 2, 0, 0) == 0 and #S.Outline(gridOf(20, function() return false end), 20, 2, 0, 0) == 0, "open ground and empty ground have no wall inside the square")
+  t.check(#S.Outline(gridOf(20, function(i, j) return i == 7 and j == 7 end), 20, 2, 0, 0) == 0 and #S.Outline(gridOf(20, function(i, j) return (i == 7 or i == 8) and j == 7 end), 20, 2, 0, 0) == 0, "a speck of one or two samples is left out")
+  t.check(#S.Outline(gridOf(20, function(i, j) return (i == 7 or i == 8) and (j == 7 or j == 8) end), 20, 2, 0, 0) == 4, "an island of two by two samples is kept")
+  local east = S.Outline(gridOf(20, function(i) return i >= 10 end), 20, 2, 0, 0)
+  t.check(#east == 1 and math.abs(east[1][1] - 18) < 0.01 and math.abs(east[1][3] - 18) < 0.01 and math.abs(perimeter(east) - 40) < 0.01, "ground on the east half has one straight wall along its western side", #east .. " lines")
+  t.check(#S.Outline(gridOf(20, function(i) return i == 21 end), 20, 2, 0, 0) == 1 and #S.Outline(gridOf(20, function(i) return i == 1 end), 20, 2, 0, 0) == 1, "the edge on the east side of a square belongs to it, the one on its west side to the square beside it", "")
+  local stairs = S.Outline(gridOf(24, function(i, j) return j <= i end), 24, 1, 0, 0)
+  t.check(#stairs <= 3, "a staircase of one sample a step is one straight line, not a step each", #stairs .. " lines")
+  local function disc(x0, y0, n)
+    return S.Outline(gridOf(n, function(i, j)
+      local wx, wy = x0 + (i - 0.5), y0 + (j - 0.5)
+      return wx * wx + wy * wy <= 25 * 25
+    end), n, 1, x0, y0)
+  end
+  local whole = perimeter(disc(-32, -32, 64))
+  local parts = perimeter(disc(-32, -32, 32)) + perimeter(disc(0, -32, 32)) + perimeter(disc(-32, 0, 32)) + perimeter(disc(0, 0, 32))
+  t.check(math.abs(parts - whole) / whole < 0.03 and whole > 140, "a wall that crosses the border of four squares comes out whole: the same length as from one square", format("%.1f against %.1f yards", parts, whole))
+  t.check(#S.Outline(nil, 20, 2, 0, 0) == 0 and #S.Outline({}, 20, 2, 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 0 / 0, 2, 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 4, 0, 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 4, 2, 0 / 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 1000, 2, 0, 0) == 0, "bad grids and numbers give no wall")
   -- Blocked: Stranglethorn Vale, Kurzen's Compound: the square round the player, the ground not on the connected surface
   local surf = S.Surface(0, -11529.7, -672.3, 33.4, 140)
   local _, _, mx, my = R.CellOf(-11529.7, -672.3)
@@ -3707,6 +3743,14 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(type(surf) == "table" and #blocked > 0 and #blocked <= R.CELL_FILL and not covers, "the cell has unwalkable rectangles and none covers the player", #blocked .. " rectangles")
   local _, steepRects = S.Blocked(0, mx, my, R.CELL, 2, 33.4, surf)
   t.check(type(steepRects) == "table", "the steep ground comes back as a second list")
+  local cellWalls = S.Walls(0, mx, my, R.CELL, 2, 33.4, surf)
+  local inside = true
+  for _, e in ipairs(cellWalls) do
+    if e[1] < mx - 32.01 or e[1] > mx + 32.01 or e[3] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[2] > my + 32.01 or e[4] < my - 32.01 or e[4] > my + 32.01 then inside = false end
+  end
+  t.check(#cellWalls > 0 and #cellWalls <= R.CELL_WALLS and inside, "the walls of the cell lie inside the cell and fit the radar's line budget", #cellWalls .. " lines")
+  local cov1 = S.Coverage(0, mx, my, R.CELL, 2, 33.4, surf)
+  t.check(cov1 and cov1 == S.Coverage(0, mx, my, R.CELL, 2, 33.4, surf) and #S.Walls(0, mx, my, R.CELL, 2, 33.4, false) == 0, "the walls and the fill of one cell come from one pass over the polygons")
   t.check(#S.Blocked(0, mx, my, R.CELL, 2, 33.4, false) == 0 and #S.Blocked(0, 0 / 0, my, R.CELL, 2, nil, surf) == 0 and #S.Blocked(0, mx, my, R.CELL, 0, nil, surf) == 0, "no surface or bad numbers give no rectangles")
   t.check(#S.Blocked(0, 1e5, 1e5, 64, 2, nil, surf) == 0 and #S.Blocked(0, 20000, 20000, 64, 2, nil, surf) == 0, "where there is no mesh tile nothing is filled")
   -- the walls: Stranglethorn Vale, Kurzen's Compound; the edges one polygon owns, on the surface connected to the player
@@ -3750,7 +3794,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
     { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
-    { "RadarSource", GN.RadarSource, { "Surface", "Walls", "Blocked", "Rects", "Routes" } },
+    { "RadarSource", GN.RadarSource, { "Surface", "Coverage", "Outline", "Walls", "Blocked", "Rects", "Routes" } },
   }) do
     for _, fname in ipairs(spec[3]) do
       local fn = spec[2][fname]
