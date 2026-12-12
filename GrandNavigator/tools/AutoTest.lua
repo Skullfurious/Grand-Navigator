@@ -4176,6 +4176,39 @@ def("options", "waypoints: placing, undoing, saving and re-routing under each sw
   t.check(#Test.wps == n - 1, "loading a name that does not exist changes nothing")
 end)
 
+def("options", "the radar draws the street, not the terrain under it, while the floor is unsure", function(t)
+  local S, F = GN.RadarSource, GN.Floor
+  local x, y = -8830, 630 -- the Stormwind Trade District: a city floor over open terrain, two layers under every point
+  local cands = GN.Mesh.Candidates(0, x, y, nil, 1.5, true)
+  local layers = GN.Mesh.Layers(cands)
+  if #layers < 2 then return t.skip("no stacked layers here in this data") end
+  local st = F.state
+  local keep = { hyp = st.hyp, known = st.known, map = st.map, x = st.x, y = st.y, how = st.how, layers = st.layers, z = st.z }
+  t.cleanup(function() for k, v in pairs(keep) do st[k] = v end; st.hyp = keep.hyp end)
+  st.map, st.x, st.y, st.known, st.how = 0, x, y, false, "test"
+  st.hyp = {}
+  for _, c in ipairs(cands) do st.hyp[#st.hyp + 1] = { gid = c.gid, z = c.z } end
+  local z = S.Guess()
+  t.check(z and abs(z - layers[#layers].z) < 1.5, "with two layers left the radar takes the highest real surface", z and format("z %.1f of %.1f and %.1f", z, layers[1].z, layers[#layers].z) or "nil")
+  local function filled(zz)
+    local surface = GN.RunSync(S.Surface, 0, x, y, zz, 120)
+    local area = 0
+    for dx = -64, 64, 64 do for dy = -64, 64, 64 do -- nine cells round the point
+      local rects = surface and GN.RunSync(S.Blocked, 0, x + dx, y + dy, 64, 1, zz, surface) or {}
+      for _, q in ipairs(rects) do area = area + (q[3] - q[1]) * (q[4] - q[2]) end
+    end end
+    return area
+  end
+  local with, without = filled(z), filled(nil)
+  t.check(with > 2000 and with > without * 1.3, "the buildings are filled with the street picked, not with every layer joined", format("%d sq yd against %d", with, without))
+  st.hyp = { st.hyp[1] }
+  t.check(S.Guess() == nil, "one hypothesis left: nothing to guess")
+  st.hyp, st.known = { { gid = cands[1].gid, z = cands[1].z }, { gid = cands[#cands].gid, z = cands[#cands].z } }, true
+  t.check(S.Guess() == nil, "a known floor is not guessed")
+  st.map, st.x = nil, 0 / 0
+  t.check(S.Guess() == nil, "no place, no guess")
+end)
+
 def("options", "the bar's switches toggle and put everything back", function(t)
   local Bar, T = GN.Bar, GN.Transport
   if Bar and Bar.buttons and #Bar.buttons == 0 and Bar.Build then pcall(Bar.Build) end -- offline the bar is built on first use

@@ -20,12 +20,30 @@ function Source.Hidden()
   return WorldMapFrame ~= nil and WorldMapFrame.IsShown ~= nil and WorldMapFrame:IsShown() and true or false
 end
 
--- The player's place: map, x, y and the height the floor memory has when it knows one.
+-- The height of the layer the floor memory would take while it is unsure which one the player stands on (Floor.Prefer: the highest layer that is a real surface,
+-- which is the street of a city built over open ground, not the terrain below it); nil when it is sure or has nothing to go on. Worked out again only when the
+-- place moves 24 yd or the memory's hypotheses change, since the radar asks every frame.
+local guessed = {}
+function Source.Guess()
+  local st = GN.Floor and GN.Floor.state
+  if not (st and st.map and not st.known and #st.hyp > 1 and GN.Floor.Prefer) then return nil end
+  local x, y = st.x, st.y
+  if not GN.GoodXY(x, y) then return nil end
+  local key = st.map .. ":" .. math.floor(x / 24) .. ":" .. math.floor(y / 24) .. ":" .. #st.hyp .. ":" .. tostring(st.how)
+  if guessed.key ~= key then
+    local _, z = GN.Floor.Prefer()
+    guessed.key, guessed.z = key, GN.GoodNumber(z) and z or nil
+  end
+  return guessed.z
+end
+
+-- The player's place: map, x, y and the height the floor memory has when it knows one, or the height it would pick when it does not (Source.Guess).
 function Source.Player()
   local map, x, y = GN.PlayerWorld()
   if not map then return nil end
   local st = GN.Floor and GN.Floor.state
-  return map, x, y, (st and st.known and not GN.Env.onTaxi()) and st.z or nil
+  if GN.Env.onTaxi() then return map, x, y, nil end
+  return map, x, y, (st and st.known) and st.z or Source.Guess()
 end
 
 function Source.Facing() return GN.Facing() end
