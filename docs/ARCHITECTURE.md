@@ -43,7 +43,7 @@ The TOC loads, in order:
 | `Coarse.lua` | 289 | Per-tile patch graph: instant reachability, corridors |
 | `CoarseData.lua`, `CoarseVerts.lua` | data | Generated offline |
 | `RoadData.lua` | data | Painted road coverage per tile (generated) |
-| `TrailData.lua` | data | Where players walk in the six capitals and their buildings, per tile (generated, same format as `RoadData.lua`) |
+| `TrailData.lua` | data | Where players walk in 46 tiles (the six capitals, the ground round some of them and a few other places), per tile (generated, same format as `RoadData.lua`) |
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
 | `Gates.lua` | 242 | Precomputed tile-border crossings and legs for very long routes |
 | `Search.lua` | 1065 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
@@ -134,7 +134,7 @@ The graph is a hint. `Search.Find` double-checks a "disconnected" verdict with a
 
 `RoadData.lua` holds, per map and tile, 128 x 128 cells of road paint level (0 to 63) as run-length coded Base64. Row 0 is the north edge and column 0 the west edge. `Roads.lua` decodes a tile into a 16384-byte string the first time it is asked. `Roads.Factor(map, x, y)` returns `1 + DETOUR * (1 - coverage / 63)` with `DETOUR = 0.5`, so bare ground costs 50 percent more than a full road, and 1 for maps without road data. With roads on, `Search` raises the heuristic weight to `Roads.HW` (1.5).
 
-`TrailData.lua` has the same layout for the capitals and their buildings: a cell that 3 to 9, 10 to 49 or 50 or more distinct players have walked has level 16, 28 or 40. `Roads.At` returns the larger of the road level and the trail level, so bare ground costs `Roads.DETOUR` more than a walked path (a walked path is never as cheap as a painted road: level 40 of 63). Heights are not kept, so the discount applies on every floor at that spot.
+`TrailData.lua` has the same layout for those 46 tiles: a cell that 3 to 9, 10 to 49 or 50 or more distinct players have walked has level 16, 28 or 40. `Roads.At` returns the larger of the road level and the trail level, so bare ground costs `Roads.DETOUR` more than a walked path (a walked path is never as cheap as a painted road: level 40 of 63). Heights are not kept, so the discount applies on every floor at that spot.
 
 The road list covers named road textures. Generic dirt tracks are not on it, so many roads in Elwynn carry no preference.
 

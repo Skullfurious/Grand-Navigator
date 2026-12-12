@@ -1,7 +1,7 @@
 -- Generated offline: where people walk, per tile.
 -- Per map, per tile "row_col" (row = 31 - floor(x / (1600/3)), col = 31 - floor(y / (1600/3))): 128 x 128 cells, row 0 at the tile's north edge,
 -- column 0 at its west edge, stored as runs of three symbols: two for the run length, one for the level 0-63 (16, 28 or 40 for cells that 3 to 9, 10 to 49 or 50
--- or more distinct players have walked). Trailing zeros are left off. Source: the trail layer of the capitals and their buildings in Polestar (GPL-3.0-or-later).
+-- or more distinct players have walked). Trailing zeros are left off. Source: the walked-trail layer of Polestar, 46 tiles: the six capitals, the ground round some of them and a few other places (GPL-3.0-or-later).
 GrandNavigator = GrandNavigator or {}
 GrandNavigator.TrailData = {
   [0] = {
