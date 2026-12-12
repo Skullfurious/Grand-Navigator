@@ -198,9 +198,10 @@ function Source.Coverage(map, cx, cy, size, res, z, surface)
   return covered, n
 end
 
-Source.WALL_TOLERANCE = 1.0  -- samples: a wall is straightened to within this much of the ground's edge (a staircase of one sample a step becomes a line)
+Source.WALL_TOLERANCE = 0.6  -- samples: a wall is straightened to within this much of the smoothed edge of the ground
+Source.WALL_SMOOTH = 5       -- passes of the three-point average over a chain before it is straightened: the stairs of the sample grid become a curve
 Source.ROAD_LEVEL = 16      -- the lowest road level (of 63) that the radar draws as road: the walked paths and the paint on the road
-Source.WALL_SPECK = 6        -- samples: an island or a hole whose outline is no longer than this is left out (one sample, one sample by two)
+Source.WALL_SPECK = 12       -- samples: an island or a hole whose outline is no longer than this is left out (one sample, one sample by two)
 
 -- Straightens a chain of grid points (xs[a..b], ys[a..b]) to within `tol`: keeps the points that stick out (Douglas and Peucker). Returns the kept indices in order.
 local function straighten(xs, ys, a, b, tol)
@@ -227,6 +228,66 @@ local function straighten(xs, ys, a, b, tol)
   local out = {}
   for k = a, b do if keep[k] then out[#out + 1] = k end end
   return out
+end
+
+-- The corners of a chain of grid points that are real corners: where it turns after a run of 3 or more steps in one direction and goes on for 3 or more in the
+-- next. The grid's stairs (runs of one or two steps) are not corners. Returns a set of point indices; `closed` chains repeat the first point last.
+local PIN_RUN = 6
+local function corners(xs, ys, count, closed)
+  local steps = count - 1
+  local pinned = {}
+  if steps < 2 then return pinned end
+  local dir, run = {}, {}
+  for k = 1, steps do dir[k] = (xs[k + 1] - xs[k]) * 2 + (ys[k + 1] - ys[k]) end
+  -- the length of the run of equal steps that each step belongs to (a loop is read round its start)
+  local from = 1
+  if closed then
+    from = nil
+    for k = 1, steps do if dir[k] ~= dir[k == 1 and steps or k - 1] then from = k break end end
+    if not from then return pinned end
+  end
+  local k, seen = from, 0
+  while seen < steps do
+    local len, j = 1, k
+    while seen + len < steps do
+      local nj = j % steps + 1
+      if not closed and nj < j then break end
+      if dir[nj] ~= dir[k] then break end
+      j, len = nj, len + 1
+    end
+    j = k
+    for _ = 1, len do run[j] = len; j = j % steps + 1 end
+    seen, k = seen + len, j
+    if not closed and k == 1 then break end
+  end
+  for v = closed and 1 or 2, steps do
+    local a, b = v == 1 and steps or v - 1, v
+    if dir[a] ~= dir[b] and (run[a] or 0) >= PIN_RUN and (run[b] or 0) >= PIN_RUN then pinned[v] = true end
+  end
+  return pinned
+end
+
+-- Rounds the stairs of a chain of grid points in place: `passes` times, each point becomes a quarter of its neighbour before, half of itself and a quarter of its
+-- neighbour after. The ends of a chain stay (the walls of neighbouring squares meet there), and so do the real corners (`corners`), so a building keeps its
+-- corners while a diagonal wall becomes a straight line. A loop repeats its first point last.
+local function smooth(xs, ys, count, closed, passes)
+  local last = closed and count - 1 or count
+  if last < 3 then return end
+  local pinned = corners(xs, ys, count, closed)
+  for _ = 1, passes do
+    local px, py = xs[closed and last or 1], ys[closed and last or 1]
+    local fx, fy = xs[1], ys[1]
+    for k = closed and 1 or 2, closed and last or last - 1 do
+      local x, y = xs[k], ys[k]
+      if not pinned[k] then
+        local nx, ny
+        if k < last then nx, ny = xs[k + 1], ys[k + 1] else nx, ny = fx, fy end
+        xs[k], ys[k] = (px + 2 * x + nx) / 4, (py + 2 * y + ny) / 4
+      end
+      px, py = x, y
+    end
+    if closed then xs[count], ys[count] = xs[1], ys[1] end
+  end
 end
 
 -- The wall segments of a grid of samples (the shape Source.Coverage returns; n squares a side and one more row and column, `res` yards a sample, the lower corner
@@ -276,6 +337,7 @@ function Source.Outline(covered, n, res, x0, y0)
   local function emit(xs, ys, count, closed)
     if count < 2 then return end
     if closed and count - 1 <= speck then return end
+    smooth(xs, ys, count, closed, Source.WALL_SMOOTH)
     local kept
     if closed then
       -- a loop has no ends: cut it at the point furthest from its start, straighten the two halves

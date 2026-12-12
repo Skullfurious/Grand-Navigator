@@ -56,11 +56,14 @@ Radar.GROW_YARDS = 160           -- yards a second that a new route grows outwar
 Radar.BEAD_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"   -- the round mask of a dot
 Radar.REBASE_YARDS = 2500        -- the fields hang from a point; when you are this far from it the point is moved to you
 Radar.DEFAULT_PLACE = { "CENTER", "CENTER", 0, 0 }
-Radar.COLOR = { 0.82, 0.93, 1 }  -- the fill and the walls: one solid colour
+Radar.COLOR = { 0.82, 0.93, 1 }  -- the fill: one solid colour
+Radar.WALL_COLOR = { 0.55, 0.82, 0.95 } -- the terrain lines: pale blue, drawn with the soft strip Radar.LINE
 Radar.SLOPE_COLOR = { 1, 0.72, 0.38 } -- ground too steep to climb: a warm tint, so it reads apart from the fill
 Radar.ROAD_COLOR = { 0.92, 0.8, 0.55 } -- the painted road and the walked paths: sand, so open ground shows where people go
 Radar.ROUTE_COLOR = { 1, 0.82, 0.22 } -- a route with no colour of its own
-Radar.WALL_PIXELS, Radar.ROUTE_PIXELS = 2, 3   -- widths in screen pixels
+Radar.WALL_PIXELS, Radar.ROUTE_PIXELS = 7, 3   -- widths in screen pixels (a terrain line is a bright core of about a third of it inside a glow)
+Radar.WALL_EXTEND = 1.5                        -- pixels a terrain line runs past each end, so the corners of a chain of lines are closed
+Radar.LINE = "Interface\\AddOns\\GrandNavigator\\media\\radar_line"
 Radar.MASK = "Interface\\AddOns\\GrandNavigator\\media\\radar_mask"
 -- The numbers a user can change: name -> { saved key, lowest, highest, default, decimals, step, label }. The settings window and the slash command read this.
 Radar.NUMBERS = {
@@ -69,10 +72,10 @@ Radar.NUMBERS = {
   alpha = { "radarAlpha", 0.1, 1, 1, 2, 0.05, "Terrain and route (all of it)" },
   route = { "radarRoute", 0.1, 1, 0.6, 2, 0.05, "Route and target" },
   routeSize = { "radarRouteSize", 0.4, 2, 0.7, 2, 0.05, "Route thickness and dots" },
-  fill = { "radarFill", 0, 1, 0.15, 2, 0.05, "Unwalkable fill (0 = off)" },
-  walls = { "radarWalls", 0, 1, 0.3, 2, 0.05, "Terrain lines (0 = off)" },
-  slopes = { "radarSlopes", 0, 1, 0.2, 2, 0.05, "Steep slopes (0 = off)" },
-  roads = { "radarRoads", 0, 1, 0.2, 2, 0.05, "Roads and paths (0 = off)" },
+  fill = { "radarFill", 0, 1, 0.08, 2, 0.02, "Unwalkable fill (0 = off)" },
+  walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Terrain lines (0 = off)" },
+  slopes = { "radarSlopes", 0, 1, 0.1, 2, 0.05, "Steep slopes (0 = off)" },
+  roads = { "radarRoads", 0, 1, 0, 2, 0.05, "Roads and paths (0 = off)" },
   icons = { "radarIcons", 0, 1, 0.8, 2, 0.05, "Quest and service icons (0 = off)" },
   labels = { "radarLabels", 0, 1, 0.55, 2, 0.05, "Names beside the icons (0 = off)" },
   player = { "radarPlayer", 0, 1, 0.7, 2, 0.05, "Your arrow" },
@@ -311,13 +314,18 @@ local function mask(tex)
   end
 end
 
--- The next texture of a pool, made the first time it is needed (a solid colour, masked); shown.
+-- The next texture of a pool, made the first time it is needed (a solid colour, or the pool's picture tinted with it; masked); shown.
 local function texture(pool)
   pool.n = pool.n + 1
   local t = pool.tex[pool.n]
   if not t then
     t = pool.parent:CreateTexture(nil, "ARTWORK")
-    t:SetColorTexture(pool.color[1], pool.color[2], pool.color[3], 1)
+    if pool.file then
+      t:SetTexture(pool.file)
+      t:SetVertexColor(pool.color[1], pool.color[2], pool.color[3], 1)
+    else
+      t:SetColorTexture(pool.color[1], pool.color[2], pool.color[3], 1)
+    end
     pool.tex[pool.n] = t
     counts.textures = counts.textures + 1
     mask(t)
@@ -346,8 +354,8 @@ local function rect(pool, x0, y0, x1, y1, u)
   t:SetSize(bx - ax, by - ay)
   t:SetPoint("BOTTOMLEFT", pool.anchor, "CENTER", ax, ay)
 end
--- A segment from (x0, y0) to (x1, y1) as a thin rectangle `px` pixels wide turned to lie along it, in pixels from the pool's anchor.
-local function segment(pool, x0, y0, x1, y1, px, u)
+-- A segment from (x0, y0) to (x1, y1) as a thin rectangle `px` pixels wide turned to lie along it, in pixels from the pool's anchor; `ext` pixels longer at each end.
+local function segment(pool, x0, y0, x1, y1, px, u, ext)
   if pool.n >= pool.max then return end
   local ax, ay, bx, by = Radar.Snap(x0, u), Radar.Snap(y0, u), Radar.Snap(x1, u), Radar.Snap(y1, u)
   local dx, dy = bx - ax, by - ay
@@ -356,7 +364,7 @@ local function segment(pool, x0, y0, x1, y1, px, u)
   if len < unit * 0.5 then return end
   local t = texture(pool)
   t:SetRotation(atan2(dy, dx))
-  t:SetSize(len, px * unit)
+  t:SetSize(len + (ext or 0) * 2 * unit, px * unit)
   t:SetPoint("CENTER", pool.anchor, "CENTER", (ax + bx) / 2, (ay + by) / 2)
 end
 
@@ -456,7 +464,7 @@ local function acquire()
     roads = { n = 0, tex = {}, parent = roadF, anchor = field, max = Radar.CELL_FILL, color = Radar.ROAD_COLOR },
     slopes = { n = 0, tex = {}, parent = slopeF, anchor = field, max = Radar.CELL_FILL, color = Radar.SLOPE_COLOR },
     fills = { n = 0, tex = {}, parent = fillF, anchor = field, max = Radar.CELL_FILL, color = Radar.COLOR },
-    walls = { n = 0, tex = {}, parent = wallF, anchor = field, max = Radar.CELL_WALLS, color = Radar.COLOR },
+    walls = { n = 0, tex = {}, parent = wallF, anchor = field, max = Radar.CELL_WALLS, color = Radar.WALL_COLOR, file = Radar.LINE },
   }
 end
 
@@ -529,7 +537,7 @@ local function buildCell(src, cell, map)
   for i, e in ipairs(edges) do
     local ax, ay = Radar.Project(e[1] - cx, e[2] - cy, scale)
     local bx, by = Radar.Project(e[3] - cx, e[4] - cy, scale)
-    if ax and bx then segment(walls, ax, ay, bx, by, Radar.WALL_PIXELS, u) end
+    if ax and bx then segment(walls, ax, ay, bx, by, Radar.WALL_PIXELS, u, Radar.WALL_EXTEND) end
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
   end
   trim(walls, walls.n)

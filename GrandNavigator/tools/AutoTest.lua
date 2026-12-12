@@ -3650,16 +3650,16 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
   opts.radar, opts.radarFade, opts.radarShatter, opts.radarMark = nil, nil, nil, nil
-  t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.15 and R.Walls() == 0.3 and R.Detail() == 1 and R.Slopes() == 0.2 and R.Roads() == 0.2 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, fill 0.15, walls 0.3, slopes 0.2, roads 0.2, detail 1, arrow 46, cone 0.55")
+  t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.08 and R.Walls() == 0.9 and R.Detail() == 1 and R.Slopes() == 0.1 and R.Roads() == 0 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, fill 0.08, walls 0.9, slopes 0.1, roads 0, detail 1, arrow 46, cone 0.55")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 2) == 2 and opts.radarScale == nil, "the default is not saved")
   t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("detail", 1.26) == 1.3, "a number is rounded to the decimals its setting has")
   t.check(not R.Set("scale", "big") and not R.Set("alpha", 0 / 0) and not R.Set("size", {}) and not R.Set("style", 1) and not R.Set(5, 5) and not R.Set(nil, nil), "a bad value or name is refused")
   opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarFill = "x", 5, 3, -1
-  t.check(R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.15, "a damaged saved value gives the default")
+  t.check(R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.08, "a damaged saved value gives the default")
   R.Set("fill", 0.8)
   R.Defaults()
-  t.check(opts.radarFill == nil and opts.radarScale == nil and R.Fill() == 0.15, "the defaults button puts every number back")
+  t.check(opts.radarFill == nil and opts.radarScale == nil and R.Fill() == 0.08, "the defaults button puts every number back")
   t.check(R.RouteAlpha() == 0.6 and R.RouteSize() == 0.7 and R.Set("route", 5) == 1 and R.Set("routeSize", 0) == 0.4 and R.Set("route", "x") == false, "the route has its own opacity and thickness, clamped")
   R.Defaults()
   t.check(R.IconAlpha() == 0.8 and R.LabelAlpha() == 0.55 and R.PlayerAlpha() == 0.7, "icons, names and your arrow each have an opacity of their own")
@@ -3677,7 +3677,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "2|650|1|fwsr" and R.Set("fill", 0) == 0 and R.Key() == "2|650|1|-wsr" and R.Set("slopes", 0) == 0 and R.Key() == "2|650|1|-w-r" and R.Set("roads", 0) == 0 and R.Key() == "2|650|1|-w--" and R.Set("detail", 3) == 3 and R.Key() == "2|650|3|-w--", "the cells' key follows what changes them")
+  t.check(R.Key() == "2|650|1|fws-" and R.Set("fill", 0) == 0 and R.Key() == "2|650|1|-ws-" and R.Set("slopes", 0) == 0 and R.Key() == "2|650|1|-w--" and R.Set("roads", 0.2) == 0.2 and R.Key() == "2|650|1|-w-r" and R.Set("detail", 3) == 3 and R.Key() == "2|650|3|-w-r", "the cells' key follows what changes them")
   R.Defaults()
   t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
   local fake = {}
@@ -3731,7 +3731,8 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#hole == 4 and math.abs(perimeter(hole) - 80) < 0.01, "a hole in open ground has the same wall", #hole .. " lines")
   t.check(#S.Outline(gridOf(20, function() return true end), 20, 2, 0, 0) == 0 and #S.Outline(gridOf(20, function() return false end), 20, 2, 0, 0) == 0, "open ground and empty ground have no wall inside the square")
   t.check(#S.Outline(gridOf(20, function(i, j) return i == 7 and j == 7 end), 20, 2, 0, 0) == 0 and #S.Outline(gridOf(20, function(i, j) return (i == 7 or i == 8) and j == 7 end), 20, 2, 0, 0) == 0, "a speck of one or two samples is left out")
-  t.check(#S.Outline(gridOf(20, function(i, j) return (i == 7 or i == 8) and (j == 7 or j == 8) end), 20, 2, 0, 0) == 4, "an island of two by two samples is kept")
+  t.check(#S.Outline(gridOf(20, function(i, j) return i >= 7 and i <= 9 and j >= 7 and j <= 9 end), 20, 2, 0, 0) == 0, "an island of three by three samples (12 round) is left out too")
+  t.check(#S.Outline(gridOf(20, function(i, j) return i >= 7 and i <= 10 and j >= 7 and j <= 10 end), 20, 2, 0, 0) == 4, "an island of four by four samples is kept")
   local east = S.Outline(gridOf(20, function(i) return i >= 10 end), 20, 2, 0, 0)
   t.check(#east == 1 and math.abs(east[1][1] - 18) < 0.01 and math.abs(east[1][3] - 18) < 0.01 and math.abs(perimeter(east) - 40) < 0.01, "ground on the east half has one straight wall along its western side", #east .. " lines")
   t.check(#S.Outline(gridOf(20, function(i) return i == 21 end), 20, 2, 0, 0) == 1 and #S.Outline(gridOf(20, function(i) return i == 1 end), 20, 2, 0, 0) == 1, "the edge on the east side of a square belongs to it, the one on its west side to the square beside it", "")
