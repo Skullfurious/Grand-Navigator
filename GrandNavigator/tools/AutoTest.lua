@@ -3639,7 +3639,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local source = R.source
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
-  opts.radar, opts.radarFade, opts.radarShatter = nil, nil, nil
+  opts.radar, opts.radarFade, opts.radarShatter, opts.radarMark = nil, nil, nil, nil
   t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.15 and R.Walls() == 0.3 and R.Detail() == 1 and R.Slopes() == 0.2 and R.Roads() == 0.2 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, fill 0.15, walls 0.3, slopes 0.2, roads 0.2, detail 1, arrow 46, cone 0.55")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 2) == 2 and opts.radarScale == nil, "the default is not saved")
@@ -3689,6 +3689,9 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(R.Snap(1.3, 0.5) == 1.5 and R.Snap(-1.3, 0.5) == -1.5 and R.Snap(1.3, nil) == 1.3 and R.Snap(0 / 0, 0.5) == 0, "a length is rounded to whole pixels")
   t.check(R.FadeOn() and R.SetFade(false) == false and opts.radarFade == false and R.SetFade(true) == true and opts.radarFade == nil, "the edge fade can be switched off and on, and the default is not saved")
   t.check(R.ShatterOn() and R.SetShatter(false) == false and opts.radarShatter == false and R.SetShatter(true) == true and opts.radarShatter == nil, "the shatter can be switched off (the radar then fades away whole) and on, and the default is not saved")
+  t.check(R.MarkStyle() == "pirate" and R.SetMarkStyle("classic") == "classic" and opts.radarMark == "classic" and R.SetMarkStyle("pirate") == "pirate" and opts.radarMark == nil, "the end-of-route mark can be the drawn X or the two bars, and the default is not saved")
+  for _, bad in ipairs({ 5, true, {}, "Classic", "" }) do R.SetMarkStyle("classic"); R.SetMarkStyle(bad); t.check(R.MarkStyle() == "classic", "a mark style that is not one of the two changes nothing", tostring(bad)) end
+  R.SetMarkStyle(nil); t.check(R.MarkStyle() == "classic", "no style changes nothing"); R.SetMarkStyle("pirate")
   t.check(R.ValidPlace({ "CENTER", "CENTER", 10, -20 }) and not R.ValidPlace({ "NOWHERE", "CENTER", 0, 0 }) and not R.ValidPlace({ "CENTER", "CENTER", 0 / 0, 0 }), "a saved place is checked")
   -- Rects: runs of blocked samples joined into rectangles, whose corners are the same numbers where they meet
   local S = GN.RadarSource
@@ -3804,7 +3807,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
-    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
+    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "SetMarkStyle", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
     { "RadarSource", GN.RadarSource, { "Surface", "Coverage", "Outline", "Walls", "Blocked", "Rects", "Roads", "Routes" } },
   }) do
     for _, fname in ipairs(spec[3]) do

@@ -60,17 +60,18 @@ The TOC loads, in order:
 | `tools/Places.lua` | 344 | What the radar marks: NPC grid per continent (read in a job), which quests a giver offers you now, the quest log's turn-ins and objectives, the four switches |
 | `tools/Arrow.lua` | 410 | Direction arrow on the screen |
 | `tools/Party.lua` | 235 | Arrows on the party members' portraits |
-| `tools/Radar.lua` | 1194 | The radar's display engine: cells, fill and wall rectangles, mask, route, settings; knows nothing of navigation |
+| `tools/Radar.lua` | 1221 | The radar's display engine: cells, fill and wall rectangles, mask, route, settings; knows nothing of navigation |
 | `tools/RadarSource.lua` | 423 | The radar's only link to navigation: player place, walkable surface, walls, unwalkable rectangles, routes |
 | `tools/RadarMarks.lua` | 166 | Icons, objective diamonds and short names on the radar, from `Places.Near` |
 | `tools/RadarPanel.lua` | 117 | The radar's settings window: live-preview sliders |
-| `tools/Menu.lua` | 177 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
+| `tools/Menu.lua` | 249 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
+| `media/mark_x.tga` | - | The drawn red X at the end of a radar route: 64 x 64, 32 bit with alpha, an illustration made with an image generator for this add-on, cut out and scaled; drawn as one texture at about 28 px (`Radar.MARK_PIXELS`) |
 | `media/radar_mask.tga` | - | The radar's soft round mask: 256 x 256, white, alpha 1 inside 55% of the radius falling to 0 at 98% (computed, no input data) |
 | `media/arrow_*.tga` | - | Sprite sheets for the arrow (classic, dart, chevron, circle): 1024 x 1024, slots of 128 px, 7 per row (the art is 896 px wide at the top left), 48 frames used, 7.5 degrees apart, frame 0 pointing down the screen, counter-clockwise, frame 24 straight ahead |
 | `tools/Debug.lua` | 865 | `/debug`, `/diag`, walk recorder, memory report, status lines |
-| `tools/Commands.lua` | 674 | `/gn` slash commands (`GN.Commands` is the table) |
+| `tools/Commands.lua` | 683 | `/gn` slash commands (`GN.Commands` is the table) |
 | `tools/Suite.lua` | 430 | In-game suite of hard routes |
-| `tools/AutoTest.lua` | 4150 | Automatic tests, run in game and outside it |
+| `tools/AutoTest.lua` | 4462 | Automatic tests, run in game and outside it |
 | `tools/Bar.lua` | 295 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand. The main addon loads them through `C_AddOns.LoadAddOn` when a route needs a region.

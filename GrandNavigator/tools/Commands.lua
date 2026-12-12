@@ -388,6 +388,9 @@ function C.radar(args)
   elseif v == "shatter" then
     if rest == "on" or rest == "off" then R.SetShatter(rest == "on") end
     return P("radar: when it hides it %s over %g s (/gn radar shatter on|off, /gn radar decay N)", R.ShatterOn() and "breaks apart" or "fades away whole", R.Decay())
+  elseif v == "mark" then
+    if rest == "pirate" or rest == "classic" then R.SetMarkStyle(rest) end
+    return P("radar: the end of a route is marked with the %s X (/gn radar mark pirate|classic)", R.MarkStyle())
   elseif GN.Places and GN.Places.SWITCHES and (v == "givers" or v == "objectives" or v == "services" or v == "names") then
     if rest == "on" or rest == "off" then GN.Places.Set(v, rest == "on") end
     local what = { givers = "quest givers and turn-ins", objectives = "quest objectives", services = "vendors and services", names = "names beside the icons" }
@@ -397,7 +400,7 @@ function C.radar(args)
   elseif v == "reset" then R.Reset(); R.Defaults(); return P("radar: back in the middle of the screen, settings at their defaults") end
   local _, _, _, cellsReady, masked, textures = R.Drawn()
   P("radar: %d cells drawn, %d of %d textures carry the soft edge (fade %s), %d target marks, size %d, zoom %s", cellsReady, masked, textures, R.FadeOn() and "on" or "off", R.TargetsShown(), R.Size(), R.Scale())
-  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|route N|routeSize N|size N|fill N|walls N|slopes N|roads N|icons N|labels N|player N|detail N|arrow N|cone N|decay N|shatter|fade|givers|objectives|services|names|unlock|lock|reset)", R.On() and "on" or "off")
+  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|route N|routeSize N|size N|fill N|walls N|slopes N|roads N|icons N|labels N|player N|detail N|arrow N|cone N|decay N|shatter|fade|mark|givers|objectives|services|names|unlock|lock|reset)", R.On() and "on" or "off")
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

@@ -23,7 +23,7 @@
 -- and so do not shimmer as they slide. A soft round mask (media/radar_mask.tga, `fade`) fades everything toward the edge of the square. Only the route is
 -- placed again as you move. Settings that change the cells (scale, size, detail, fill, walls, slopes or roads on or off) are applied after they have stopped changing for
 -- Radar.SETTLE seconds, so a slider can be dragged and watched. Saved in GrandNavigatorDB.opts: radar, radarScale, radarAlpha, radarSize, radarFill,
--- radarWalls, radarDetail, radarFade, radarShatter, radarAt; defaults are not saved.
+-- radarWalls, radarDetail, radarFade, radarShatter, radarMark, radarAt; defaults are not saved.
 -- The idea follows Path of Exile's overlay map; the code is written for this add-on.
 
 local GN = GrandNavigator
@@ -145,7 +145,7 @@ end
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
-  opts().radarFade, opts().radarShatter = nil, nil
+  opts().radarFade, opts().radarShatter, opts().radarMark = nil, nil, nil
   opts().radarGivers, opts().radarObjectives, opts().radarServices, opts().radarNames = nil, nil, nil, nil
   if Radar.ApplyLive then Radar.ApplyLive() end
   if Radar.ApplyFade then Radar.ApplyFade() end
@@ -157,6 +157,13 @@ function Radar.ShatterOn() return opts().radarShatter ~= false end
 function Radar.SetShatter(on)
   if on then opts().radarShatter = nil else opts().radarShatter = false end
   return Radar.ShatterOn()
+end
+-- The mark where a route ends: "pirate" (a drawn red X, the default) or "classic" (two crossed bars).
+function Radar.MarkStyle() return opts().radarMark == "classic" and "classic" or "pirate" end
+-- Chooses the mark ("pirate" or "classic"; anything else changes nothing); returns the style in force.
+function Radar.SetMarkStyle(style)
+  if style == "classic" then opts().radarMark = "classic" elseif style == "pirate" then opts().radarMark = nil end
+  return Radar.MarkStyle()
 end
 function Radar.SetFade(on)
   if on then opts().radarFade = nil else opts().radarFade = false end
@@ -735,6 +742,7 @@ function Radar.ApplyFade()
       for _, t in ipairs(cell.walls.tex) do mask(t) end
     end
   end
+  for _, g in ipairs(targets.glyph) do for _, t in pairs(g) do mask(t) end end
   for _, t in ipairs(routePool.tex) do mask(t) end
   for _, t in ipairs(leadPool.tex) do mask(t) end
   for _, t in ipairs(routeBeads.tex) do mask(t) end
@@ -843,6 +851,7 @@ end
 -- The X at the end of a route: two crossed bars with a dark outline, which pops in when the route has grown out to it and then breathes. Made the first time one
 -- is needed, on the route frame, with the soft edge like the rest.
 Radar.TARGET_PIXELS, Radar.TARGET_MAX = 18, 3     -- the length of a bar at the default route size, and the most X marks at once
+Radar.MARK, Radar.MARK_PIXELS = "Interface\\AddOns\\GrandNavigator\\media\\mark_x", 28   -- the drawn X (64 x 64, the cross fills about 90%), and its side at the default route size
 local function glyphAt(i)
   local g = targets.glyph[i]
   if not g then
@@ -856,6 +865,12 @@ local function glyphAt(i)
       mask(t)
       g[def[1]] = t
     end
+    local icon = routeWorld:CreateTexture(nil, "OVERLAY", nil, 2)
+    icon:SetTexture(Radar.MARK)
+    icon:Hide()
+    counts.textures = counts.textures + 1
+    mask(icon)
+    g.icon = icon
     targets.glyph[i] = g
   end
   return g
@@ -885,7 +900,8 @@ local function collectTargets(routes, wx, wy, scale, half)
 end
 -- How many X marks are up now (the tests and /gn info read it).
 function Radar.TargetsShown() return targets.shown and targets.n or 0 end
--- Every frame: the X marks are shown when the routes have finished growing, pop in (larger and clear, settling in a quarter of a second) and breathe.
+-- Every frame: the X marks (the drawn X, or two crossed bars as the mark setting says) are shown when the routes have finished growing, pop in (larger and
+-- clear, settling in a quarter of a second) and breathe.
 local function paintTargets(step)
   if targets.n == 0 or routeGrowing or leaving or not routeWorld:IsShown() then
     if targets.shown then hideTargets() end
@@ -900,15 +916,26 @@ local function paintTargets(step)
   local rs = Radar.RouteSize()
   local len = Radar.TARGET_PIXELS * (0.6 + 0.6 * rs) * grow * (0.94 + 0.06 * breathe)
   local wid = max(2, 3 * (0.6 + 0.6 * rs)) * grow
+  local side = Radar.MARK_PIXELS * (0.6 + 0.6 * rs) * grow * (0.94 + 0.06 * breathe)
+  local pirate = Radar.MarkStyle() == "pirate"
   for i = 1, targets.n do
     local g = glyphAt(i)
-    for _, k in ipairs({ "ra", "rb" }) do
-      g[k]:SetSize(len + 4, wid + 3); g[k]:SetAlpha(pop * 0.9)
-      g[k]:ClearAllPoints(); g[k]:SetPoint("CENTER", routeWorld, "CENTER", targets.x[i], targets.y[i]); g[k]:Show()
-    end
-    for _, k in ipairs({ "a", "b" }) do
-      g[k]:SetSize(len, wid); g[k]:SetAlpha(pop * breathe)
-      g[k]:ClearAllPoints(); g[k]:SetPoint("CENTER", routeWorld, "CENTER", targets.x[i], targets.y[i]); g[k]:Show()
+    local x, y = targets.x[i], targets.y[i]
+    if pirate then
+      g.ra:Hide(); g.rb:Hide(); g.a:Hide(); g.b:Hide()
+      local icon = g.icon
+      icon:SetSize(side, side); icon:SetAlpha(pop)
+      icon:ClearAllPoints(); icon:SetPoint("CENTER", routeWorld, "CENTER", x, y); icon:Show()
+    else
+      g.icon:Hide()
+      for _, k in ipairs({ "ra", "rb" }) do
+        g[k]:SetSize(len + 4, wid + 3); g[k]:SetAlpha(pop * 0.9)
+        g[k]:ClearAllPoints(); g[k]:SetPoint("CENTER", routeWorld, "CENTER", x, y); g[k]:Show()
+      end
+      for _, k in ipairs({ "a", "b" }) do
+        g[k]:SetSize(len, wid); g[k]:SetAlpha(pop * breathe)
+        g[k]:ClearAllPoints(); g[k]:SetPoint("CENTER", routeWorld, "CENTER", x, y); g[k]:Show()
+      end
     end
   end
   for i = targets.n + 1, #targets.glyph do for _, t in pairs(targets.glyph[i]) do t:Hide() end end
