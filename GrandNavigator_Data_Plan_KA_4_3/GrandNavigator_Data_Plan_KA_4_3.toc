@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Grand Navigator Floor Plan: Kalimdor block 4_3
+## Group: GrandNavigator
+## Category: Grand Navigator
+## Notes: Top-down floor plan for the radar of Grand Navigator (24 tiles), loaded when the radar needs it. Generated offline; do not edit.
+## Author: skullfurious
+## Version: 0.1.0
+## LoadOnDemand: 1
+## Dependencies: GrandNavigator
+
+Block.lua

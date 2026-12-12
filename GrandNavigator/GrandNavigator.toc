@@ -12,6 +12,8 @@ Core.lua
 Mesh.lua
 Bridges.lua
 Regions.lua
+Plan.lua
+PlanRegions.lua
 Anchors.lua
 Floor.lua
 Coarse.lua

@@ -9,6 +9,7 @@ The `GrandNavigator_Data_*` addons and three data files in `GrandNavigator` are 
 | Data | What it is |
 |---|---|
 | `GrandNavigator_Data_EK_*`, `GrandNavigator_Data_KA_*` | Navigation polygons (vertex coordinates, links, one-way drops) per tile, generated with the recipe of Shortest Path Forever's data generator |
+| `GrandNavigator_Data_Plan_EK_*`, `GrandNavigator_Data_Plan_KA_*` | The radar's floor plan: for every yard of ground a walker can reach, whether it is walkable or steep and the height of each floor, in blocks of 64 x 64 yards. Generated offline by the author's own tooling from the heights of the terrain and the floors of the buildings, kept where the navigation polygons show a walker can stand, and recorded with a build number and a recipe hash in each file |
 | `GrandNavigator_Data_Gates`, `CoarseData.lua`, `CoarseVerts.lua` | Crossings between neighbouring tiles, connectivity of walkable patches, walking lengths between them, computed from the polygons |
 | `media/radar_cone.tga` | The cone of vision behind the radar's arrow, computed (no input data) |
 | `media/mark_x.tga` | The drawn X at the end of a radar route: an illustration made with an image generator for this add-on, cut out and scaled to 64 x 64 |

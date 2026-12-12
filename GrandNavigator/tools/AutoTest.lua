@@ -223,6 +223,29 @@ def("data", "tile decode", function(t)
   t.check(bad == 0, "link edges lie on both polygons and the edge height is about the mean of its ends", format("%d bad of %d links (%d inside the tile)", bad, checked, nearTile))
 end)
 
+def("data", "floor plan: cells, floors and the height rule come out of the baked Stormwind tiles", function(t)
+  local P = GN.Plan
+  forgetErrors(t, "plan")
+  quiet(t)
+  if not t.check(P and P.Has(0, -8830, 630), "the plan has the Trade District") then return end
+  t.check(not P.Has(0, 0, 0) and not P.Has(5, -8830, 630) and not P.Has(0, 0 / 0, 1) and P.At(0, 1e308, 1e308, 0) == nil, "no plan where none was baked, on another map or for a bad point")
+  t.check(P.At(0, -9023.5, 512.5, nil) == 1 and P.At(0, -9023.5, 521.5, nil) == 2, "a plain cell is walkable (1) or steep (2) at any height")
+  t.check(P.At(0, -8959.5, 552.5, 81) == 1 and P.At(0, -8959.5, 552.5, 95) == 0, "a covered floor 14 yards below the player is hidden, and shown to a player at its own height")
+  t.check(P.At(0, -8959.5, 651.5, 87.5) == 2, "a steep floor is drawn steep")
+  t.check(P.At(0, -8978.5, 632.5, 100) == 1 and P.At(0, -8978.5, 632.5, 143) == 1 and P.At(0, -8978.5, 632.5, nil) == 1, "a cell with two open floors shows the one nearest the player, the highest without a height")
+  local blk = P.Block(0, -140, 9)
+  t.check(blk and #P.Resolve(blk, 95) == 4096 and P.Resolve(blk, 95) == P.Resolve(blk, 95), "a block resolves to 4096 cells, and the answer for one height is kept")
+  t.check(P.Resolve(nil, 1) == P.Resolve({}, 1) and P.Resolve(blk, 0 / 0) == P.Resolve(blk, nil), "bad blocks give nothing and a bad height is no height")
+  -- data that cannot be decoded is reported and ignored, never thrown
+  local before = P.stats.bad
+  P.regions[99] = { prefix = "Nowhere_", size = 12, blocks = { ["2_2"] = true } }
+  t.cleanup(function() P.regions[99] = nil end)
+  t.check(P.Register(99, { tiles = { ["31_31"] = "!!!", ["31_30"] = "AQAQAgNhYmM=" } }) and not P.Register(0 / 0, {}) and not P.Register(99, "x") and not P.Register(99, { tiles = 5 }), "a registration is taken only with a map number and a table of tiles")
+  t.check(P.At(99, 10, 10, 0) == nil and P.At(99, 10, 550, 0) == nil, "a tile that will not unpack and a block that will not decode give no cell")
+  t.check(P.stats.bad == before + 1, "the block that would not decode is counted", P.stats.bad - before)
+  t.cleanup(function() P.Clear() end)
+end)
+
 def("data", "bridges: a thin polygon joins the two polygons either side of a gap, and a bridge for changed data is left out", function(t)
   local M = GN.Mesh
   local list = M.bridges and M.bridges[0]
@@ -3758,6 +3781,17 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local _, steepRects = S.Blocked(0, mx, my, R.CELL, 2, 33.4, surf)
   t.check(type(steepRects) == "table", "the steep ground comes back as a second list")
   local cellWalls = S.Walls(0, mx, my, R.CELL, 2, 33.4, surf)
+  -- the same square where the floor plan has been baked (Stormwind, the Trade District): the plan answers, the mesh is not asked, and the street the player stands on is open
+  local psurf = S.Surface(0, -8830, 630, 94.6, 140)
+  t.check(type(psurf) == "table" and psurf.plan == true and not psurf.set and not S.Surface(0, -11529.7, -672.3, 33.4, 140).plan, "where the plan has data the surface is the plan, elsewhere the mesh")
+  local _, _, px, py = R.CellOf(-8830, 630)
+  local pblocked, psteep = S.Blocked(0, px, py, R.CELL, 2, 94.6, psurf)
+  local pcovers = false
+  for _, r in ipairs(pblocked) do if -8830 >= r[1] and -8830 < r[3] and 630 >= r[2] and 630 < r[4] then pcovers = true end end
+  t.check(#pblocked > 20 and #pblocked <= R.CELL_FILL and not pcovers and type(psteep) == "table", "the plan's cell has unwalkable rectangles and none covers the player", #pblocked .. " rectangles")
+  t.check(#S.Walls(0, px, py, R.CELL, 2, 94.6, psurf) > 0 and #S.Walls(0, px, py, R.CELL, 2, 94.6, psurf) <= R.CELL_WALLS, "the plan's cell has walls within the cap")
+  local mixed, plainGrid = S.Coverage(0, px, py, R.CELL, 2, 94.6, psurf), S.Coverage(0, px, py, R.CELL, 2, nil, psurf)
+  t.check(type(mixed) == "table" and type(plainGrid) == "table", "a plan cell gives a grid for a known and an unknown height")
   local inside = true
   for _, e in ipairs(cellWalls) do
     if e[1] < mx - 32.01 or e[1] > mx + 32.01 or e[3] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[2] > my + 32.01 or e[4] < my - 32.01 or e[4] > my + 32.01 then inside = false end
@@ -3820,6 +3854,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
     { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "SetMarkStyle", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
     { "RadarSource", GN.RadarSource, { "Surface", "Coverage", "Outline", "Walls", "Blocked", "Rects", "Roads", "Routes" } },
+    { "Plan", GN.Plan, { "Register", "Block", "Has", "Resolve", "At" } },
   }) do
     for _, fname in ipairs(spec[3]) do
       local fn = spec[2][fname]

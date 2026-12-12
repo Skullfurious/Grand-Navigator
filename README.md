@@ -23,7 +23,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 
 1. Copy `GrandNavigator` and every `GrandNavigator_Data_*` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 2. Enable all of them on the character selection screen. The data folders load on demand and use no memory until a route needs them.
-3. The data takes about 99 MB on disk. Decoded tiles take about 7 MB of memory each in dense areas, and at most 14 (over both continents) stay in memory (`/gn cache N` changes the cap).
+3. The data takes about 150 MB on disk. Decoded tiles take about 7 MB of memory each in dense areas, and at most 14 (over both continents) stay in memory (`/gn cache N` changes the cap).
 
 ## Use
 

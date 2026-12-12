@@ -3,8 +3,8 @@
 -- gives it and reads nothing else of the navigation code, so the two can change apart; the contract is at the top of Radar.lua.
 
 local GN = GrandNavigator
-local Mesh, Overlay = GN.Mesh, GN.Overlay
-local floor, min, max = math.floor, math.min, math.max
+local Mesh, Overlay, Plan = GN.Mesh, GN.Overlay, GN.Plan
+local floor, min, max, byte = math.floor, math.min, math.max, string.byte
 
 local Source = {}
 Source.MAX_YARDS = 500   -- the largest radius the source answers for; a larger one is refused
@@ -51,7 +51,7 @@ function Source.Facing() return GN.Facing() end
 -- The walkable ground connected to (x, y) within R yards (Mesh.Reach), laid out for Blocked: { set = global polygon ids, map, cells = { "ix:iy" -> list of
 -- { t, p, minx, maxx, miny, maxy } } } with a list for each radar cell (Radar.CELL yards) a polygon touches, cliff polygons left out (they are not ground).
 -- False when no polygon lies under the point (nothing known there). Yields through GN.Slice inside a job.
-function Source.Surface(map, x, y, z, R)
+local function meshSurface(map, x, y, z, R)
   if not (GN.GoodNumber(map) and GN.GoodXY(x, y) and GN.GoodNumber(R) and R > 0 and R <= Source.MAX_YARDS) then return false end
   if z ~= nil and not GN.GoodNumber(z) then z = nil end
   local set = Mesh.Reach(map, x, y, z, R)
@@ -133,12 +133,28 @@ function Source.Surface(map, x, y, z, R)
   return { set = set, map = map, cells = cells }
 end
 
+-- What the radar's cells are laid out from. Where the floor plan has the block under (x, y) it is { plan = true, ... }: the plan is read cell by cell and
+-- nothing is searched for. Elsewhere it is the mesh's connected surface (meshSurface), false when no polygon lies under the point. A cell the plan lacks
+-- inside a plan surface is laid out from the mesh, found when the first such cell asks (meshOf). Yields through GN.Slice inside a job.
+function Source.Surface(map, x, y, z, R)
+  if not (GN.GoodNumber(map) and GN.GoodXY(x, y) and GN.GoodNumber(R) and R > 0 and R <= Source.MAX_YARDS) then return false end
+  if z ~= nil and not GN.GoodNumber(z) then z = nil end
+  if Plan and GN.Radar.CELL == Plan.BLOCK and Plan.Has(map, x, y) then return { plan = true, map = map, x = x, y = y, z = z, R = R } end
+  return meshSurface(map, x, y, z, R)
+end
+
+-- The mesh's surface behind a plan surface: asked for once, the first time a cell is not in the plan. False when the mesh has no polygon there.
+local function meshOf(surface)
+  if surface.mesh == nil then surface.mesh = meshSurface(surface.map, surface.x, surface.y, surface.z, surface.R) or false end
+  return surface.mesh
+end
+
 -- The ground in the square of `size` yards around (cx, cy) sampled every `res` yards, as grid[i][j] for i, j = 1..n+1 (i going east, j going north; sample i, j lies
 -- at x0 + (i - 0.5) * res with x0 = cx - size / 2, and likewise in y), n = size / res rounded: 1 where a polygon of the connected surface lies (ground that can be
 -- walked), 2 where only a steep polygon lies, nothing where no polygon does. The last row and column belong to the next square: the outline of this square needs
 -- them to know whether its outermost edge is one. Returns grid, n; false when the surface or the numbers are bad. The result of the last call is kept in the
 -- surface, so the walls and the fill of one square are found from one pass over the polygons. Yields through GN.Slice inside a job.
-function Source.Coverage(map, cx, cy, size, res, z, surface)
+local function meshCoverage(map, cx, cy, size, res, z, surface)
   if type(surface) ~= "table" or not surface.cells or not GN.GoodNumber(map) or not GN.GoodXY(cx, cy) or not (GN.GoodNumber(size) and size > 0 and GN.GoodNumber(res) and res > 0) then return false end
   local n = floor(size / res + 0.5)
   if n < 1 or n > 256 then return false end
@@ -196,6 +212,60 @@ function Source.Coverage(map, cx, cy, size, res, z, surface)
   end
   surface.kept = { key = key, grid = covered }
   return covered, n
+end
+
+-- The same grid read from the floor plan's cells for a player at height z: the plan's floor (Plan.Resolve) of each sample, 1 walkable or 2 steep, nothing where
+-- the plan has no floor to show or no block. No search and no polygon is touched. Yields through GN.Slice inside a job.
+local function planCoverage(map, cx, cy, size, res, z)
+  local n = floor(size / res + 0.5)
+  local x0, y0 = cx - size / 2, cy - size / 2
+  local m = n + 1
+  local covered = {}
+  local cbx, cby, crs
+  for i = 1, m do
+    local col = {}
+    covered[i] = col
+    local fx = floor(x0 + (i - 0.5) * res)
+    local bx = floor(fx / 64)
+    local base = (fx - bx * 64) * 64
+    for j = 1, m do
+      local fy = floor(y0 + (j - 0.5) * res)
+      local by = floor(fy / 64)
+      if bx ~= cbx or by ~= cby then
+        cbx, cby = bx, by
+        local blk = Plan.Block(map, bx, by)
+        crs = blk and Plan.Resolve(blk, z)
+      end
+      local v = crs and byte(crs, base + (fy - by * 64) + 1)
+      if v == 1 or v == 2 then col[j] = v end
+    end
+    if i % 16 == 0 then GN.Slice() end
+  end
+  return covered, n
+end
+
+-- The ground in the square of `size` yards around (cx, cy) as grid[i][j] (see meshCoverage for the layout): from the floor plan when the surface is a plan
+-- surface and the plan has the radar cell, from the mesh otherwise. Returns grid, n; false when the surface or the numbers are bad. The result of the last call
+-- is kept in the surface, so the walls and the fill of one square are found from one pass. Yields through GN.Slice inside a job.
+function Source.Coverage(map, cx, cy, size, res, z, surface)
+  if type(surface) == "table" and surface.plan then
+    if not (GN.GoodNumber(map) and GN.GoodXY(cx, cy) and GN.GoodNumber(size) and size > 0 and GN.GoodNumber(res) and res > 0) then return false end
+    local n = floor(size / res + 0.5)
+    if n < 1 or n > 256 then return false end
+    local C = GN.Radar.CELL
+    if Plan.Block(map, floor(cx / C), floor(cy / C)) then
+      local key = map .. "|" .. cx .. "|" .. cy .. "|" .. size .. "|" .. res .. "|" .. tostring(z)
+      local kept = surface.kept
+      if kept and kept.key == key then return kept.grid, n end
+      local grid
+      grid, n = planCoverage(map, cx, cy, size, res, z)
+      surface.kept = { key = key, grid = grid }
+      return grid, n
+    end
+    surface = meshOf(surface)
+    if not surface then return false end
+  end
+  return meshCoverage(map, cx, cy, size, res, z, surface)
 end
 
 Source.WALL_TOLERANCE = 0.6  -- samples: a wall is straightened to within this much of the smoothed edge of the ground
@@ -434,23 +504,29 @@ end
 -- The ground in the square of `size` yards around (cx, cy) that cannot be walked, as rectangles (Source.Rects), and as a second list the ground that is too steep
 -- to climb (a polygon the mesh marks steep, 50 degrees and more, that no walkable polygon covers: the search enters such ground only for a few yards): every sample, `res` yards apart, that lies under
 -- no polygon of the connected surface, and inside a mesh tile that exists (the sea and the places without data are left empty). Cliff polygons count as unwalkable.
+-- In a cell the floor plan has, every sample that shows no floor is blocked (the plan itself says where there is none).
 -- Yields through GN.Slice inside a job.
 function Source.Blocked(map, cx, cy, size, res, z, surface)
   local covered, n = Source.Coverage(map, cx, cy, size, res, z, surface)
   if not covered then return {}, {} end
   local x0, y0 = cx - size / 2, cy - size / 2
-  -- what is not covered is blocked, where there is a mesh tile to say so
+  -- what is not covered is blocked, where there is a mesh tile to say so, or the plan has the cell
+  local planCell = type(surface) == "table" and surface.plan and Plan.Block(map, floor(cx / GN.Radar.CELL), floor(cy / GN.Radar.CELL)) ~= nil
   local hasTile, blocked, steep = {}, {}, {}
   for i = 1, n do
     local row, srow, col = {}, {}, covered[i]
     local sx = x0 + (i - 0.5) * res
     for j = 1, n do
       if not col[j] then
-        local r, c = Mesh.TileOf(sx, y0 + (j - 0.5) * res)
-        local key = r * 1000 + c
-        local has = hasTile[key]
-        if has == nil then has = Mesh.HasTile(map, r, c); hasTile[key] = has end
-        if has then row[j] = true end
+        if planCell then
+          row[j] = true
+        else
+          local r, c = Mesh.TileOf(sx, y0 + (j - 0.5) * res)
+          local key = r * 1000 + c
+          local has = hasTile[key]
+          if has == nil then has = Mesh.HasTile(map, r, c); hasTile[key] = has end
+          if has then row[j] = true end
+        end
       elseif col[j] == 2 then
         srow[j] = true
       end
