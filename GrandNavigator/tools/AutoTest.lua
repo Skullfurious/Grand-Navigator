@@ -103,7 +103,7 @@ local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, 
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, MenuResponse = true, LibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
-  GetBindLocation = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
+  GetBindLocation = true, GetMouseFoci = true, GetMouseFocus = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
   t.swapped = t.swapped or {}
@@ -1370,6 +1370,16 @@ def("api", "the right-click menu holds the tools and the arrow settings", functi
   local allRefresh = #responses >= 12
   for _, r in ipairs(responses) do if r ~= 2 then allRefresh = false end end
   t.check(allRefresh, "every check box and radio answers Refresh, so a click leaves the menu open", #responses .. " answers")
+  -- the cursor over a submenu: the client's submenus are parentless frames marked isMenuProxy, and GetOpenMenu gives only the first menu
+  local rootMenu = { IsMouseOver = function() return false end }
+  local manager = { GetOpenMenu = function() return rootMenu end }
+  local function over(...) local list = { ... }; swap(t, "GetMouseFoci", function() return list end); return M.OverMenu(manager) end
+  local entry = { GetParent = function() return rootMenu end }
+  local sub = { isMenuProxy = true }
+  local subEntry = { GetParent = function() return { GetParent = function() return sub end } end }
+  t.check(over(rootMenu) and over(entry), "the cursor over the first menu, or an entry hanging from it, is over the menu")
+  t.check(over(sub) and over(subEntry), "the cursor over a submenu (a frame with no parent) is over the menu")
+  t.check(not over({ GetParent = function() return { GetParent = function() return nil end } end }) and not over() and not over(5, "x", false), "the cursor over anything else, nothing or garbage is not over the menu")
   local opened = false
   swap(t, "MenuUtil", { CreateContextMenu = function(owner, gen) opened = true; gen(owner, node()) end })
   local ownerSeen

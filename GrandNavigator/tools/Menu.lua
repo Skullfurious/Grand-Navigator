@@ -155,8 +155,10 @@ end
 -- The menu closes when the cursor has left it (and its submenus) for Menu.LEAVE seconds, after having been on it. Checked every 0.1 s while a menu of ours is open.
 Menu.LEAVE = 0.3
 local watcher
--- Whether the cursor is over a menu frame of the client's (the open menu or a submenu): any frame under it that is, or hangs from, one that has a menu manager.
-local function overMenu(manager)
+-- Whether the cursor is over a menu frame of the client's: the open menu, or a frame under the cursor that is a menu or hangs from one. The client makes every
+-- menu and submenu a frame of its own with no parent (a submenu is only anchored to the entry that opened it), marks each with `isMenuProxy`, and `GetOpenMenu`
+-- gives the first one only, so the submenus are found by that mark, not through the parent chain of the first menu.
+function Menu.OverMenu(manager)
   local get = GN.Global("GetMouseFoci")
   local foci = get and get()
   if not foci then
@@ -167,7 +169,7 @@ local function overMenu(manager)
   for _, f in ipairs(foci) do
     local depth = 0
     while type(f) == "table" and depth < 10 do
-      if f == open or type(f.menuManager) == "table" then return true end
+      if f == open or f.isMenuProxy or type(f.menuManager) == "table" then return true end
       f = f.GetParent and f:GetParent() or nil
       depth = depth + 1
     end
@@ -181,7 +183,7 @@ local function watch()
   watcher:SetScript("OnUpdate", GN.Timed("menu watch", function(self, dt)
     local manager = Menu.Manager()
     if not (manager and manager:IsAnyMenuOpen()) then self:SetScript("OnUpdate", nil) return end
-    if overMenu(manager) then armed, off = true, 0
+    if Menu.OverMenu(manager) then armed, off = true, 0
     elseif armed then
       off = off + dt
       if off >= Menu.LEAVE then
