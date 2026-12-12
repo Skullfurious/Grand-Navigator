@@ -181,6 +181,7 @@ function Source.Coverage(map, cx, cy, size, res, z, surface)
 end
 
 Source.WALL_TOLERANCE = 1.0  -- samples: a wall is straightened to within this much of the ground's edge (a staircase of one sample a step becomes a line)
+Source.ROAD_LEVEL = 16      -- the lowest road level (of 63) that the radar draws as road: the walked paths and the paint on the road
 Source.WALL_SPECK = 6        -- samples: an island or a hole whose outline is no longer than this is left out (one sample, one sample by two)
 
 -- Straightens a chain of grid points (xs[a..b], ys[a..b]) to within `tol`: keeps the points that stick out (Douglas and Peucker). Returns the kept indices in order.
@@ -379,6 +380,32 @@ function Source.Blocked(map, cx, cy, size, res, z, surface)
     if i % 8 == 0 then GN.Slice() end
   end
   return Source.Rects(blocked, n, res, x0, y0), Source.Rects(steep, n, res, x0, y0)
+end
+
+-- The painted road and the paths people walk (Roads.At: the road paint, and the ground that 3 or more players have walked) in the square of `size` yards around
+-- (cx, cy), as rectangles (Source.Rects) over the samples of Source.Coverage that hold walkable ground: where the road is under a building or a cliff nothing is drawn.
+-- A sample counts as road from Source.ROAD_LEVEL of the road's 63 levels up (the walked paths are rated 16, 28 and 40). {} for a map without road data. Yields through GN.Slice inside a job.
+function Source.Roads(map, cx, cy, size, res, z, surface)
+  local roads = GN.Roads
+  if not (roads and roads.Has(map)) then return {} end
+  local covered, n = Source.Coverage(map, cx, cy, size, res, z, surface)
+  if not covered then return {} end
+  local x0, y0 = cx - size / 2, cy - size / 2
+  local grid, any = {}, false
+  for i = 1, n do
+    local row, col = {}, covered[i]
+    local sx = x0 + (i - 0.5) * res
+    for j = 1, n do
+      if col[j] == 1 then
+        local level = roads.At(map, sx, y0 + (j - 0.5) * res)
+        if level and level >= Source.ROAD_LEVEL then row[j] = true; any = true end
+      end
+    end
+    grid[i] = row
+    if i % 8 == 0 then GN.Slice() end
+  end
+  if not any then return {} end
+  return Source.Rects(grid, n, res, x0, y0)
 end
 
 -- The routes to draw: every route layer of the overlay for this map, as { points, color }.

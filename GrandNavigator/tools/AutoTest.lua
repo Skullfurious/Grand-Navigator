@@ -3640,7 +3640,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
   opts.radar, opts.radarFade, opts.radarShatter = nil, nil, nil
-  t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.15 and R.Walls() == 0.3 and R.Detail() == 1 and R.Slopes() == 0.2 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, fill 0.15, walls 0.3, slopes 0.2, detail 1, arrow 46, cone 0.55")
+  t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.15 and R.Walls() == 0.3 and R.Detail() == 1 and R.Slopes() == 0.2 and R.Roads() == 0.2 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, fill 0.15, walls 0.3, slopes 0.2, roads 0.2, detail 1, arrow 46, cone 0.55")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 2) == 2 and opts.radarScale == nil, "the default is not saved")
   t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("detail", 1.26) == 1.3, "a number is rounded to the decimals its setting has")
@@ -3667,7 +3667,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "2|650|1|fws" and R.Set("fill", 0) == 0 and R.Key() == "2|650|1|-ws" and R.Set("slopes", 0) == 0 and R.Key() == "2|650|1|-w-" and R.Set("detail", 3) == 3 and R.Key() == "2|650|3|-w-", "the cells' key follows what changes them")
+  t.check(R.Key() == "2|650|1|fwsr" and R.Set("fill", 0) == 0 and R.Key() == "2|650|1|-wsr" and R.Set("slopes", 0) == 0 and R.Key() == "2|650|1|-w-r" and R.Set("roads", 0) == 0 and R.Key() == "2|650|1|-w--" and R.Set("detail", 3) == 3 and R.Key() == "2|650|3|-w--", "the cells' key follows what changes them")
   R.Defaults()
   t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
   local fake = {}
@@ -3749,6 +3749,17 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
     if e[1] < mx - 32.01 or e[1] > mx + 32.01 or e[3] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[2] > my + 32.01 or e[4] < my - 32.01 or e[4] > my + 32.01 then inside = false end
   end
   t.check(#cellWalls > 0 and #cellWalls <= R.CELL_WALLS and inside, "the walls of the cell lie inside the cell and fit the radar's line budget", #cellWalls .. " lines")
+  -- Roads: Elwynn Forest, Goldshire (road and village paint under walkable ground); a map without road data gives none
+  local gSurf = S.Surface(0, -9449, 64, nil, 140)
+  local _, _, gx, gy = R.CellOf(-9449, 64)
+  local road = S.Roads(0, gx, gy, R.CELL, 1, nil, gSurf)
+  local roadInside, roadOver = true, 0
+  for _, r in ipairs(road) do
+    if r[1] < gx - 32.01 or r[3] > gx + 32.01 or r[2] < gy - 32.01 or r[4] > gy + 32.01 then roadInside = false end
+    roadOver = roadOver + (r[3] - r[1]) * (r[4] - r[2])
+  end
+  t.check(#road > 0 and #road <= R.CELL_FILL and roadInside and roadOver < R.CELL * R.CELL, "the road in a Goldshire cell comes back as rectangles inside the cell", #road .. " rectangles, " .. roadOver .. " square yards")
+  t.check(#S.Roads(0, gx, gy, R.CELL, 1, nil, false) == 0 and #S.Roads(9999, gx, gy, R.CELL, 1, nil, gSurf) == 0, "no surface, or a map with no road data, gives no road")
   local cov1 = S.Coverage(0, mx, my, R.CELL, 2, 33.4, surf)
   t.check(cov1 and cov1 == S.Coverage(0, mx, my, R.CELL, 2, 33.4, surf) and #S.Walls(0, mx, my, R.CELL, 2, 33.4, false) == 0, "the walls and the fill of one cell come from one pass over the polygons")
   t.check(#S.Blocked(0, mx, my, R.CELL, 2, 33.4, false) == 0 and #S.Blocked(0, 0 / 0, my, R.CELL, 2, nil, surf) == 0 and #S.Blocked(0, mx, my, R.CELL, 0, nil, surf) == 0, "no surface or bad numbers give no rectangles")
@@ -3794,7 +3805,7 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
     { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
-    { "RadarSource", GN.RadarSource, { "Surface", "Coverage", "Outline", "Walls", "Blocked", "Rects", "Routes" } },
+    { "RadarSource", GN.RadarSource, { "Surface", "Coverage", "Outline", "Walls", "Blocked", "Rects", "Roads", "Routes" } },
   }) do
     for _, fname in ipairs(spec[3]) do
       local fn = spec[2][fname]
