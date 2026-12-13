@@ -228,7 +228,7 @@ def("data", "floor plan: cells, floors and the height rule come out of the baked
   forgetErrors(t, "plan")
   quiet(t)
   if not t.check(P and P.Has(0, -8830, 630), "the plan has the Trade District") then return end
-  t.check(not P.Has(0, 0, 0) and not P.Has(5, -8830, 630) and not P.Has(0, 0 / 0, 1) and P.At(0, 1e308, 1e308, 0) == nil, "no plan where none was baked, on another map or for a bad point")
+  t.check(not P.Has(0, 30000, 30000) and not P.Has(5, -8830, 630) and not P.Has(0, 0 / 0, 1) and P.At(0, 1e308, 1e308, 0) == nil, "no plan where none was baked, on another map or for a bad point")
   t.check(P.At(0, -9023.5, 512.5, nil) == 1 and P.At(0, -9023.5, 521.5, nil) == 2, "a plain cell is walkable (1) or steep (2) at any height")
   t.check(P.At(0, -8959.5, 552.5, 81) == 1 and P.At(0, -8959.5, 552.5, 95) == 0, "a covered floor 14 yards below the player is hidden, and shown to a player at its own height")
   t.check(P.At(0, -8959.5, 651.5, 87.5) == 2, "a steep floor is drawn steep")
@@ -3629,7 +3629,7 @@ local HOSTILE = { 0 / 0, 1 / 0, -1 / 0, 1e308, -1e308, 0, 2 ^ 53, -1, true, fals
 local function hostileCalls(t, label, fn)
   local bad = {}
   local function try(...)
-    local ok, err = pcall(fn, ...)
+    local ok, err = GN.PCall(fn, ...) -- the plan's reads may give the frame back
     if not ok then bad[#bad + 1] = tostring(err):sub(1, 90) end
   end
   try()
@@ -3783,7 +3783,15 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local cellWalls = S.Walls(0, mx, my, R.CELL, 2, 33.4, surf)
   -- the same square where the floor plan has been baked (Stormwind, the Trade District): the plan answers, the mesh is not asked, and the street the player stands on is open
   local psurf = S.Surface(0, -8830, 630, 94.6, 140)
-  t.check(type(psurf) == "table" and psurf.plan == true and not psurf.set and not S.Surface(0, -11529.7, -672.3, 33.4, 140).plan, "where the plan has data the surface is the plan, elsewhere the mesh")
+  t.check(type(psurf) == "table" and psurf.plan == true and not psurf.set, "where the plan has data the surface is the plan")
+  local savedRegion = GN.Plan.regions[0]
+  GN.Plan.regions[0] = nil
+  GN.Plan.Clear()
+  t.cleanup(function() GN.Plan.regions[0] = savedRegion; GN.Plan.Clear() end)
+  local msurf = S.Surface(0, -11529.7, -672.3, 33.4, 140)
+  t.check(type(msurf) == "table" and not msurf.plan and msurf.set, "where the plan has no data the surface is the mesh's")
+  GN.Plan.regions[0] = savedRegion
+  GN.Plan.Clear()
   local _, _, px, py = R.CellOf(-8830, 630)
   local pblocked, psteep = S.Blocked(0, px, py, R.CELL, 2, 94.6, psurf)
   local pcovers = false

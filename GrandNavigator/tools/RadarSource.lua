@@ -215,29 +215,47 @@ local function meshCoverage(map, cx, cy, size, res, z, surface)
 end
 
 -- The same grid read from the floor plan's cells for a player at height z: the plan's floor (Plan.Resolve) of each sample, 1 walkable or 2 steep, nothing where
--- the plan has no floor to show or no block. No search and no polygon is touched. Yields through GN.Slice inside a job.
+-- the plan has no floor to show or no block. A sample wider than a plan cell (res over 1 yd) takes every cell it covers and is open only when all of them are,
+-- so a wall one yard thick is not stepped over by samples 1.5 yd apart. No search and no polygon is touched. Yields through GN.Slice inside a job.
 local function planCoverage(map, cx, cy, size, res, z)
   local n = floor(size / res + 0.5)
   local x0, y0 = cx - size / 2, cy - size / 2
   local m = n + 1
   local covered = {}
   local cbx, cby, crs
+  local half = res / 2 - 1e-6
+  -- the class (0 to 2) of the whole-yard cell (fx, fy), nil where the plan has no block
+  local function cell(fx, fy)
+    local bx, by = floor(fx / 64), floor(fy / 64)
+    if bx ~= cbx or by ~= cby then
+      cbx, cby = bx, by
+      local blk = Plan.Block(map, bx, by)
+      crs = blk and Plan.Resolve(blk, z)
+    end
+    return crs and byte(crs, (fx - bx * 64) * 64 + (fy - by * 64) + 1)
+  end
   for i = 1, m do
     local col = {}
     covered[i] = col
-    local fx = floor(x0 + (i - 0.5) * res)
-    local bx = floor(fx / 64)
-    local base = (fx - bx * 64) * 64
+    local x = x0 + (i - 0.5) * res
+    local xa, xb = floor(x - half), floor(x + half)
     for j = 1, m do
-      local fy = floor(y0 + (j - 0.5) * res)
-      local by = floor(fy / 64)
-      if bx ~= cbx or by ~= cby then
-        cbx, cby = bx, by
-        local blk = Plan.Block(map, bx, by)
-        crs = blk and Plan.Resolve(blk, z)
+      local y = y0 + (j - 0.5) * res
+      local ya, yb = floor(y - half), floor(y + half)
+      local v = 1
+      for fx = xa, xb do
+        for fy = ya, yb do
+          local c = cell(fx, fy)
+          if c == 2 then
+            if v == 1 then v = 2 end
+          elseif c ~= 1 then
+            v = nil
+          end
+          if not v then break end
+        end
+        if not v then break end
       end
-      local v = crs and byte(crs, base + (fy - by * 64) + 1)
-      if v == 1 or v == 2 then col[j] = v end
+      col[j] = v
     end
     if i % 16 == 0 then GN.Slice() end
   end

@@ -1,7 +1,7 @@
 -- Grand Navigator generated data: do not edit.
--- Build 1.60.1.71346, recipe 9467da2fc6e738cf0390e3b46c324133b05b925a2f7fbb5f7aafc4eaf5c3667a.
+-- Build 1.60.1.71346, recipe 267988431e60b930ccaa54faa79bc26b0e9a9aedeb31fc560c173b779d01579a.
 GrandNavigator.Plan.Register(1, {
-  build = "1.60.1.71346", recipe = "9467da2fc6e738cf0390e3b46c324133b05b925a2f7fbb5f7aafc4eaf5c3667a", format = 1,
+  build = "1.60.1.71346", recipe = "267988431e60b930ccaa54faa79bc26b0e9a9aedeb31fc560c173b779d01579a", format = 1,
   tiles = {
     ["21_48"] = "AbYBiwICHXja2xDJyQGGPKxbGA1ZeFl41zBGriAdAQCVmhSH",
   },
