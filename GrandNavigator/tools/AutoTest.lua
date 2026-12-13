@@ -99,7 +99,7 @@ end
 -- Stands in for a client global for one test, through GN.fakes: the add-on reads these names with GN.Global, and the client's own table is never written
 -- (a global an add-on assigns stays tainted until /reload, even when the old value is put back). nil makes the name absent. Only names the add-on
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
-local ROUTED = { UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
+local ROUTED = { Settings = true, UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, MenuResponse = true, LibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
@@ -1439,57 +1439,46 @@ def("api", "route lines can be solid, dots or dashes", function(t)
   O.SetLook(old)
 end)
 
-def("api", "the right-click menu holds the tools and the arrow settings", function(t)
-  local M, A = GN.Menu, GN.Arrow
+def("api", "the right-click menu is short, fills the client's menu object and opens through MenuUtil", function(t)
+  local M = GN.Menu
   t.check(M and M.Entries and M.Fill and M.Open, "the menu module is loaded")
-  if not (M and A) then return end
+  if not M then return end
   local function walk(items, fn) for _, e in ipairs(items) do fn(e); if e.items then walk(e.items, fn) end end end
   local function labels(items) local out = {} walk(items, function(e) if e.text then out[e.text] = e end end) return out end
-  for _, ctx in ipairs({ "minimap", "arrow" }) do
-    local items = M.Entries(ctx)
-    local L = labels(items)
-    t.check(items[1].kind == "title", ctx .. ": the menu starts with a title")
-    for _, want in ipairs({ "Route info", "Status", "Test suite", "Route style", "Line look", "Show the action bar", "Reset all routes", "Show the arrow", "Size", "Right-click on the minimap opens this menu" }) do
-      t.check(L[want], ctx .. ": has " .. want)
-    end
-    local bad = 0
-    walk(items, function(e)
-      if e.kind == "button" and type(e.fn) ~= "function" then bad = bad + 1 end
-      if (e.kind == "check" or e.kind == "radio") and not (type(e.get) == "function" and type(e.set) == "function") then bad = bad + 1 end
-      if e.kind == "sub" and not (e.items and #e.items > 0) then bad = bad + 1 end
-    end)
-    t.check(bad == 0, ctx .. ": every entry can be used", bad .. " broken")
+  local items = M.Entries()
+  local L = labels(items)
+  t.check(items[1].kind == "title", "the menu starts with a title")
+  t.check(#items <= 12, "the menu is short", tostring(#items))
+  for _, want in ipairs({ "Show the arrow", "Show the radar", "Options...", "Radar Settings...", "Route info", "Status", "Test suite", "Reset all routes" }) do
+    t.check(L[want], "has " .. want)
   end
-  t.check(M.Entries("arrow")[2].text == "Show the arrow", "on the arrow the arrow's own settings come first")
-  -- the settings do what they say
-  local L = labels(M.Entries("arrow"))
-  local old = { size = A.GetSize(), label = A.LabelOn(), dim = A.DimOn(), look = GN.Overlay.Look(), style = GN.Search.StyleName(), mm = M.MinimapOn() }
-  L["Large"].set(); t.check(A.GetSize() == 64 and L["Large"].get() and not L["Small"].get(), "a size entry sets the arrow's size", tostring(A.GetSize()))
-  L["Show the distance under it"].set(); t.check(A.LabelOn() == not old.label, "the distance entry flips the label")
-  L["Dim it while the way is behind you"].set(); t.check(A.DimOn() == not old.dim, "the dim entry flips the dimming")
-  L["Dots"].set(); t.check(GN.Overlay.Look() == "dots" and L["Dots"].get(), "a look entry sets the line look")
-  L["Fastest"].set(); t.check(GN.Search.StyleName() == "fastest" and L["Fastest"].get(), "a style entry sets the route style")
-  L["Right-click on the minimap opens this menu"].set(); t.check(M.MinimapOn() == not old.mm, "the minimap entry flips its switch")
-  t.check(not A.SetSize(0 / 0) and not A.SetSize("big"), "a bad size is refused")
-  A.SetSize(old.size); A.SetLabel(old.label); A.SetDim(old.dim); GN.Overlay.SetLook(old.look); GN.Search.SetStyle(old.style); M.SetMinimap(old.mm)
-  t.check(A.GetSize() == old.size and GN.DB().opts.arrowSize == nil or A.GetSize() ~= 44, "the settings are put back (defaults are not saved)")
+  local bad = 0
+  walk(items, function(e)
+    if e.kind == "button" and type(e.fn) ~= "function" then bad = bad + 1 end
+    if e.kind == "check" and not (type(e.get) == "function" and type(e.set) == "function") then bad = bad + 1 end
+    if e.kind == "sub" and not (e.items and #e.items > 0) then bad = bad + 1 end
+  end)
+  t.check(bad == 0, "every entry can be used", bad .. " broken")
+  local oldMinimap = M.MinimapOn()
+  M.SetMinimap(not oldMinimap)
+  t.check(M.MinimapOn() == not oldMinimap, "the minimap switch flips")
+  M.SetMinimap(oldMinimap)
   -- Fill and Open against a recorder shaped like the client's menu object
-  local seen = { title = 0, button = 0, check = 0, radio = 0, divider = 0 }
-  local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Radio", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Radio = "radio", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
-  M.Fill(node(), M.Entries("minimap"))
-  t.check(seen.title == 1 and seen.button > 8 and seen.check >= 6 and seen.radio >= 6 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks, %d radios", seen.button, seen.check, seen.radio))
-  -- check boxes and radios ask the client to keep the menu open
+  local seen = { title = 0, button = 0, check = 0, divider = 0 }
+  local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
+  M.Fill(node(), M.Entries())
+  t.check(seen.title == 1 and seen.button >= 7 and seen.check == 2 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
+  -- check boxes ask the client to keep the menu open
   swap(t, "MenuResponse", { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 })
   local responses = {}
   local function keeper() local n = node(); n.SetResponse = function(_, r) responses[#responses + 1] = r end return n end
   local root = node()
   root.CreateCheckbox = function() return keeper() end
-  root.CreateRadio = function() return keeper() end
   root.CreateButton = function() return root end -- a submenu's entries land on the same recorder
-  M.Fill(root, M.Entries("minimap"))
-  local allRefresh = #responses >= 12
+  M.Fill(root, M.Entries())
+  local allRefresh = #responses == 2
   for _, r in ipairs(responses) do if r ~= 2 then allRefresh = false end end
-  t.check(allRefresh, "every check box and radio answers Refresh, so a click leaves the menu open", #responses .. " answers")
+  t.check(allRefresh, "every check box answers Refresh, so a click leaves the menu open", #responses .. " answers")
   -- the cursor over a submenu: the client's submenus are parentless frames marked isMenuProxy, and GetOpenMenu gives only the first menu
   local rootMenu = { IsMouseOver = function() return false end }
   local manager = { GetOpenMenu = function() return rootMenu end }
@@ -1501,21 +1490,13 @@ def("api", "the right-click menu holds the tools and the arrow settings", functi
   t.check(over(sub) and over(subEntry), "the cursor over a submenu (a frame with no parent) is over the menu")
   t.check(not over({ GetParent = function() return { GetParent = function() return nil end } end }) and not over() and not over(5, "x", false), "the cursor over anything else, nothing or garbage is not over the menu")
   local opened = false
-  swap(t, "MenuUtil", { CreateContextMenu = function(owner, gen) opened = true; gen(owner, node()) end })
   local ownerSeen
-  local savedAt = GN.DB().opts.arrowAt
-  t.cleanup(function() GN.DB().opts.arrowAt = savedAt end)
   swap(t, "MenuUtil", { CreateContextMenu = function(owner, gen) opened = true; ownerSeen = owner; gen(owner, node()) end })
-  t.check(M.Open("arrow", { fake = "the arrow frame" }) and opened, "Open uses MenuUtil when the client has it")
+  t.check(M.Open() and opened, "Open uses MenuUtil when the client has it")
   t.check(ownerSeen == UIParent and ownerSeen ~= nil, "the menu belongs to UIParent, so it stays when the arrow hides")
-  local L2 = labels(M.Entries("arrow"))
-  t.check(L2["Center it on the screen"] and L2["Center it left-right (keep its height)"], "the arrow menu has both Center buttons")
-  t.check(L2["3D classic"] and not L2["Cross-fade two frames"], "the arrow menu has the shape choices and no smoothing")
-  L2["Center it on the screen"].fn(); t.check(GN.DB().opts.arrowAt and GN.DB().opts.arrowAt[1] == "CENTER", "the Center button centres it")
-  L2["Put it back at the top"].fn(); t.check(GN.DB().opts.arrowAt == nil, "the Put-it-back button forgets the place")
   swap(t, "MenuUtil", { CreateContextMenu = function() error("boom") end })
   local ne, nc, ns = #GN.errors, GN.errorCount, #(GN.DB().errors or {})
-  local ok = pcall(M.Open, "arrow", nil)
+  local ok = pcall(M.Open)
   t.check(ok, "a menu that fails does not throw")
   -- (the error this test caused is not left in the error list)
   while #GN.errors > ne do table.remove(GN.errors) end
@@ -3995,6 +3976,21 @@ def("options", "radar settings window: every slider, switch and cycle button of 
   local shown = P.Toggle()
   local f = P.Frame()
   t.check(shown and f and f:IsShown() and #f.boxes >= 14 and f.style and f.detail, "the window opens with its boxes and its two cycle buttons")
+  local missing = {}
+  for _, name in ipairs(R.ORDER) do if not (f.sliders and f.sliders[name]) then missing[#missing + 1] = name end end
+  t.check(#missing == 0, "every slider of the radar is in the window", table.concat(missing, ", "))
+  -- each slider takes a value the way a drag does, and its box takes a typed number or refuses rubbish
+  local typed, wrong = 0, {}
+  for _, name in ipairs(R.ORDER) do
+    local sl = f.sliders[name]
+    local before = R.Get(name)
+    sl.apply(before)
+    local got = sl.box.typeIn(tostring(R.NUMBERS[name][3] + 1000)) -- over the top: held at the highest
+    if got == R.NUMBERS[name][3] and R.Get(name) == R.NUMBERS[name][3] and sl.box.typeIn("x") == false and sl.box.typeIn(nil) == false then typed = typed + 1
+    else wrong[#wrong + 1] = format("%s (%s, %s)", name, tostring(got), tostring(R.Get(name))) end
+    R.Set(name, before)
+  end
+  t.check(typed == #R.ORDER, "a typed number is held to the range and rubbish is refused, for every slider", typed .. " of " .. #R.ORDER .. (#wrong > 0 and (": " .. table.concat(wrong, ", ")) or ""))
   local names = {}
   for _, b in ipairs(f.boxes) do names[#names + 1] = b.entry[1] end
   local text = table.concat(names, "|")
@@ -4023,6 +4019,110 @@ def("options", "radar settings window: every slider, switch and cycle button of 
   t.check(radarEntries == 2, "the menu holds the radar's switch and the window's button")
   f:Hide()
 end)
+def("options", "options page: it is registered in the client's settings, every control reads and writes its setting, rubbish is refused, and the menu is short", function(t)
+  quiet(t)
+  fakeGoTo(t)
+  local O, UI = GN.Options, GN.UI
+  t.check(O and UI and O.Register and O.Build and O.Open, "the options page and its widgets are loaded")
+  local opts = GN.DB().opts
+  local snapshot = {}
+  for k, v in pairs(opts) do snapshot[k] = v end
+  t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end end)
+  local seen = { registered = 0 }
+  swap(t, "Settings", {
+    RegisterCanvasLayoutCategory = function(panel, name) seen.panel, seen.name = panel, name; return { GetID = function() return 77 end } end,
+    RegisterAddOnCategory = function() seen.registered = seen.registered + 1 end,
+    OpenToCategory = function(id) seen.opened = id end,
+  })
+  t.check(O.Register() == true and seen.name == "Grand Navigator" and seen.panel == O.Frame() and O.categoryID == 77, "the page is given to the client's settings under its name", tostring(seen.name))
+  t.check(O.Register() == true and seen.registered == 1, "registering again does nothing more")
+  t.check(O.Open() == true and seen.opened == 77, "Open asks the client to show the page")
+  local panel = O.Build()
+  local page = O.Page()
+  t.check(panel and page and #page.controls >= 30 and #page.refreshers >= 20, "the page is built with its controls", page and tostring(#page.controls) or "no page")
+  t.check(O.Build() == panel, "building again does nothing more")
+  local errors = GN.errorCount or 0
+  local kinds = { check = 0, button = 0, cycle = 0, slider = 0 }
+  for _, c in ipairs(page.controls) do kinds[c.kind] = (kinds[c.kind] or 0) + 1 end
+  t.check(kinds.check >= 14 and kinds.cycle >= 6 and kinds.slider >= 4 and kinds.button >= 8, "it has check boxes, cycle buttons, sliders and buttons", format("%d, %d, %d, %d", kinds.check, kinds.cycle, kinds.slider, kinds.button))
+  -- every check box flips its setting (the stub's boxes keep no tick, so each answers as the client's would after the click)
+  local flipped, boxes = 0, 0
+  for _, c in ipairs(page.controls) do
+    if c.kind == "check" and c.label then
+      boxes = boxes + 1
+      local before = c.get() and true or false
+      c.GetChecked = function() return not before end
+      c.onClick(c)
+      if (c.get() and true or false) ~= before then flipped = flipped + 1 end
+      c.GetChecked = function() return before end
+      c.onClick(c)
+    end
+  end
+  t.check(flipped == boxes and boxes >= 14, "clicking each check box flips its setting, and clicking again puts it back", format("%d of %d", flipped, boxes))
+  -- every cycle button moves to another choice
+  local moved, cycles = 0, 0
+  for _, c in ipairs(page.controls) do
+    if c.kind == "cycle" then
+      cycles = cycles + 1
+      local before = c.get()
+      c.onClick(c)
+      if c.get() ~= before then moved = moved + 1 end
+    end
+  end
+  t.check(moved == cycles and cycles >= 6, "clicking each cycle button changes its choice", format("%d of %d", moved, cycles))
+  -- the arrow's buttons: center it, put it back, and refuse a bad size
+  local A = GN.Arrow
+  local savedAt = GN.DB().opts.arrowAt
+  t.cleanup(function() GN.DB().opts.arrowAt = savedAt end)
+  for _, c in ipairs(page.controls) do
+    if c.kind == "button" and c.text == "Center On The Screen" then c.onClick(c); t.check(GN.DB().opts.arrowAt and GN.DB().opts.arrowAt[1] == "CENTER", "the Center button centres the arrow") end
+    if c.kind == "button" and c.text == "Back To The Top" then c.onClick(c); t.check(GN.DB().opts.arrowAt == nil, "the Back To The Top button forgets the place") end
+  end
+  t.check(A.SetSize(0 / 0) == false and A.SetSize("big") == false, "a bad arrow size is refused")
+  -- every slider takes a value, and its box takes a typed number or refuses rubbish
+  local worked, sliders = 0, 0
+  for _, c in ipairs(page.controls) do
+    if c.kind == "slider" then
+      sliders = sliders + 1
+      local lo, hi = 0, 1
+      local before = c.get()
+      local got = c.box.typeIn("50")
+      local bad = c.box.typeIn("x") == false and c.box.typeIn(nil) == false and c.box.typeIn({}) == false and c.box.typeIn("1e999") == false
+      local after = c.get()
+      if bad and got and GN.GoodNumber(after) then worked = worked + 1 end
+      c.apply(before)
+    end
+  end
+  t.check(worked == sliders and sliders >= 4, "a typed number is taken (held to the range) and rubbish is refused", format("%d of %d", worked, sliders))
+  GN.SetJobShare(GN.JOB_SHARE); GN.SetGuard(true)
+  for _, c in ipairs(page.controls) do
+    if c.kind == "slider" and c.title and c.title.GetText and c.title:GetText() == "Share Of A Frame" then
+      t.check(c.box.typeIn("40") == 0.4 and abs(GN.JobShare() - 0.4) < 1e-9 and c.box.typeIn("9999") == 1 and GN.JobShare() == 1, "the frame guard's slider takes percent: 40 is 0.4, 9999 is held at 100")
+    end
+  end
+  GN.SetJobShare(GN.JOB_SHARE)
+  -- hostile input to the widget library
+  for _, bad in ipairs({ false, "x", 1, {}, function() end }) do
+    t.check(pcall(UI.Tip, bad, "t", "b") and pcall(UI.Tip, {}, nil, nil), "UI.Tip answers rubbish without an error", tostring(bad))
+  end
+  page.Refresh()
+  t.check((GN.errorCount or 0) == errors, "no error came of any of it")
+  -- the menu is short, and has the buttons for the page and the radar window
+  local entries = GN.Menu.Entries()
+  local names = {}
+  for _, e in ipairs(entries) do names[#names + 1] = tostring(e.text) end
+  local text = table.concat(names, "|")
+  t.check(#entries <= 12 and text:find("Options...", 1, true) and text:find("Radar Settings...", 1, true) and text:find("Show the arrow", 1, true) and text:find("Show the radar", 1, true), "the menu is short and has the options and radar buttons", #entries .. ": " .. text)
+  for _, e in ipairs(entries) do
+    t.check(not (e.text and (e.text:find("Route style", 1, true) or e.text:find("Trip switches", 1, true) or e.text:find("Line look", 1, true))), "the settings are not in the menu any more", tostring(e.text))
+    if e.text == "Options..." then seen.opened = nil; e.fn(); t.check(seen.opened == 77, "the menu's Options button opens the page") end
+  end
+  seen.opened = nil
+  t.check(pcall(GN.Cmd, "options") and seen.opened == 77, "/gn options opens the page")
+  swap(t, "Settings", nil)
+  t.check(O.Open() == true or O.Open() == false, "without the client's settings a call answers with a line, not an error")
+end)
+
 def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, letting go leaves it where it is (it comes back by itself), and rubbish does nothing", function(t)
   quiet(t)
   local G, R = GN.Goals, GN.Radar

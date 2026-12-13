@@ -65,8 +65,10 @@ The TOC loads, in order:
 | `tools/Radar.lua` | 1178 | The radar's display engine: cells, wall and contour line segments, mask, route, settings; knows nothing of navigation |
 | `tools/RadarSource.lua` | 70 | The radar's only link to navigation: player place, the lines of a cell from the atlas, routes |
 | `tools/RadarMarks.lua` | 166 | Icons, objective diamonds and short names on the radar, from `Places.Near` |
-| `tools/RadarPanel.lua` | 117 | The radar's settings window: live-preview sliders |
-| `tools/Menu.lua` | 249 | The right-click menu (arrow, minimap, `/gn menu`): every bar tool, style, look, switches, arrow settings |
+| `tools/RadarPanel.lua` | 180 | The radar's settings window (Grand Compass HUD's style, from `tools/UI.lua`): live-preview sliders with a typed value, the switches, the cycle buttons |
+| `tools/Menu.lua` | 153 | The short right-click menu (arrow, minimap, `/gn menu`): arrow and radar on or off, the buttons for the options page and the radar window, the reports, the tests |
+| `tools/UI.lua` | 240 | The widgets of the options page and the radar window, in the style of Grand Compass HUD: headings with a rule, check boxes, sliders with a typed value, cycle buttons, tooltips |
+| `tools/Options.lua` | 246 | The options page in the game's Options under AddOns: the arrow, the radar, trips, the frame guard and tools in three columns; `/gn options` |
 | `media/mark_x.tga` | - | The drawn red X at the end of a radar route: 64 x 64, 32 bit with alpha, an illustration made with an image generator for this add-on, cut out and scaled; drawn as one texture at about 28 px (`Radar.MARK_PIXELS`) |
 | `media/radar_line.tga` | - | The strip the terrain lines are drawn from: 8 x 32, white, alpha across the width full to 20% of the half width and falling to 0 at 50% (computed, no input data) |
 | `media/radar_mask.tga` | - | The radar's soft round mask: 256 x 256, white, alpha 1 inside 55% of the radius falling to 0 at 98% (computed, no input data) |

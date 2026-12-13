@@ -135,6 +135,7 @@ function C.help()
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|detail balanced|full|light|merge on|off|cull on|off|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
   P("  guard [on|off|share N]   the frame guard: how much of a frame searches and the radar's layout may take (25% by default) and easing off after a hitch")
+  P("  options   open this addon's page in the game's Options (the arrow, the radar, trips, performance and tools in one place)")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
@@ -194,7 +195,9 @@ function C.look(args)
   P("route lines: %s (%s)%s", cur, LOOK_TEXT[cur], (want and want ~= "") and "" or "  (/gn look solid | dots | dashes)")
 end
 
-function C.menu() if GN.Menu then GN.Menu.Open("minimap") end end
+function C.menu() if GN.Menu then GN.Menu.Open() end end
+-- /gn options: the page in the game's Options (under AddOns) with the arrow, radar, trip, performance and tool settings
+function C.options() if GN.Options then GN.Options.Open() end end
 function C.suite() if GN.Suite then GN.Suite.Open() end end
 -- /gn auto [full | data | engine | jobs | nav | api | trip | edge | options | report | env | list]: the automatic tests (tools/AutoTest.lua)
 function C.auto(args)

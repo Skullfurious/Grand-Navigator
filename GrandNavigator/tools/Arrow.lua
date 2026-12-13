@@ -270,7 +270,7 @@ local function build()
   -- Right-click: the menu with the arrow's settings and every tool of the action bar. Left-drag moves it.
   frame:EnableMouse(true)
   frame:SetScript("OnMouseUp", function(self, button)
-    if button == "RightButton" and GN.Menu then GN.Menu.Open("arrow") end
+    if button == "RightButton" and GN.Menu then GN.Menu.Open() end
   end)
   frame:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")

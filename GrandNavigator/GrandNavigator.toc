@@ -40,6 +40,7 @@ tools\Party.lua
 tools\Radar.lua
 tools\RadarSource.lua
 tools\RadarMarks.lua
+tools\UI.lua
 tools\RadarPanel.lua
 tools\Debug.lua
 tools\Commands.lua
@@ -47,3 +48,4 @@ tools\Suite.lua
 tools\AutoTest.lua
 tools\Bar.lua
 tools\Menu.lua
+tools\Options.lua

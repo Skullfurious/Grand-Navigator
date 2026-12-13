@@ -1,134 +1,96 @@
--- Grand Navigator radar settings window ("Radar Settings"): a slider for each number the radar has (Radar.NUMBERS), a check box for each switch (showing the radar, the edge fade, dragging the
--- view, the pictures waiting to load, hiding the cells out of view, the shatter, the drawn X, the marks, placing the radar, the recorder), a button that cycles each choice (your arrow, how much of the faint layers) and the
--- buttons for the diagnostics, a rebuild, putting the radar back in the middle and the defaults. Every change is applied while the slider is dragged: the opacities and the zoom at once,
--- the size after the short wait in Radar.SETTLE, so the radar can be watched while it is tuned. Open it with /gn radar config or from the menu. It reads and writes the radar's settings only.
+-- Grand Navigator radar settings window ("Radar Settings"), in the style of Grand Compass HUD's settings (tools/UI.lua): three columns of sliders under gold-ruled headings
+-- (the map, the layers, you and the marks), a check box for each switch (showing the radar, the edge fade, dragging the view, the pictures waiting to load, merging walls, hiding
+-- the cells out of view, the shatter, the drawn X, placing the radar, the recorder, the four kinds of marks) and a row of buttons (your arrow and the detail, which cycle a choice,
+-- and putting the radar back in the middle, the diagnostics, a rebuild, the defaults). Every control has a tooltip. Every change is applied while the slider is dragged: the opacities
+-- and the zoom at once, the size after the short wait in Radar.SETTLE, so the radar can be watched while it is tuned; a value can be typed into the box beside a slider. Open it with
+-- /gn radar config or from the menu or the options page. It reads and writes the radar's settings only.
 
 local GN = GrandNavigator
 local Radar = GN.Radar
+local UI = GN.UI
 
 local Panel = {}
 GN.RadarPanel = Panel
 
-local frame
-local rows = {}
+local frame, page
+local COLUMN = 296   -- pixels across a column of sliders
+local ROW = 32       -- pixels from one slider to the next
+
+-- The sliders in each column, by the name of the setting (every name of Radar.ORDER is in one of them).
+local COLUMNS = {
+  { "Map", { "scale", "size", "alpha", "route", "routeSize", "budget", "recenter" } },
+  { "Layers", { "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth" } },
+  { "You And The Marks", { "player", "arrow", "cone", "coneSize", "icons", "labels", "decay" } },
+}
+
+-- What each slider does, for its tooltip.
+local TIPS = {
+  scale = "How many pixels a yard takes. Larger shows less ground, bigger. The mouse wheel over the radar changes it too. Zooming draws nothing again: the laid-out map is only scaled.",
+  size = "How many pixels across the radar is. A larger radar lays out more cells; the change is applied a moment after you stop moving the slider.",
+  alpha = "How solid the whole map is: the layers, the route and the marks together. Each layer keeps its own opacity under this one.",
+  route = "How solid the route line and the target marks are.",
+  routeSize = "How thick the route line and its dots are, as a multiple of their normal size.",
+  budget = "The most line pieces laid out at once. The client stops drawing past about 16,000, so a smaller budget is safer and a larger one shows more at a big size or when zoomed out.",
+  recenter = "Seconds after you let go of a dragged view before it comes back onto you. 0 leaves it where it is.",
+  backdrop = "A dark blue plate under the map, for contrast. 0 turns it off.",
+  fill = "A soft picture over the ground that cannot be walked (buildings, rock, interiors). 0 turns it off and the picture is not laid out.",
+  walls = "The walls of buildings on the main walkable level and the edges of the ground (cliffs, water). 0 turns the layer off.",
+  floors = "Walls of upper floors, cellars and rooftops. 0 turns the layer off. About half of the pieces on screen in a city are these.",
+  contours = "Terrain contour lines every 4 yards, every fifth one stronger. 0 turns the layer off.",
+  streets = "Contour lines of the street surface every 2 yards (ramps, stairs, mounds). 0 turns the layer off.",
+  wallWidth = "How wide the wall lines are, in pixels at 4 pixels a yard. They are magnified with the zoom.",
+  lineWidth = "How wide the contour lines are, in pixels at 4 pixels a yard. The stronger index lines are one pixel wider.",
+  player = "How solid your arrow is.",
+  arrow = "How big your arrow is, in pixels.",
+  cone = "How solid the cone of vision in front of you is. 0 turns it off.",
+  coneSize = "How far the cone reaches, in pixels. It is tied to neither the arrow nor the zoom.",
+  icons = "How solid the quest and service icons are. 0 turns them off.",
+  labels = "How solid the names beside the icons are. 0 turns them off.",
+  decay = "Seconds the radar takes to shatter apart when it hides. 0 turns the effect off.",
+}
 
 -- A number as the slider shows it: with the decimals its setting has.
 local function show(spec, v) return string.format("%." .. spec[5] .. "f", v) end
 
--- A slider with its label and value, in the window: a plain Slider frame with a track of its own, so nothing depends on a template the client may not have. `x` is the left of its column.
-local function slider(parent, name, x, y)
-  local spec = Radar.NUMBERS[name]
-  local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  label:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 12, y)
-  label:SetText(spec[7])
-  local value = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  value:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + Panel.COLUMN - 12, y)
-  local s = CreateFrame("Slider", nil, parent)
-  s:SetOrientation("HORIZONTAL")
-  s:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 12, y - 14)
-  s:SetSize(Panel.COLUMN - 24, 14)
-  s:SetMinMaxValues(spec[2], spec[3])
-  s:SetValueStep(spec[6])
-  if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
-  s:EnableMouse(true)
-  local track = s:CreateTexture(nil, "BACKGROUND")
-  track:SetColorTexture(0.25, 0.25, 0.3, 1)
-  track:SetPoint("LEFT", s, "LEFT", 0, 0)
-  track:SetPoint("RIGHT", s, "RIGHT", 0, 0)
-  track:SetHeight(4)
-  s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-  local row = { slider = s, value = value, spec = spec, name = name }
-  s:SetScript("OnValueChanged", GN.Guard("radar panel", function(self, v)
-    if row.setting then return end
-    Panel.busy = true -- the window is the one changing the setting: it does not show it back, which would fight the slider under the mouse
-    local ok, now = GN.PCall(Radar.Set, name, v)
-    Panel.busy = false
-    if not ok then return GN.Fail("radar panel", now) end
-    if now then value:SetText(show(spec, now)) end
-  end))
-  rows[#rows + 1] = row
-end
-
-Panel.COLUMNS = 3     -- columns of sliders
-Panel.COLUMN = 300   -- pixels across a column of sliders
-Panel.ROW = 30       -- pixels from one slider to the next
-
--- The switches, each { text, get, set }: what the check boxes show and do. `set` takes true or false. The marks are the quest and service icons of tools/Places.lua.
+-- The switches, each { text, get, set, tip }: what the check boxes show and do. `set` takes true or false. The marks are the quest and service icons of tools/Places.lua.
 local function mark(name) return function() return GN.Places and GN.Places.On(name) or false end, function(on) if GN.Places then GN.Places.Set(name, on) end end end
 local function toggles()
   local list = {
-    { "Show the radar", function() return Radar.On() end, function(on) Radar.SetOn(on) end },
-    { "Fade out toward the edge", function() return Radar.FadeOn() end, function(on) Radar.SetFade(on) end },
-    { "Radar key + left button drags the view", function() return Radar.DragOn() end, function(on) Radar.SetDrag(on) end },
-    { "Wait for pictures to load (no black squares)", function() return Radar.WaitOn() end, function(on) Radar.SetWait(on) end },
-    { "Merge overlapping wall pieces", function() return Radar.MergeOn() end, function(on) Radar.SetMerge(on) end },
-    { "Hide cells out of view (faster)", function() return Radar.CullOn() end, function(on) Radar.SetCull(on) end },
-    { "Shatter apart when it hides", function() return Radar.ShatterOn() end, function(on) Radar.SetShatter(on) end },
-    { "Drawn X at the end of a route", function() return Radar.MarkStyle() == "pirate" end, function(on) Radar.SetMarkStyle(on and "pirate" or "classic") end },
-    { "Show it now, to place it (drag it)", function() return Radar.Unlocked() end, function(on) Radar.Unlock(on) end },
-    { "Record the last 20 seconds (diagnostics)", function() return Radar.Recording() end, function(on) Radar.SetRecord(on) end },
+    { "Show the radar", function() return Radar.On() end, function(on) Radar.SetOn(on) end, "Shows the radar. The radar key is the backtick." },
+    { "Fade out toward the edge", function() return Radar.FadeOn() end, function(on) Radar.SetFade(on) end, "Fades the map out toward the rim, so the circle has no hard edge. Off, the map is a square cut to the circle." },
+    { "Radar key + left button drags the view", function() return Radar.DragOn() end, function(on) Radar.SetDrag(on) end, "Holding the radar key and dragging with the left button moves the view up to 400 yards from you. It comes back after the Recentre time." },
+    { "Wait for pictures to load (no black squares)", function() return Radar.WaitOn() end, function(on) Radar.SetWait(on) end, "A cell is shown only after the client has loaded its fill picture, so no black square shows. It gives up after 30 frames, and for the session after two timeouts." },
+    { "Merge overlapping wall pieces", function() return Radar.MergeOn() end, function(on) Radar.SetMerge(on) end, "Wall pieces on one line that touch or overlap are laid out as one piece (no end moves more than a quarter of a yard; a gap of half a yard or more stays open). Fewer pieces to draw." },
+    { "Hide cells out of view (faster)", function() return Radar.CullOn() end, function(on) Radar.SetCull(on) end, "Cells outside the circle are laid out but not drawn. Faster, and nothing shows that you would have seen." },
+    { "Shatter apart when it hides", function() return Radar.ShatterOn() end, function(on) Radar.SetShatter(on) end, "The map breaks apart for a moment when the radar hides (in an instance, on a taxi, on the world map), instead of vanishing. Its length is the Shatter time." },
+    { "Drawn X at the end of a route", function() return Radar.MarkStyle() == "pirate" end, function(on) Radar.SetMarkStyle(on and "pirate" or "classic") end, "Marks the end of a route with a drawn red X. Off, two crossed bars." },
+    { "Show it now, to place it (drag it)", function() return Radar.Unlocked() end, function(on) Radar.Unlock(on) end, "Shows the radar and lets you drag its frame with the left button to move it. Untick it when it sits where you want it." },
+    { "Record the last 20 seconds (diagnostics)", function() return Radar.Recording() end, function(on) Radar.SetRecord(on) end, "Keeps the state twice a second and the last 80 events, for the Diagnostics report. Turn it on, walk, then press Diagnostics." },
   }
-  for _, e in ipairs({ { "givers", "Quest givers and turn-ins" }, { "objectives", "Quest objectives" }, { "services", "Vendors and services" }, { "names", "Names beside the icons" } }) do
+  for _, e in ipairs({ { "givers", "Quest givers and turn-ins", "Quest-giver and turn-in icons on the radar." }, { "objectives", "Quest objectives", "Icons where the objectives of your tracked quests are." },
+    { "services", "Vendors and services", "Icons for vendors, repair, flight masters, inns and the like." }, { "names", "Names beside the icons", "Writes the name beside each icon (its opacity is the Labels slider)." } }) do
     local get, set = mark(e[1])
-    list[#list + 1] = { e[2], get, set }
+    list[#list + 1] = { e[2], get, set, e[3] }
   end
   return list
 end
 
--- The text of the buttons that cycle a choice.
-local function cycleTexts()
-  return "Your arrow: " .. Radar.ArrowStyle(), "Detail: " .. Radar.Detail()
-end
-
 -- Shows the radar's settings on the sliders and the boxes (without writing them back).
 function Panel.Refresh()
-  if not frame then return end
-  for _, row in ipairs(rows) do
-    local v = Radar.Get(row.name)
-    row.setting = true
-    row.slider:SetValue(v)
-    row.setting = false
-    row.value:SetText(show(row.spec, v))
-  end
-  for _, box in ipairs(frame.boxes) do box:SetChecked(box.entry[2]() and true or false) end
-  frame.style:SetText((cycleTexts()))
-  frame.detail:SetText(select(2, cycleTexts()))
+  if page then page.Refresh() end
 end
 
--- A check box with its text at (x, y) from the window's top left.
-local function check(parent, entry, x, y)
-  local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-  box:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-  box:SetSize(24, 24)
-  box.text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  box.text:SetPoint("LEFT", box, "RIGHT", 2, 0)
-  box.text:SetText(entry[1])
-  box.entry = entry
-  box.onClick = function(self) entry[3](self:GetChecked() and true or false); Panel.Refresh() end -- kept on the box so a test can click it
-  box:SetScript("OnClick", GN.Guard("radar panel", box.onClick))
-  return box
-end
-
--- A button of the window's at (x, y) from its top left, `w` pixels across.
-local function button(parent, text, x, y, w, fn)
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-  b:SetSize(w, 22)
-  b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-  b:SetText(text)
-  b.onClick = fn -- kept on the button so a test can click it
-  b:SetScript("OnClick", GN.Guard("radar panel", fn))
-  return b
-end
-
+-- Makes the window, hidden, the first time it is wanted.
 local function build()
   if frame or not CreateFrame then return end
-  frame = CreateFrame("Frame", "GrandNavigatorRadarPanel", UIParent, "BackdropTemplate")
-  local perColumn = math.ceil(#Radar.ORDER / Panel.COLUMNS)
   local list = toggles()
   local boxRows = math.ceil(#list / 3)
-  local width = Panel.COLUMN * Panel.COLUMNS + 20
-  local top = 32 + perColumn * Panel.ROW + 6        -- where the switches begin
-  local height = top + boxRows * 24 + 12 + 2 * 26 + 14
+  local perColumn = 0
+  for _, col in ipairs(COLUMNS) do perColumn = math.max(perColumn, #col[2]) end
+  local width = COLUMN * 3 + 28
+  local top = 70 + perColumn * ROW + 8          -- where the switches begin
+  local height = top + boxRows * 24 + 8 + 24 + 14
+  frame = CreateFrame("Frame", "GrandNavigatorRadarPanel", UIParent)
   frame:SetSize(width, height)
   -- a window too big for the screen is shrunk to fit it
   local sh = UIParent.GetHeight and UIParent:GetHeight() or height
@@ -143,47 +105,60 @@ local function build()
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
   frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-  if frame.SetBackdrop then
-    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    frame:SetBackdropColor(0.05, 0.05, 0.08, 0.92)
-    frame:SetBackdropBorderColor(0.4, 0.4, 0.5, 1)
-  end
-  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", frame, "TOP", 0, -10)
-  title:SetText("Radar Settings")
+  local edge = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
+  edge:SetPoint("TOPLEFT", -1, 1)
+  edge:SetPoint("BOTTOMRIGHT", 1, -1)
+  edge:SetColorTexture(unpack(UI.BORDER))
+  local back = frame:CreateTexture(nil, "BACKGROUND")
+  back:SetAllPoints()
+  back:SetColorTexture(0.06, 0.06, 0.07, 0.97)
+  if UISpecialFrames then table.insert(UISpecialFrames, "GrandNavigatorRadarPanel") end -- Escape closes it
+  UI.Label(frame, "Radar Settings", 14, -10, "GameFontNormalLarge")
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 2, 2)
-  for i, name in ipairs(Radar.ORDER) do
-    local col, rowAt = math.floor((i - 1) / perColumn), (i - 1) % perColumn
-    slider(frame, name, 10 + col * Panel.COLUMN, -32 - rowAt * Panel.ROW)
+
+  page = UI.Page()
+  frame.sliders = {}
+  for c, col in ipairs(COLUMNS) do
+    local x = 14 + (c - 1) * COLUMN
+    UI.Header(frame, col[1], x, -36, COLUMN - 20)
+    for i, name in ipairs(col[2]) do
+      local spec = Radar.NUMBERS[name]
+      frame.sliders[name] = page:Slider(frame, spec[7], x, -70 - (i - 1) * ROW, COLUMN - 82, spec[2], spec[3], spec[6], function() return Radar.Get(name) end, function(v)
+        Panel.busy = true -- the window is the one changing the setting: it does not show it back, which would fight the slider under the mouse
+        local ok, err = pcall(Radar.Set, name, v)
+        Panel.busy = false
+        if not ok then GN.Fail("radar panel", err) end
+      end, function(v) return show(spec, v) end, spec[4], TIPS[name], 1, true)
+    end
   end
+
+  local rule = frame:CreateTexture(nil, "ARTWORK")
+  rule:SetPoint("TOPLEFT", 14, -(top - 6))
+  rule:SetSize(width - 28, 1)
+  rule:SetColorTexture(unpack(UI.RULE))
   frame.boxes = {}
-  local cw = math.floor((width - 20) / 3)
+  local cw = math.floor((width - 28) / 3)
   for i, entry in ipairs(list) do
     local col, rowAt = (i - 1) % 3, math.floor((i - 1) / 3)
-    frame.boxes[i] = check(frame, entry, 10 + col * cw, -top - rowAt * 24)
+    local box = page:Check(frame, entry[1], 14 + col * cw, -top - rowAt * 24, entry[2], entry[3], entry[1], entry[4], cw - 36)
+    box.entry = entry -- kept on the box so a test can read its text and setting
+    frame.boxes[i] = box
   end
-  local by = -(top + boxRows * 24 + 12)
-  local bw = math.floor((width - 40) / 3)
-  frame.style = button(frame, "", 14, by, bw, function()
-    local names = Radar.ARROW_NAMES
-    local at = 1
-    for i, name in ipairs(names) do if name == Radar.ArrowStyle() then at = i end end
-    Radar.SetArrowStyle(names[at % #names + 1])
-    Panel.Refresh()
-  end)
-  frame.detail = button(frame, "", 14 + bw + 6, by, bw, function()
-    local names = Radar.DETAILS
-    local at = 1
-    for i, name in ipairs(names) do if name == Radar.Detail() then at = i end end
-    Radar.SetDetail(names[at % #names + 1])
-    Panel.Refresh()
-  end)
-  button(frame, "Put it back in the middle", 14 + 2 * (bw + 6), by, bw, function() Radar.Reset() end)
-  button(frame, "Diagnostics", 14, by - 26, bw, function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end)
-  button(frame, "Rebuild the radar", 14 + bw + 6, by - 26, bw, function() Radar.Rebuild() end)
-  button(frame, "Defaults", 14 + 2 * (bw + 6), by - 26, bw, function() Radar.Defaults(); Panel.Refresh() end)
-  frame:SetScript("OnShow", function() Panel.Refresh() end)
+
+  local by = -(top + boxRows * 24 + 8)
+  local bw = math.floor((width - 28 - 5 * 6) / 6)
+  frame.style = page:Cycle(frame, 14, by, bw, Radar.ARROW_NAMES, function() return Radar.ArrowStyle() end, function(name) Radar.SetArrowStyle(name) end,
+    function(name) return "Arrow: " .. name end, "Your Arrow", "The picture your arrow is drawn with: classic (a golden arrowhead) or minimap (the client's own arrow).")
+  frame.detail = page:Cycle(frame, 14 + (bw + 6), by, bw, Radar.DETAILS, function() return Radar.Detail() end, function(name) Radar.SetDetail(name) end,
+    function(name) return "Detail: " .. name end, "Detail", "Balanced leaves out every other faint contour line and the tiniest walls of other floors. Light leaves out more. Full draws everything. The main walls are never thinned.")
+  page:Button(frame, "Back To The Middle", 14 + 2 * (bw + 6), by, bw, function() Radar.Reset() end, "Back To The Middle", "Puts the radar back in the middle of the screen and shows the view on you. Its settings are kept.")
+  page:Button(frame, "Diagnostics", 14 + 3 * (bw + 6), by, bw, function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end,
+    "Diagnostics", "Opens a report of every radar setting and state (cells, jobs, memory, errors, the recorder) that you can copy. The last three are also saved.")
+  page:Button(frame, "Rebuild The Radar", 14 + 4 * (bw + 6), by, bw, function() Radar.Rebuild() end, "Rebuild The Radar", "Throws the laid-out map away and lays it out again. Use it if the radar looks wrong.")
+  page:Button(frame, "Defaults", 14 + 5 * (bw + 6), by, bw, function() Radar.Defaults() end, "Defaults", "Puts every radar setting back to its default (where the radar sits is kept).")
+  frame:SetScript("OnShow", GN.Guard("radar panel", function() Panel.Refresh() end))
+  page.Refresh()
   frame:Hide()
 end
 
