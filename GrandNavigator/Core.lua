@@ -130,23 +130,73 @@ end
 -- Jobs ------------------------------------------------------------------------------------------------------------
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
--- How much of a frame the jobs take. A search that takes longer is better than a game that stutters, so the share follows what the frame costs without us:
--- the jobs top the frame up to GN.targetFrame ms (20 = 50 fps) and no further, or take GN.shareOfFrame of a frame that is already longer, between
--- GN.minBudget and GN.budget ms (a frame that is already long still gives the job a little, or it would never finish). The base is measured every frame from the length of the frame minus what the jobs used.
+-- How much of a frame the jobs take. A search that takes longer is better than a game that stutters, so the share follows what the frame costs without us.
+-- With the frame guard on (the default) the jobs together take GN.JobShare() of the frame as the player's own game runs it (25%: about 4 ms at 60 fps, 2 ms at
+-- 144 fps), between GN.minBudget and GN.budget ms (a frame that is already long still gives the job a little, or it would never finish). After a hitch (a frame
+-- much longer than the game and the jobs together explain) the next budgets shrink to half and come back over about a second. With the guard off the older
+-- rule holds: the jobs top the frame up to GN.targetFrame ms (20 = 50 fps), or take GN.shareOfFrame of a longer frame. The base is measured every frame from the
+-- length of the frame minus what the jobs used.
 GN.budget = 5
 GN.minBudget = 2
 GN.targetFrame = 20
 GN.shareOfFrame = 0.2
+GN.JOB_SHARE, GN.JOB_SHARE_MIN, GN.JOB_SHARE_MAX = 0.25, 0.05, 1   -- the share of a frame the jobs may take: default, lowest and highest the setting accepts
+GN.hitchMin = 0.35        -- the lowest the budget scale falls to after hitches
+GN.hitchRecover = 0.01    -- how much of the scale comes back each frame (about a second from half to whole at 60 fps)
+GN.hitchSlack = 6         -- ms a frame must run over what the game and the jobs explain to count as a hitch
+GN.hitchFloor = 0.5       -- ms: the least a job gets while the scale is cut (below GN.minBudget, so a hitch can ease off the jobs completely for a moment)
+GN.strainedFrame = 33     -- ms: a game that runs slower than this (30 fps) is under strain whatever the jobs do
+local hitchScale, hitches = 1, 0
+local frameBase = 16    -- ms a frame costs without the jobs (smoothed, never below the latest frame)
+
+-- Whether the frame guard is on (default on). Saved as opts.frameGuard = false when off. Returns true or false.
+function GN.GuardOn() return GN.DB().opts.frameGuard ~= false end
+-- Turns the frame guard on or off (anything but true is off); the hitch scale starts over. Returns the new state.
+function GN.SetGuard(on)
+  local o = GN.DB().opts
+  if on == true then o.frameGuard = nil else o.frameGuard = false end
+  hitchScale = 1
+  return GN.GuardOn()
+end
+-- The share of a frame the jobs may take, as a fraction (0.25 by default, saved as opts.jobShare). Returns a number.
+function GN.JobShare()
+  local v = GN.DB().opts.jobShare
+  if GN.GoodNumber(v) and v >= GN.JOB_SHARE_MIN and v <= GN.JOB_SHARE_MAX then return v end
+  return GN.JOB_SHARE
+end
+-- Sets the share (a fraction, clamped to GN.JOB_SHARE_MIN..GN.JOB_SHARE_MAX; the default is stored as nothing). Returns the share now in force and, for a bad value, a reason.
+function GN.SetJobShare(v)
+  v = tonumber(v)
+  if not GN.GoodNumber(v) then return GN.JobShare(), "not a number" end
+  v = math.max(GN.JOB_SHARE_MIN, math.min(GN.JOB_SHARE_MAX, v))
+  if math.abs(v - GN.JOB_SHARE) < 1e-9 then GN.DB().opts.jobShare = nil else GN.DB().opts.jobShare = v end
+  return GN.JobShare()
+end
+-- The milliseconds the jobs may use in a frame, given what the frame costs without them (`base`). Returns a number of milliseconds.
 function GN.FrameBudget(base)
   base = base or 0
-  -- top the frame up to the target; on a slow frame, where that leaves nothing, take a fifth of the frame instead (a fifth more of a 33 ms frame is not
-  -- something the eye catches, and without it a long search would never finish on a client that already runs at 30 fps)
-  local b = GN.targetFrame - base
-  local share = GN.shareOfFrame * base
-  if share > b then b = share end
+  local b
+  if GN.GuardOn() then
+    b = GN.JobShare() * base
+  else
+    -- top the frame up to the target; on a slow frame, where that leaves nothing, take a fifth of the frame instead (a fifth more of a 33 ms frame is not
+    -- something the eye catches, and without it a long search would never finish on a client that already runs at 30 fps)
+    b = GN.targetFrame - base
+    local share = GN.shareOfFrame * base
+    if share > b then b = share end
+  end
   if b > GN.budget then b = GN.budget elseif b < GN.minBudget then b = GN.minBudget end
+  if hitchScale < 1 then
+    b = b * hitchScale
+    if b < GN.hitchFloor then b = GN.hitchFloor end
+  end
   return b
 end
+-- Whether the game is under strain: the guard is on and a frame ran far over what it should, a moment ago, or the game runs under 30 fps. Other work (the radar's
+-- redraws) puts off what can wait while this is true. Returns true or false.
+function GN.Strained() return GN.GuardOn() and (hitchScale < 0.75 or frameBase > GN.strainedFrame) end
+-- What the guard is doing, for reports: the budget scale (1 = whole), the hitches seen, the base frame cost in ms and the budget now. Returns four numbers.
+function GN.GuardInfo() return hitchScale, hitches, frameBase, GN.FrameBudget(frameBase) end
 local jobs, runner = {}, nil
 
 -- Frame-time profile: what the jobs cost the frame, and which phase was running when a slice ended. GN.Mark("name") names the phase that follows (it
@@ -219,7 +269,6 @@ local sliceStart = 0
 local sliceBudget = GN.budget
 local current
 local resumeAt = 0      -- when the running job was resumed
-local frameBase = 16    -- ms a frame costs without the jobs (smoothed, never below the latest frame)
 local lastJobMs = 0     -- what the jobs used in the frame before
 
 -- The clock for limits on a job: the milliseconds of work it has done, not the wall time it spent waiting for its turn (a search slowed to a few
@@ -310,6 +359,25 @@ local function step(dt)
   sliceBudget = GN.budget
 end
 
+-- Takes in a frame just drawn: it lasted `ms` milliseconds, `jobsMs` of them the jobs'. Files its length in the profile, follows what the game costs without the jobs
+-- (`frameBase`), and cuts the next budgets after a hitch: the frame ran well over what the game and the jobs usually take (GN.hitchSlack ms and half again), while the
+-- jobs ran. The scale comes back a little each frame. A frame of a second or more (a loading screen) says nothing and is ignored.
+function GN.AccountFrame(ms, jobsMs)
+  noteFrame(ms, jobsMs >= 1) -- a frame is busy when jobs used at least a millisecond of it (a waiting test is not busy)
+  local own = ms - jobsMs  -- what the frame cost without the jobs
+  if own < 1 then own = 1 end
+  if own >= 1000 then return end
+  local expected = frameBase + jobsMs
+  if jobsMs >= 0.5 and GN.GuardOn() and ms > expected * 1.5 and ms - expected > GN.hitchSlack then
+    hitchScale = math.max(GN.hitchMin, hitchScale * 0.5)
+    hitches = hitches + 1
+    if own > frameBase * 2 then own = frameBase * 2 end -- (the spike does not raise the base by more than double, or the budget would grow just after a hitch)
+  elseif hitchScale < 1 then
+    hitchScale = math.min(1, hitchScale + GN.hitchRecover)
+  end
+  frameBase = own > frameBase and own or (frameBase * 0.9 + own * 0.1) -- up at once, down slowly
+end
+
 -- Abandons a job: it is dropped at the next frame and its done callback never runs.
 function GN.Cancel(job)
   if type(job) == "table" then job.cancelled = true end
@@ -322,15 +390,7 @@ function GN.Run(fn, done)
     runner = CreateFrame("Frame")
     local ranLast = false
     runner:SetScript("OnUpdate", function(_, dt)
-      if dt and dt > 0 and dt < 5 then
-        local ms = dt * 1000
-        noteFrame(ms, lastJobMs >= 1) -- the length of the frame just drawn, by whether jobs used at least a millisecond of it (a waiting test is not busy)
-        local own = ms - (ranLast and lastJobMs or 0)  -- what the frame cost without the jobs
-        if own < 1 then own = 1 end
-        if own < 1000 then -- a loading screen or a long pause says nothing about how the game runs
-          frameBase = own > frameBase and own or (frameBase * 0.9 + own * 0.1) -- up at once, down slowly
-        end
-      end
+      if dt and dt > 0 and dt < 5 then GN.AccountFrame(dt * 1000, ranLast and lastJobMs or 0) end
       lastJobMs = 0
       ranLast = #jobs > 0
       if ranLast then step(dt) end

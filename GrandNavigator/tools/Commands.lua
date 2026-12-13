@@ -134,6 +134,7 @@ function C.help()
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|detail balanced|full|light|merge on|off|cull on|off|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
+  P("  guard [on|off|share N]   the frame guard: how much of a frame searches and the radar's layout may take (25% by default) and easing off after a hitch")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
@@ -340,6 +341,21 @@ function C.tracker(args)
   local v = (args or ""):lower():match("^%s*(%S*)")
   if v == "on" or v == "off" then GN.Goals.SetTracker(v == "on") end
   P("tracker: the line with the distance and time left is %s (/gn tracker on|off)", GN.Goals.TrackerOn() and "on" or "off")
+end
+
+-- /gn guard [on|off|share N]: the frame guard. On (the default), work done over several frames (searches, the radar's layout) takes N percent of a frame as the game runs it
+-- (25 by default, 5 to 100) and eases off after a hitch; off, it tops a frame up to 20 ms.
+function C.guard(args)
+  local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
+  if v == "on" or v == "off" then GN.SetGuard(v == "on")
+  elseif v == "share" then
+    local n = tonumber(rest)
+    if not n then return P("guard: share needs a number of percent (%d to %d), for example /gn guard share 25", GN.JOB_SHARE_MIN * 100, GN.JOB_SHARE_MAX * 100) end
+    GN.SetJobShare(n / 100)
+  end
+  local scale, hitches, base, budget = GN.GuardInfo()
+  P("guard: the frame guard is %s; jobs take %d%% of a frame (/gn guard on|off|share N); %.1f ms now (the game costs %.1f ms a frame, budget scale %.2f, %d hitches)",
+    GN.GuardOn() and "on" or "off", math.floor(GN.JobShare() * 100 + 0.5), budget, base, scale, hitches)
 end
 
 -- /gn arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]: the direction arrow (tools/Arrow.lua) and the party arrows (tools/Party.lua)

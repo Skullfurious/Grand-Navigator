@@ -692,12 +692,83 @@ end)
 
 def("jobs", "the share of a frame a job takes follows what the frame costs without it", function(t)
   local B = GN.FrameBudget
+  local savedOpts = { frameGuard = GN.DB().opts.frameGuard, jobShare = GN.DB().opts.jobShare }
+  GN.SetGuard(true); GN.SetJobShare(GN.JOB_SHARE)
   t.check(GN.ramp == nil, "a job does not take more of each frame as it ages")
-  t.check(abs(B(5) - GN.budget) < 1e-9, "a light frame gives the full budget", format("%.1f ms", B(5)))
-  t.check(abs(B(16.7) - (GN.targetFrame - 16.7)) < 0.05, "a 60 fps frame is topped up to the target", format("%.1f ms", B(16.7)))
-  t.check(abs(B(33) - GN.budget) < 1e-9, "a 30 fps frame gives a fifth of itself, up to the budget", format("%.1f ms", B(33)))
+  t.check(GN.GuardOn() and abs(GN.JobShare() - 0.25) < 1e-9, "the guard is on and takes a quarter of a frame by default", format("%.2f", GN.JobShare()))
+  t.check(abs(B(16.7) - 0.25 * 16.7) < 0.01, "a 60 fps game gives a quarter of its frame", format("%.2f ms", B(16.7)))
+  t.check(abs(B(33) - GN.budget) < 1e-9, "a 30 fps game gives a quarter of its frame, up to the budget", format("%.1f ms", B(33)))
+  t.check(abs(B(7) - GN.minBudget) < 1e-9, "a 144 fps game gives the least a job needs (a quarter of 7 ms is under it)", format("%.2f ms", B(7)))
   t.check(B(200) <= GN.budget and B(0) >= GN.minBudget, "it stays between the minimum and the budget", format("%.1f and %.1f ms", B(0), B(200)))
   t.check(GN.budget >= 3 and GN.budget <= 6 and GN.minBudget >= 1 and GN.minBudget < GN.budget, "the budget is a few milliseconds", format("%.1f to %.1f ms", GN.minBudget, GN.budget))
+  GN.SetJobShare(0.5)
+  t.check(abs(B(8) - 4) < 1e-9 and abs(B(12) - GN.budget) < 1e-9, "a larger share gives more, up to the budget", format("%.2f and %.2f ms", B(8), B(12)))
+  GN.SetGuard(false)
+  t.check(abs(B(5) - GN.budget) < 1e-9 and abs(B(16.7) - (GN.targetFrame - 16.7)) < 0.05 and abs(B(33) - GN.budget) < 1e-9, "with the guard off the older rule holds: top up to 20 ms, or a fifth of a longer frame",
+    format("%.1f, %.1f and %.1f ms", B(5), B(16.7), B(33)))
+  GN.DB().opts.frameGuard, GN.DB().opts.jobShare = savedOpts.frameGuard, savedOpts.jobShare
+end)
+
+def("jobs", "a hitch cuts the next budgets and they come back", function(t)
+  local o = GN.DB().opts
+  local saved = { frameGuard = o.frameGuard, jobShare = o.jobShare }
+  GN.SetGuard(true); GN.SetJobShare(GN.JOB_SHARE)
+  local A = GN.AccountFrame
+  local function settle() for _ = 1, 400 do A(16.7, 4) end end -- a steady 60 fps game with a job taking 4 ms
+  t.cleanup(function() o.frameGuard, o.jobShare = saved.frameGuard, saved.jobShare; settle() end)
+  settle()
+  local s0, h0, base0, b0 = GN.GuardInfo()
+  t.check(s0 == 1 and not GN.Strained(), "a steady game is not strained and cuts nothing", format("scale %.2f", s0))
+  t.near(base0, 12.7, 0.2, "the game's own cost is the frame without the job", format("%.2f ms", base0))
+  A(70, 4)
+  local s1, h1, base1, b1 = GN.GuardInfo()
+  t.check(s1 == 0.5 and h1 == h0 + 1, "a 70 ms frame with a job running is a hitch: the scale halves", format("scale %.2f, %d hitches", s1, h1 - h0))
+  t.check(b1 < b0 and b1 >= GN.hitchFloor, "the next budget is smaller, and not nothing", format("%.2f ms, was %.2f", b1, b0))
+  t.check(base1 <= 2 * base0 + 0.01, "the spike raises the base by no more than double", format("%.1f ms from %.1f", base1, base0))
+  t.check(GN.Strained(), "the game is under strain")
+  A(70, 4)
+  t.check(GN.GuardInfo() == GN.hitchMin, "the scale stops at its lowest", format("%.2f", (GN.GuardInfo())))
+  settle()
+  t.check(GN.GuardInfo() == 1 and not GN.Strained(), "the scale comes back to whole as frames run steadily")
+  A(70, 0)
+  t.check(GN.GuardInfo() == 1, "a long frame with no job in it is not the jobs' doing: nothing is cut")
+  A(1500, 4)
+  t.check(GN.GuardInfo() == 1, "a frame of over a second (a loading screen) is ignored")
+  GN.SetGuard(false)
+  A(70, 4)
+  t.check(GN.GuardInfo() == 1 and not GN.Strained(), "with the guard off nothing is cut and the game is never called strained")
+end)
+
+def("options", "the frame guard's settings take rubbish", function(t)
+  local o = GN.DB().opts
+  local saved = { frameGuard = o.frameGuard, jobShare = o.jobShare }
+  for _, bad in ipairs({ "x", {}, -1, 0 / 0, 1 / 0, true, false }) do
+    local ok, share, why = pcall(GN.SetJobShare, bad)
+    t.check(ok and GN.GoodNumber(share) and share >= GN.JOB_SHARE_MIN and share <= GN.JOB_SHARE_MAX, "SetJobShare(" .. tostring(bad) .. ") leaves a share in range", ok and tostring(share) .. " " .. tostring(why) or tostring(share))
+  end
+  GN.SetJobShare(9)
+  t.check(GN.JobShare() == GN.JOB_SHARE_MAX, "a share above the highest is held at the highest", tostring(GN.JobShare()))
+  GN.SetJobShare(0)
+  t.check(GN.JobShare() == GN.JOB_SHARE_MIN, "a share below the lowest is held at the lowest", tostring(GN.JobShare()))
+  GN.SetJobShare(GN.JOB_SHARE)
+  t.check(o.jobShare == nil, "the default is stored as nothing")
+  o.jobShare = "junk"
+  t.check(GN.JobShare() == GN.JOB_SHARE, "a saved share that is not a number falls back to the default")
+  for _, bad in ipairs({ "x", 1, {}, false }) do GN.SetGuard(bad); t.check(GN.GuardOn() == false, "SetGuard(" .. tostring(bad) .. ") is off: only true turns it on") end
+  GN.SetGuard(true)
+  t.check(GN.GuardOn() and o.frameGuard == nil, "on is stored as nothing")
+  local scale, hitches, base, budget = GN.GuardInfo()
+  t.check(GN.GoodNumber(scale) and scale > 0 and scale <= 1 and GN.GoodNumber(hitches) and GN.GoodNumber(base) and GN.GoodNumber(budget) and budget > 0, "GuardInfo gives four sane numbers", format("%s %s %s %s", tostring(scale), tostring(hitches), tostring(base), tostring(budget)))
+  t.check(type(GN.Strained()) == "boolean", "Strained is a boolean")
+  local lines = {}
+  local say = GN.Print
+  GN.Print = function(fmt, ...) lines[#lines + 1] = select("#", ...) > 0 and format(fmt, ...) or tostring(fmt) end
+  local ok = pcall(function()
+    for _, a in ipairs({ "", "on", "off", "share", "share x", "share 40", "share 9999", "share -5", "share 25", "nonsense", "\0\1" }) do GN.Cmd("guard " .. a) end
+  end)
+  GN.Print = say
+  o.frameGuard, o.jobShare = saved.frameGuard, saved.jobShare
+  t.check(ok and #lines >= 11, "/gn guard answers every kind of argument with a line", tostring(#lines))
 end)
 
 -- nav ----------------------------------------------------------------------------------------------------------------------------
@@ -4455,6 +4526,9 @@ def("env", "frame time while Grand Navigator works", function(t)
   local ni, meanI, over50I, over34I = line(p.idle, p.idleMs)
   t.info("frames with a job running: %d, average %.1f ms, %.1f%% took 34 ms or more (%.1f%% 50 ms or more); frames without one: %d, average %.1f ms, %.1f%% took 34 ms or more (%.1f%% 50 ms or more)",
     nb, meanB, over34B + over50B - (over50B), over50B, ni, meanI, over34I + over50I - (over50I), over50I)
+  local gScale, gHitches, gBase, gBudget = GN.GuardInfo()
+  t.info("frame guard: %s, jobs may take %d%% of a frame; %d hitches so far, budget scale %.2f, the game costs %.1f ms a frame without them, the jobs' budget is %.1f ms", GN.GuardOn() and "on" or "off",
+    floor(GN.JobShare() * 100 + 0.5), gHitches, gScale, gBase, gBudget)
   local names = { "<2", "<4", "<8", "<16", "<33", "<50", "<100", ">=100" }
   local parts = {}
   local slices = 0

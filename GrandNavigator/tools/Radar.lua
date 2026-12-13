@@ -45,6 +45,7 @@ Radar.RETRY_SECONDS = 5          -- a failed job is not started again for this l
 Radar.MAX_ROUTE = 400            -- route segments drawn
 Radar.PLACE_EVERY = 25           -- segments placed between two checks of the frame budget
 Radar.ROUTE_YARDS, Radar.ROUTE_SECONDS = 8, 0.5   -- the route is placed again after this much walking, or this long (it slides with the map in between)
+Radar.UPDATE_STEP, Radar.STRAIN_STEP, Radar.STRAIN_ROUTE = 0.033, 0.066, 3   -- seconds between two redraws; the same while the game is under strain (GN.Strained); how many times longer the route waits then to be placed again for the time alone
 Radar.LEAD_YARDS = 60            -- a route whose first point is this near you starts at you
 Radar.MAX_LEAD = 6               -- live first legs (from you to the route) drawn
 Radar.MAX_BEADS = 600            -- dots of a route drawn at once (the dotted look)
@@ -1332,7 +1333,8 @@ local function traceStatus(step)
 end
 local function update(dt)
   acc, routeAcc = acc + dt, routeAcc + dt
-  if acc < 0.033 then return end
+  local strained = GN.Strained() -- a game that stutters or runs under 30 fps is given less to do: fewer redraws, and the route is not placed again just because time passed
+  if acc < (strained and Radar.STRAIN_STEP or Radar.UPDATE_STEP) then return end
   local step = acc
   acc = 0
   beat.at, beat.n, beat.exit = GetTime(), beat.n + 1, "drawing"
@@ -1484,7 +1486,7 @@ local function update(dt)
     end
   end
   if routeGrowing then growR = growR + Radar.GROW_YARDS * step end
-  if not routeAt or routeGrowing or routeAcc >= Radar.ROUTE_SECONDS or routeAt[1] ~= map or routeAt[4] ~= Radar.Scale() or routeAt[5] ~= Radar.RouteSize() or sqrt((routeAt[2] - ex) ^ 2 + (routeAt[3] - ey) ^ 2) > Radar.ROUTE_YARDS then
+  if not routeAt or routeGrowing or routeAcc >= Radar.ROUTE_SECONDS * (strained and Radar.STRAIN_ROUTE or 1) or routeAt[1] ~= map or routeAt[4] ~= Radar.Scale() or routeAt[5] ~= Radar.RouteSize() or sqrt((routeAt[2] - ex) ^ 2 + (routeAt[3] - ey) ^ 2) > Radar.ROUTE_YARDS then
     routeAcc = 0
     routeAt = { map, ex, ey, Radar.Scale(), Radar.RouteSize() }
     paintRoute(src, map, ex, ey)
@@ -1552,6 +1554,8 @@ function Radar.Dump()
     L("  state: map %s key %s scale %s origin %s, %s | pending %s | wanted at %s", tostring(state.map), tostring(state.key), tostring(state.scale), tostring(state.ox), tostring(state.oy),
       pending and (pending.key .. " for " .. string.format("%.2f s", pending.since)) or "none", wantedAt and (wantedAt[1] .. ":" .. wantedAt[2] .. " at zoom " .. tostring(wantedAt[3])) or "none")
     L("  jobs in the add-on: %s", select(3, GN.JobInfo()) or "none")
+    local scale, nHitches, base, budget = GN.GuardInfo()
+    L("  frame guard: %s, jobs may take %d%% of a frame; budget scale %.2f after %d hitches; the game costs %.1f ms a frame without them, the jobs' budget is %.1f ms; under strain: %s", GN.GuardOn() and "on" or "off", floor(GN.JobShare() * 100 + 0.5), scale, nHitches, base, budget, GN.Strained() and "yes" or "no")
     local mem = GN.Global("GetAddOnMemoryUsage")
     local upd = GN.Global("UpdateAddOnMemoryUsage")
     if mem then
