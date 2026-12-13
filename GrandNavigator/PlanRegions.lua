@@ -1,4 +1,0 @@
--- Generated offline: which data addon holds which block of floor plan tiles (block = tile row // size, tile column // size).
-local Plan = GrandNavigator.Plan
-Plan.regions[0] = { prefix = "GrandNavigator_Data_Plan_EK_", size = 12, build = "1.60.1.71346", recipe = "267988431e60b930ccaa54faa79bc26b0e9a9aedeb31fc560c173b779d01579a", blocks = { ["1_3"] = true, ["2_2"] = true, ["2_3"] = true, ["3_2"] = true, ["3_3"] = true, ["4_2"] = true, ["4_3"] = true, ["5_2"] = true } }
-Plan.regions[1] = { prefix = "GrandNavigator_Data_Plan_KA_", size = 12, build = "1.60.1.71346", recipe = "267988431e60b930ccaa54faa79bc26b0e9a9aedeb31fc560c173b779d01579a", blocks = { ["0_0"] = true, ["0_2"] = true, ["1_2"] = true, ["1_3"] = true, ["1_4"] = true, ["2_2"] = true, ["2_3"] = true, ["3_2"] = true, ["3_3"] = true, ["4_2"] = true, ["4_3"] = true } }

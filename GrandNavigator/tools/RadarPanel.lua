@@ -1,5 +1,5 @@
 -- Grand Navigator radar settings window: a slider for each number the radar has (Radar.NUMBERS), a fade check box and a defaults button. Every change is
--- applied while the slider is dragged: the opacities at once, the zoom, size and detail after the short wait in Radar.SETTLE, so the radar can be watched while
+-- applied while the slider is dragged: the opacities at once, the zoom and size after the short wait in Radar.SETTLE, so the radar can be watched while
 -- it is tuned. Open it with /gn radar config or from the menu. It reads and writes the radar's settings only.
 
 local GN = GrandNavigator

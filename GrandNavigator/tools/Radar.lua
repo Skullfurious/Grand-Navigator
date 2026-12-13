@@ -1,29 +1,24 @@
--- Grand Navigator radar: a see-through map laid over the game view and kept centred on you, in the manner of Path of Exile's overlay map. It shows where you
--- can walk and where you cannot: the ground you cannot walk on is filled in one soft colour, its edge is drawn as a wall line, your route is drawn over it, and an
--- arrow marks you in the middle. North is up. Nothing in it can be clicked: the mouse goes through to the game.
---   /gn radar [on | off | config | scale N | alpha N | size N | fill N | walls N | slopes N | roads N | detail N | fade on|off | unlock | lock | reset]
--- THIS FILE KNOWS NOTHING OF NAVIGATION. It draws what a source gives it (Radar.SetSource; tools/RadarSource.lua is the one that reads the mesh, the floor and the
+-- Grand Navigator radar: a see-through map laid over the game view and kept centred on you, in the manner of Path of Exile's overlay map. It draws lines: the walls of
+-- the buildings you can be stopped by (doorways are gaps in them), the edge of the ground you cannot walk (a cliff, the water) and the contour lines of the ground. Your
+-- route is drawn over them, and an arrow marks you in the middle. North is up. Nothing in it can be clicked: the mouse goes through to the game.
+--   /gn radar [on | off | config | scale N | alpha N | size N | walls N | contours N | fade on|off | unlock | lock | reset]
+-- THIS FILE KNOWS NOTHING OF NAVIGATION. It draws what a source gives it (Radar.SetSource; tools/RadarSource.lua is the one that reads the atlas, the floor and the
 -- routes) and needs only the add-on's plumbing (jobs, saved options, the world frame). A source is a table of functions:
 --   Player()                              -> map, x, y, z   the player's place (z may be nil); nil map: nothing to draw
 --   Hidden()                              -> true while nothing should be drawn (combat, an instance, the world map open)
 --   Facing()                              -> radians        the way the player faces
---   Surface(map, x, y, z, R)              -> any value      what the walkable ground connected to the player is, within R yards; may yield (GN.Slice)
---   Walls(map, cx, cy, size, res, z, surface) -> { {x1, y1, x2, y2}, ... }   the wall segments of the square of `size` yards round (cx, cy), world yards, each wall
---                                          in one square only (a square owns the walls on its east and north sides); found at `res` yards a sample; may yield
---   Blocked(map, cx, cy, size, res, z, surface) -> blocked, steep   the ground in the square of `size` yards around (cx, cy) that cannot be walked, as
---                                          { {x0, y0, x1, y1}, ... } axis-aligned rectangles in world yards found at `res` yards a sample, and (second, optional)
---                                          the ground too steep to climb in the same form; may yield
---   Roads(map, cx, cy, size, res, z, surface) -> { {x0, y0, x1, y1}, ... }   optional: the painted road and the walked paths over the walkable ground of the same
---                                          square, as rectangles in world yards (a source without it draws none); may yield
+--   Lines(map, cx, cy, size, z)           -> { walls, edges, contours, index, dep }   the lines of the square of `size` yards round (cx, cy), each list holding
+--                                          segments { x1, y1, x2, y2 } in world yards, each segment in one square only: walls that stand in the way at height z,
+--                                          the edge of the ground that cannot be walked, the contour lines and every fifth of them; `dep` is true when the walls
+--                                          of the square depend on z (the radar then lays the square out again when you change floor); may yield (GN.Slice)
 --   Routes(map)                           -> { { points = { {x, y, ...}, ... }, color = {r, g, b} }, ... }   the routes to draw
 -- How it stays cheap. The world is cut into cells of Radar.CELL yards. A background job asks the source for each cell once (nearest to where you are heading
--- first, so cells are ready before they come into view) and lays it out on a frame of its own: rectangles for the fill, the roads and the steep ground, thin
--- rotated rectangles for the walls.
--- A finished cell is anchored, then shown at alpha 0 and fades in. Walking only moves one frame, by whole screen pixels; fill rectangles lie on whole pixels
--- and so do not shimmer as they slide. A soft round mask (media/radar_mask.tga, `fade`) fades everything toward the edge of the square. Only the route is
--- placed again as you move. Settings that change the cells (scale, size, detail, fill, walls, slopes or roads on or off) are applied after they have stopped changing for
--- Radar.SETTLE seconds, so a slider can be dragged and watched. Saved in GrandNavigatorDB.opts: radar, radarScale, radarAlpha, radarSize, radarFill,
--- radarWalls, radarDetail, radarFade, radarShatter, radarMark, radarAt; defaults are not saved.
+-- first, so cells are ready before they come into view) and lays it out on a frame of its own as thin rotated rectangles.
+-- A finished cell is anchored, then shown at alpha 0 and fades in. Walking only moves one frame, by whole screen pixels. A soft round mask (media/radar_mask.tga, `fade`)
+-- fades everything toward the edge of the square. Only the route is placed again as you move. Settings that change the cells (scale, size, walls or contours on or off)
+-- are applied after they have stopped changing for Radar.SETTLE seconds, so a slider can be dragged and watched; so is a change of floor of more than Radar.WALL_GAP
+-- yards where walls are drawn. Saved in GrandNavigatorDB.opts: radar, radarScale, radarAlpha, radarSize, radarWalls, radarContours, radarFade, radarShatter, radarMark,
+-- radarAt; defaults are not saved.
 -- The idea follows Path of Exile's overlay map; the code is written for this add-on.
 
 local GN = GrandNavigator
@@ -37,13 +32,13 @@ Radar.CELL = 64                  -- yards: the side of a cell
 Radar.AHEAD = 64                 -- yards beyond the edge of the view that cells are laid out, so they are ready before you get there
 Radar.MAX_YARDS = 230            -- cells further from you than this are never laid out
 Radar.MAX_CELLS = 64             -- cells kept at once; the nearest ones
-Radar.CELL_FILL, Radar.CELL_WALLS = 600, 400   -- rectangles and wall segments in one cell
+Radar.CELL_WALLS, Radar.CELL_LINES = 1500, 900   -- wall segments, and contour segments of each kind, in one cell
 Radar.LOOK_SECONDS = 3           -- cells are laid out in the order of their distance from where you will be in this many seconds
-Radar.REACH_YARDS = 40           -- the walkable ground is asked for again after you have walked this far from where it was asked for
 Radar.FADE_IN = 0.4              -- seconds a finished cell takes to fade in
 Radar.SETTLE = 0.3               -- seconds a setting that changes the cells must stay as it is before they are laid out again
 Radar.LOST_SECONDS = 2           -- the picture is kept this long when the client does not give the position
-Radar.FLOOR_GAP, Radar.FLOOR_SECONDS = 40, 1   -- another floor: this many yards of height away from the cells' height, this many seconds on end
+Radar.FLOOR_GAP, Radar.FLOOR_SECONDS = 40, 1   -- another floor (a cave under a hill): this many yards of height away from the cells' height, this many seconds on end
+Radar.WALL_GAP, Radar.WALL_SECONDS = 2.5, 0.5   -- where walls are drawn, the cells are laid out again for a height this far from theirs, once it has lasted this long
 Radar.RETRY_SECONDS = 5          -- a failed job is not started again for this long
 Radar.MAX_ROUTE = 400            -- route segments drawn
 Radar.PLACE_EVERY = 25           -- rectangles placed between two checks of the frame budget
@@ -56,13 +51,12 @@ Radar.GROW_YARDS = 160           -- yards a second that a new route grows outwar
 Radar.BEAD_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"   -- the round mask of a dot
 Radar.REBASE_YARDS = 2500        -- the fields hang from a point; when you are this far from it the point is moved to you
 Radar.DEFAULT_PLACE = { "CENTER", "CENTER", 0, 0 }
-Radar.COLOR = { 0.82, 0.93, 1 }  -- the fill: one solid colour
-Radar.WALL_COLOR = { 0.55, 0.82, 0.95 } -- the terrain lines: pale blue, drawn with the soft strip Radar.LINE
-Radar.SLOPE_COLOR = { 1, 0.72, 0.38 } -- ground too steep to climb: a warm tint, so it reads apart from the fill
-Radar.ROAD_COLOR = { 0.92, 0.8, 0.55 } -- the painted road and the walked paths: sand, so open ground shows where people go
+Radar.WALL_COLOR = { 0.55, 0.82, 0.95 } -- walls and the edge of the ground: pale blue, drawn with the soft strip Radar.LINE
+Radar.CONTOUR_COLOR = { 0.5, 0.78, 0.62 } -- contour lines: a soft green, so they read apart from the walls
 Radar.ROUTE_COLOR = { 1, 0.82, 0.22 } -- a route with no colour of its own
-Radar.WALL_PIXELS, Radar.ROUTE_PIXELS = 7, 3   -- widths in screen pixels (a terrain line is a bright core of about a third of it inside a glow)
-Radar.WALL_EXTEND = 1.5                        -- pixels a terrain line runs past each end, so the corners of a chain of lines are closed
+Radar.WALL_PIXELS, Radar.ROUTE_PIXELS = 7, 3   -- widths in screen pixels (a wall is a bright core of about a third of it inside a glow)
+Radar.CONTOUR_PIXELS, Radar.INDEX_PIXELS = 4, 5   -- the same for a contour line and for an index line
+Radar.WALL_EXTEND = 1.5                        -- pixels a line runs past each end, so the corners of a chain of lines are closed
 Radar.LINE = "Interface\\AddOns\\GrandNavigator\\media\\radar_line"
 Radar.MASK = "Interface\\AddOns\\GrandNavigator\\media\\radar_mask"
 -- The numbers a user can change: name -> { saved key, lowest, highest, default, decimals, step, label }. The settings window and the slash command read this.
@@ -72,19 +66,16 @@ Radar.NUMBERS = {
   alpha = { "radarAlpha", 0.1, 1, 1, 2, 0.05, "Terrain and route (all of it)" },
   route = { "radarRoute", 0.1, 1, 0.6, 2, 0.05, "Route and target" },
   routeSize = { "radarRouteSize", 0.4, 2, 0.7, 2, 0.05, "Route thickness and dots" },
-  fill = { "radarFill", 0, 1, 0.08, 2, 0.02, "Unwalkable fill (0 = off)" },
-  walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Terrain lines (0 = off)" },
-  slopes = { "radarSlopes", 0, 1, 0.1, 2, 0.05, "Steep slopes (0 = off)" },
-  roads = { "radarRoads", 0, 1, 0, 2, 0.05, "Roads and paths (0 = off)" },
+  walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Walls and ground edges (0 = off)" },
+  contours = { "radarContours", 0, 1, 0.35, 2, 0.05, "Contour lines (0 = off)" },
   icons = { "radarIcons", 0, 1, 0.8, 2, 0.05, "Quest and service icons (0 = off)" },
   labels = { "radarLabels", 0, 1, 0.55, 2, 0.05, "Names beside the icons (0 = off)" },
   player = { "radarPlayer", 0, 1, 0.7, 2, 0.05, "Your arrow" },
-  detail = { "radarDetail", 1, 4, 1, 1, 0.5, "Fill detail (yards a sample)" },
   arrow = { "radarArrow", 16, 120, 46, 0, 2, "Your arrow (pixels)" },
   cone = { "radarCone", 0, 1, 0.55, 2, 0.05, "Cone of vision (0 = off)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "walls", "fill", "slopes", "roads", "icons", "labels", "player", "arrow", "cone", "detail", "decay" }
+Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "walls", "contours", "icons", "labels", "player", "arrow", "cone", "decay" }
 Radar.CONE_YARDS = 30             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
 Radar.RIM = 1.3                  -- the black outline behind your arrow is this much larger than it
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
@@ -128,11 +119,8 @@ function Radar.RouteSize() return Radar.Get("routeSize") end
 function Radar.IconAlpha() return Radar.Get("icons") end
 function Radar.LabelAlpha() return Radar.Get("labels") end
 function Radar.PlayerAlpha() return Radar.Get("player") end
-function Radar.Fill() return Radar.Get("fill") end
 function Radar.Walls() return Radar.Get("walls") end
-function Radar.Detail() return Radar.Get("detail") end
-function Radar.Slopes() return Radar.Get("slopes") end
-function Radar.Roads() return Radar.Get("roads") end
+function Radar.Contours() return Radar.Get("contours") end
 function Radar.Decay() return Radar.Get("decay") end
 function Radar.Cone() return Radar.Get("cone") end
 function Radar.Arrow() return floor(Radar.Get("arrow") + 0.5) end
@@ -229,7 +217,7 @@ function Radar.Snap(v, pixel)
 end
 
 -- The source ----------------------------------------------------------------------------------------------------------------------------
-local REQUIRED = { "Player", "Hidden", "Facing", "Surface", "Walls", "Blocked", "Routes" }
+local REQUIRED = { "Player", "Hidden", "Facing", "Lines", "Routes" }
 -- Gives the radar the source it draws from (see the top of this file). Returns true, or false and the name of the function it lacks.
 function Radar.SetSource(src)
   if type(src) ~= "table" then return false, "not a table" end
@@ -245,11 +233,10 @@ end
 local frame, world, driver
 local worlds = {}          -- the two world frames: one is shown while the other is laid out for new settings
 local old                -- while new settings are laid out: the generation still shown { cells, world, state, slid }
-local cells = {}             -- key -> cell { field, fillF, wallF, fills, walls, ix, iy, cx, cy, ready, fade, building }
+local cells = {}             -- key -> cell { field, wallF, conF, idxF, walls, cons, idx, ix, iy, cx, cy, ready, fade, building, dep }
 local free = {}              -- cells given back, with their frames and textures kept
 local wanted, wantedSet, wantedAt = {}, {}, nil
 local state = {}             -- what the cells are for: map, key, z, scale, and where the fields hang from (ox, oy)
-local epoch                  -- the walkable ground: { map, x, y, surface }
 local job, failedAt
 local routePool = { n = 0, tex = {} }
 local leadPool = { n = 0, tex = {} }   -- the first leg of each route, from you to its second point, placed again every frame
@@ -271,7 +258,7 @@ local last                   -- the last position seen
 local vx, vy = 0, 0          -- yards a second
 local slid                   -- where the world frame was put last: { x, y }
 local pixelSize, pixelAge = nil, 0
-local lost, zAway = 0, 0   -- seconds without a position; seconds away from the cells' height
+local lost, zAway, wallAway = 0, 0, 0   -- seconds without a position; seconds away from the cells' height; seconds away from it where walls are drawn
 local pending                -- { key, since }: a key the cells are not laid out for yet
 local counts = { textures = 0, masked = 0 }
 local leaving            -- the shatter in progress: { t = seconds so far, dur = seconds in all }
@@ -344,15 +331,6 @@ local function trim(pool, n)
     if t.on then t:Hide(); t.on = false end
   end
   pool.n = min(pool.n, n)
-end
--- An axis-aligned rectangle from (x0, y0) to (x1, y1), in pixels from the pool's anchor, on whole pixels. Nothing placed for one less than a pixel across.
-local function rect(pool, x0, y0, x1, y1, u)
-  local ax, ay, bx, by = Radar.Snap(min(x0, x1), u), Radar.Snap(min(y0, y1), u), Radar.Snap(max(x0, x1), u), Radar.Snap(max(y0, y1), u)
-  if bx <= ax or by <= ay or pool.n >= pool.max then return end
-  local t = texture(pool)
-  t:SetRotation(0)
-  t:SetSize(bx - ax, by - ay)
-  t:SetPoint("BOTTOMLEFT", pool.anchor, "CENTER", ax, ay)
 end
 -- A segment from (x0, y0) to (x1, y1) as a thin rectangle `px` pixels wide turned to lie along it, in pixels from the pool's anchor; `ext` pixels longer at each end.
 local function segment(pool, x0, y0, x1, y1, px, u, ext)
@@ -447,9 +425,9 @@ local function reset()
     old.world:Hide()
     old = nil
   end
-  wanted, wantedSet, wantedAt, epoch, slid, pending = {}, {}, nil, nil, nil, nil
+  wanted, wantedSet, wantedAt, slid, pending = {}, {}, nil, nil, nil
   state.map, state.key, state.z, state.ox, state.oy = nil, nil, nil, nil, nil
-  zAway = 0
+  zAway, wallAway = 0, 0
 end
 local function acquire()
   local cell = table.remove(free)
@@ -457,13 +435,12 @@ local function acquire()
   local field = CreateFrame("Frame", nil, world)
   field:SetSize(1, 1)
   field:Hide()
-  local fillF, roadF, slopeF, wallF = CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field)
-  for _, f in ipairs({ fillF, roadF, slopeF, wallF }) do f:SetSize(1, 1); f:SetPoint("CENTER", field, "CENTER", 0, 0) end
+  local wallF, conF, idxF = CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field), CreateFrame("Frame", nil, field)
+  for _, f in ipairs({ conF, idxF, wallF }) do f:SetSize(1, 1); f:SetPoint("CENTER", field, "CENTER", 0, 0) end -- the walls lie over the contour lines
   return {
-    field = field, fillF = fillF, roadF = roadF, slopeF = slopeF, wallF = wallF,
-    roads = { n = 0, tex = {}, parent = roadF, anchor = field, max = Radar.CELL_FILL, color = Radar.ROAD_COLOR },
-    slopes = { n = 0, tex = {}, parent = slopeF, anchor = field, max = Radar.CELL_FILL, color = Radar.SLOPE_COLOR },
-    fills = { n = 0, tex = {}, parent = fillF, anchor = field, max = Radar.CELL_FILL, color = Radar.COLOR },
+    field = field, wallF = wallF, conF = conF, idxF = idxF,
+    cons = { n = 0, tex = {}, parent = conF, anchor = field, max = Radar.CELL_LINES, color = Radar.CONTOUR_COLOR, file = Radar.LINE },
+    idx = { n = 0, tex = {}, parent = idxF, anchor = field, max = Radar.CELL_LINES, color = Radar.CONTOUR_COLOR, file = Radar.LINE },
     walls = { n = 0, tex = {}, parent = wallF, anchor = field, max = Radar.CELL_WALLS, color = Radar.WALL_COLOR, file = Radar.LINE },
   }
 end
@@ -480,67 +457,36 @@ end
 
 -- The key the cells are valid for: what they were laid out with.
 function Radar.Key()
-  return Radar.Scale() .. "|" .. Radar.Size() .. "|" .. Radar.Detail() .. "|" .. (Radar.Fill() > 0 and "f" or "-") .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Slopes() > 0 and "s" or "-") .. (Radar.Roads() > 0 and "r" or "-")
+  return Radar.Scale() .. "|" .. Radar.Size() .. "|" .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Contours() > 0 and "c" or "-")
 end
 
--- Job step: asks the source for the walkable ground again when the player has walked away from where it was asked for.
-local function ensureReach(src, map, rw)
-  local px, py = state.px, state.py
-  rw = min(rw, Radar.MAX_YARDS) + Radar.REACH_YARDS + 30 -- cells beyond MAX_YARDS are never laid out, so the ground is not asked for further
-  if epoch and epoch.map == map and epoch.rw >= rw and sqrt((epoch.x - px) ^ 2 + (epoch.y - py) ^ 2) <= Radar.REACH_YARDS then return end
-  if state.cz then state.z = state.cz end -- the height the walkable ground is found from follows you
-  epoch = { map = map, x = px, y = py, rw = rw, surface = src.Surface(map, px, py, state.z, rw) }
-end
-
--- Job step: lays out one cell from the source, a few rectangles at a time.
-local function buildCell(src, cell, map)
-  local C, scale, u = Radar.CELL, state.scale, pixel()
-  local detail = Radar.Detail()
-  local cx, cy = cell.cx, cell.cy
-  local rects, steep = {}, {}
-  if Radar.Fill() > 0 or Radar.Slopes() > 0 then rects, steep = src.Blocked(map, cx, cy, C, detail, state.z, epoch.surface) end
-  if Radar.Fill() <= 0 or type(rects) ~= "table" then rects = {} end
-  if Radar.Slopes() <= 0 or type(steep) ~= "table" then steep = {} end
-  local fills = cell.fills
-  fills.n = 0
-  for i, r in ipairs(rects) do
-    local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale)
-    local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale)
-    if ax and bx then rect(fills, ax, ay, bx, by, u) end
-    if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
-  end
-  trim(fills, fills.n)
-  local slopes = cell.slopes
-  slopes.n = 0
-  for i, r in ipairs(steep) do
-    local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale)
-    local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale)
-    if ax and bx then rect(slopes, ax, ay, bx, by, u) end
-    if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
-  end
-  trim(slopes, slopes.n)
-  local roads = cell.roads
-  roads.n = 0
-  if Radar.Roads() > 0 and src.Roads then
-    local list = src.Roads(map, cx, cy, C, detail, state.z, epoch.surface)
-    for i, r in ipairs(type(list) == "table" and list or {}) do
-      local ax, ay = Radar.Project(r[1] - cx, r[2] - cy, scale)
-      local bx, by = Radar.Project(r[3] - cx, r[4] - cy, scale)
-      if ax and bx then rect(roads, ax, ay, bx, by, u) end
-      if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
-    end
-  end
-  trim(roads, roads.n)
-  local edges = Radar.Walls() > 0 and src.Walls(map, cx, cy, C, detail, state.z, epoch.surface) or {}
-  local walls = cell.walls
-  walls.n = 0
-  for i, e in ipairs(edges) do
+-- Lays the segments of a list out in a pool, in pixels from the cell's middle; with `keep` after what the pool holds already. Yields through GN.Slice.
+local function lay(pool, list, cx, cy, scale, px, u, keep)
+  if not keep then pool.n = 0 end
+  for i, e in ipairs(list) do
     local ax, ay = Radar.Project(e[1] - cx, e[2] - cy, scale)
     local bx, by = Radar.Project(e[3] - cx, e[4] - cy, scale)
-    if ax and bx then segment(walls, ax, ay, bx, by, Radar.WALL_PIXELS, u, Radar.WALL_EXTEND) end
+    if ax and bx then segment(pool, ax, ay, bx, by, px, u, Radar.WALL_EXTEND) end
     if i % Radar.PLACE_EVERY == 0 then GN.Slice() end
   end
-  trim(walls, walls.n)
+end
+
+-- Job step: lays out one cell from the source, a few segments at a time.
+local function buildCell(src, cell, map)
+  local C, scale, u = Radar.CELL, state.scale, pixel()
+  local cx, cy = cell.cx, cell.cy
+  local walls, contours = Radar.Walls() > 0, Radar.Contours() > 0
+  local lines = (walls or contours) and src.Lines(map, cx, cy, C, state.z) or {}
+  if type(lines) ~= "table" then lines = {} end
+  local none = {}
+  cell.dep = lines.dep == true
+  lay(cell.walls, walls and lines.walls or none, cx, cy, scale, Radar.WALL_PIXELS, u)
+  lay(cell.walls, walls and lines.edges or none, cx, cy, scale, Radar.WALL_PIXELS, u, true)
+  trim(cell.walls, cell.walls.n)
+  lay(cell.cons, contours and lines.contours or none, cx, cy, scale, Radar.CONTOUR_PIXELS, u)
+  trim(cell.cons, cell.cons.n)
+  lay(cell.idx, contours and lines.index or none, cx, cy, scale, Radar.INDEX_PIXELS, u)
+  trim(cell.idx, cell.idx.n)
 end
 
 -- Puts a world frame where the player's position puts it and scales it to the zoom now; `memo` is what it was last given. Returns the new memo.
@@ -570,7 +516,6 @@ local function runCells(src, map)
       end
     end
     if not pick then return end
-    ensureReach(src, map, Radar.Visible(Radar.Size(), state.scale) + Radar.CELL + Radar.AHEAD)
     local cell = cells[pick.key]
     if not cell then
       cell = acquire()
@@ -584,10 +529,9 @@ local function runCells(src, map)
       anchorCell(cell)
       cell.ready, cell.fade = true, old and 1 or 0 -- a generation laid out behind the shown one appears whole, at the swap
       cell.field:SetAlpha(cell.fade)
-      cell.fillF:SetAlpha(Radar.Fill())
-      cell.roadF:SetAlpha(Radar.Roads())
-      cell.slopeF:SetAlpha(Radar.Slopes())
       cell.wallF:SetAlpha(Radar.Walls())
+      cell.conF:SetAlpha(Radar.Contours())
+      cell.idxF:SetAlpha(min(1, Radar.Contours() * 1.8))
       cell.field:Show()
     else
       cells[pick.key] = nil
@@ -608,7 +552,7 @@ local function beginSwap()
     world = worlds[old.world == worlds[1] and 2 or 1]
     world:Hide()
   end
-  wanted, wantedSet, wantedAt, epoch, slid, pending = {}, {}, nil, nil, nil, nil
+  wanted, wantedSet, wantedAt, slid, pending = {}, {}, nil, nil, nil
 end
 -- Ends a swap: with `keep` the new layout is shown and the old one given back; without it the new layout is dropped and the old one is the one in use again.
 local function endSwap(keep)
@@ -623,7 +567,7 @@ local function endSwap(keep)
     for key, cell in pairs(cells) do release(cell); cells[key] = nil end
     world:Hide()
     cells, world, state, slid = gone.cells, gone.world, gone.state, gone.slid
-    wanted, wantedSet, wantedAt, epoch, pending = {}, {}, nil, nil, nil
+    wanted, wantedSet, wantedAt, pending = {}, {}, nil, nil
   end
   old = nil
 end
@@ -692,7 +636,7 @@ local function stepLeave(step)
   if t >= dur then finishLeave() end
 end
 
--- Applies the settings that act at once: the size, the opacity of everything, of the fill and of the walls (the cells are asked again when a setting that changes
+-- Applies the settings that act at once: the size, the opacity of everything, of the walls and of the contour lines (the cells are asked again when a setting that changes
 -- them has settled: see the loop). Called whenever a setting changes.
 function Radar.ApplyLive()
   if not frame then return end
@@ -714,10 +658,9 @@ function Radar.ApplyLive()
   frame:SetShown(want or leaving ~= nil)
   for _, list in ipairs({ cells, old and old.cells or {} }) do
     for _, cell in pairs(list) do
-      cell.fillF:SetAlpha(Radar.Fill())
-      cell.roadF:SetAlpha(Radar.Roads())
-      cell.slopeF:SetAlpha(Radar.Slopes())
       cell.wallF:SetAlpha(Radar.Walls())
+      cell.conF:SetAlpha(Radar.Contours())
+      cell.idxF:SetAlpha(min(1, Radar.Contours() * 1.8))
     end
   end
   frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
@@ -744,9 +687,8 @@ function Radar.ApplyFade()
   if not frame then return end
   for _, list in ipairs({ cells, free, old and old.cells or {} }) do
     for _, cell in pairs(list) do
-      for _, t in ipairs(cell.fills.tex) do mask(t) end
-      for _, t in ipairs(cell.roads.tex) do mask(t) end
-      for _, t in ipairs(cell.slopes.tex) do mask(t) end
+      for _, t in ipairs(cell.cons.tex) do mask(t) end
+      for _, t in ipairs(cell.idx.tex) do mask(t) end
       for _, t in ipairs(cell.walls.tex) do mask(t) end
     end
   end
@@ -1123,6 +1065,13 @@ local function update(dt)
     pending.since = pending.since + step
     relay = pending.since >= Radar.SETTLE
   end
+  -- a change of floor where walls are drawn: the walls that stand in the way are other ones, so the cells are laid out again behind what is shown
+  local moved = false
+  if not over and z and state.z and abs(z - state.z) > Radar.WALL_GAP then
+    for _, cell in pairs(cells) do if cell.ready and cell.dep then moved = true break end end
+  end
+  wallAway = moved and wallAway + step or 0
+  if wallAway >= Radar.WALL_SECONDS then relay, wallAway = true, 0 end
   if over or not state.key then
     reset()
   elseif relay then
@@ -1200,11 +1149,11 @@ local function update(dt)
   if Radar.Marks then Radar.Marks.Update(map, wx, wy, step, u) end
 end
 
--- How many fill rectangles and wall segments are on the screen, how many route segments, how many cells are ready, and how many textures are masked of all made
+-- How many contour segments and wall segments are on the screen, how many route segments, how many cells are ready, and how many textures are masked of all made
 -- (the tests and /gn info read it).
 function Radar.Drawn()
   local fills, walls, ready = 0, 0, 0
-  for _, cell in pairs(old and old.cells or cells) do if cell.ready then fills = fills + cell.fills.n + cell.slopes.n + cell.roads.n; walls = walls + cell.walls.n; ready = ready + 1 end end
+  for _, cell in pairs(old and old.cells or cells) do if cell.ready then fills = fills + cell.cons.n + cell.idx.n; walls = walls + cell.walls.n; ready = ready + 1 end end
   return fills, walls, routePool.n + leadPool.n + routeBeads.n + leadBeads.n, ready, counts.masked, counts.textures
 end
 

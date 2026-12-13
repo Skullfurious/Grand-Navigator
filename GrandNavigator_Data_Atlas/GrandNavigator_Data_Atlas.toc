@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Grand Navigator Atlas
+## Group: GrandNavigator
+## Category: Grand Navigator
+## Notes: Walls, contour lines and ground edges for the radar of Grand Navigator (12 tiles), loaded when the radar needs them. Generated offline; do not edit.
+## Author: skullfurious
+## Version: 0.1.0
+## LoadOnDemand: 1
+## Dependencies: GrandNavigator
+
+Block.lua

@@ -223,27 +223,42 @@ def("data", "tile decode", function(t)
   t.check(bad == 0, "link edges lie on both polygons and the edge height is about the mean of its ends", format("%d bad of %d links (%d inside the tile)", bad, checked, nearTile))
 end)
 
-def("data", "floor plan: cells, floors and the height rule come out of the baked Stormwind tiles", function(t)
-  local P = GN.Plan
-  forgetErrors(t, "plan")
+def("data", "atlas: walls, ground edges and contour lines come out of the baked Stormwind tiles", function(t)
+  local A = GN.Atlas
+  forgetErrors(t, "atlas")
   quiet(t)
-  if not t.check(P and P.Has(0, -8830, 630), "the plan has the Trade District") then return end
-  t.check(not P.Has(0, 30000, 30000) and not P.Has(5, -8830, 630) and not P.Has(0, 0 / 0, 1) and P.At(0, 1e308, 1e308, 0) == nil, "no plan where none was baked, on another map or for a bad point")
-  t.check(P.At(0, -9023.5, 512.5, nil) == 1 and P.At(0, -9023.5, 521.5, nil) == 2, "a plain cell is walkable (1) or steep (2) at any height")
-  t.check(P.At(0, -8959.5, 552.5, 81) == 1 and P.At(0, -8959.5, 552.5, 95) == 0, "a covered floor 14 yards below the player is hidden, and shown to a player at its own height")
-  t.check(P.At(0, -8959.5, 651.5, 87.5) == 2, "a steep floor is drawn steep")
-  t.check(P.At(0, -8978.5, 632.5, 100) == 1 and P.At(0, -8978.5, 632.5, 143) == 1 and P.At(0, -8978.5, 632.5, nil) == 1, "a cell with two open floors shows the one nearest the player, the highest without a height")
-  local blk = P.Block(0, -140, 9)
-  t.check(blk and #P.Resolve(blk, 95) == 4096 and P.Resolve(blk, 95) == P.Resolve(blk, 95), "a block resolves to 4096 cells, and the answer for one height is kept")
-  t.check(P.Resolve(nil, 1) == P.Resolve({}, 1) and P.Resolve(blk, 0 / 0) == P.Resolve(blk, nil), "bad blocks give nothing and a bad height is no height")
-  -- data that cannot be decoded is reported and ignored, never thrown
-  local before = P.stats.bad
-  P.regions[99] = { prefix = "Nowhere_", size = 12, blocks = { ["2_2"] = true } }
-  t.cleanup(function() P.regions[99] = nil end)
-  t.check(P.Register(99, { tiles = { ["31_31"] = "!!!", ["31_30"] = "AQAQAgNhYmM=" } }) and not P.Register(0 / 0, {}) and not P.Register(99, "x") and not P.Register(99, { tiles = 5 }), "a registration is taken only with a map number and a table of tiles")
-  t.check(P.At(99, 10, 10, 0) == nil and P.At(99, 10, 550, 0) == nil, "a tile that will not unpack and a block that will not decode give no cell")
-  t.check(P.stats.bad == before + 1, "the block that would not decode is counted", P.stats.bad - before)
-  t.cleanup(function() P.Clear() end)
+  if not t.check(A and A.Has(0, -8830, 630), "the atlas has the Trade District") then return end
+  t.check(not A.Has(0, 30000, 30000) and not A.Has(5, -8830, 630) and not A.Has(0, 0 / 0, 1), "no atlas where none was baked, on another map or for a bad point")
+  local bx, by = math.floor(-8830 / 64), math.floor(630 / 64)
+  local b = A.Block(0, bx, by)
+  if not t.check(b and b.nw > 20 and #b.w == b.nw * 6, "the block has walls, six numbers each", b and tostring(b.nw) or "none") then return end
+  local x0, y0, bad = bx * 64, by * 64, 0
+  for i = 1, b.nw do
+    local k = i * 6
+    local w = b.w
+    if w[k - 5] < x0 - 0.01 or w[k - 5] > x0 + 64.01 or w[k - 3] < x0 - 0.01 or w[k - 3] > x0 + 64.01 or w[k - 4] < y0 - 0.01 or w[k - 4] > y0 + 64.01 or w[k - 2] < y0 - 0.01 or w[k - 2] > y0 + 64.01 or w[k] <= w[k - 1] then bad = bad + 1 end
+  end
+  t.check(bad == 0, "every wall lies inside its block and stands some height", bad .. " of " .. b.nw)
+  local lineBad = 0
+  for _, list in ipairs({ b.contours, b.edges }) do
+    for _, line in ipairs(list) do
+      if line.n < 2 or #line ~= line.n * 2 then lineBad = lineBad + 1 end
+      for k = 1, line.n do
+        if line[2 * k - 1] < x0 - 0.01 or line[2 * k - 1] > x0 + 64.01 or line[2 * k] < y0 - 0.01 or line[2 * k] > y0 + 64.01 then lineBad = lineBad + 1 end
+      end
+    end
+  end
+  t.check(lineBad == 0, "every contour line and edge has its points inside its block", tostring(lineBad))
+  local n0 = A.stats.blocks
+  A.Clear()
+  local again = A.Block(0, bx, by)
+  t.check(again and again.nw == b.nw and A.stats.blocks == n0 + 1, "a block is decoded again after the cache is cleared, the same")
+  t.check(A.Register(0, { tiles = {} }) == true and A.Register("x", {}) == false and A.Register(0, 5) == false and A.Register(0, { tiles = 5 }) == false, "registering takes a map and a table of tiles")
+  local saved = A.regions[0].tiles["48_30"]
+  A.regions[0].tiles["99_99"] = true
+  t.check(A.Block(0, math.floor((-31 * 1600 / 3 - 800) / 64), 0) == nil, "a block outside the tiles has no data")
+  A.regions[0].tiles["99_99"] = nil
+  A.regions[0].tiles["48_30"] = saved
 end)
 
 def("data", "bridges: a thin polygon joins the two polygons either side of a gap, and a bridge for changed data is left out", function(t)
@@ -3664,7 +3679,7 @@ def("options", "hostile input: the public API answers bad values without an erro
   for _, v in ipairs(HOSTILE) do pcall(API.On, v, v); pcall(API.Off, v) end
 end)
 
-def("options", "radar: settings are clamped and saved, the maths is the minimap's, the source is checked, and the fill and walls come from the player's surface", function(t)
+def("options", "radar: settings are clamped and saved, the maths is the minimap's, the source is checked, and the walls follow the player's height", function(t)
   quiet(t)
   local R, opts = GN.Radar, GN.DB().opts
   local snapshot = {}
@@ -3673,16 +3688,16 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
   opts.radar, opts.radarFade, opts.radarShatter, opts.radarMark = nil, nil, nil, nil
-  t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.08 and R.Walls() == 0.9 and R.Detail() == 1 and R.Slopes() == 0.1 and R.Roads() == 0 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, fill 0.08, walls 0.9, slopes 0.1, roads 0, detail 1, arrow 46, cone 0.55")
+  t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Walls() == 0.9 and R.Contours() == 0.35 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, walls 0.9, contours 0.35, arrow 46, cone 0.55")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
   t.check(R.Set("scale", 2) == 2 and opts.radarScale == nil, "the default is not saved")
-  t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("detail", 1.26) == 1.3, "a number is rounded to the decimals its setting has")
+  t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("contours", 0.126) == 0.13, "a number is rounded to the decimals its setting has")
   t.check(not R.Set("scale", "big") and not R.Set("alpha", 0 / 0) and not R.Set("size", {}) and not R.Set("style", 1) and not R.Set(5, 5) and not R.Set(nil, nil), "a bad value or name is refused")
-  opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarFill = "x", 5, 3, -1
-  t.check(R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Fill() == 0.08, "a damaged saved value gives the default")
-  R.Set("fill", 0.8)
+  opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarContours = "x", 5, 3, -1
+  t.check(R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Contours() == 0.35, "a damaged saved value gives the default")
+  R.Set("contours", 0.8)
   R.Defaults()
-  t.check(opts.radarFill == nil and opts.radarScale == nil and R.Fill() == 0.08, "the defaults button puts every number back")
+  t.check(opts.radarContours == nil and opts.radarScale == nil and R.Contours() == 0.35, "the defaults button puts every number back")
   t.check(R.RouteAlpha() == 0.6 and R.RouteSize() == 0.7 and R.Set("route", 5) == 1 and R.Set("routeSize", 0) == 0.4 and R.Set("route", "x") == false, "the route has its own opacity and thickness, clamped")
   R.Defaults()
   t.check(R.IconAlpha() == 0.8 and R.LabelAlpha() == 0.55 and R.PlayerAlpha() == 0.7, "icons, names and your arrow each have an opacity of their own")
@@ -3700,11 +3715,11 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "2|650|1|fws-" and R.Set("fill", 0) == 0 and R.Key() == "2|650|1|-ws-" and R.Set("slopes", 0) == 0 and R.Key() == "2|650|1|-w--" and R.Set("roads", 0.2) == 0.2 and R.Key() == "2|650|1|-w-r" and R.Set("detail", 3) == 3 and R.Key() == "2|650|3|-w-r", "the cells' key follows what changes them")
+  t.check(R.Key() == "2|650|wc" and R.Set("contours", 0) == 0 and R.Key() == "2|650|w-" and R.Set("walls", 0) == 0 and R.Key() == "2|650|--" and R.Set("contours", 0.2) == 0.2 and R.Key() == "2|650|-c" and R.Set("scale", 3) == 3 and R.Key() == "3|650|-c", "the cells' key follows what changes them")
   R.Defaults()
   t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
   local fake = {}
-  for _, name in ipairs({ "Player", "Hidden", "Facing", "Surface", "Walls", "Blocked", "Routes" }) do fake[name] = function() end end
+  for _, name in ipairs({ "Player", "Hidden", "Facing", "Lines", "Routes" }) do fake[name] = function() end end
   t.check(R.SetSource(fake) == true and R.source == fake, "a complete source is taken")
   local x, y = R.Project(10, 0, 2)
   local mx, my = GN.Overlay.MiniFromOffset(10, 0, 0, 1, 2, 2)
@@ -3726,128 +3741,32 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   for _, bad in ipairs({ 5, true, {}, "Classic", "" }) do R.SetMarkStyle("classic"); R.SetMarkStyle(bad); t.check(R.MarkStyle() == "classic", "a mark style that is not one of the two changes nothing", tostring(bad)) end
   R.SetMarkStyle(nil); t.check(R.MarkStyle() == "classic", "no style changes nothing"); R.SetMarkStyle("pirate")
   t.check(R.ValidPlace({ "CENTER", "CENTER", 10, -20 }) and not R.ValidPlace({ "NOWHERE", "CENTER", 0, 0 }) and not R.ValidPlace({ "CENTER", "CENTER", 0 / 0, 0 }), "a saved place is checked")
-  -- Rects: runs of blocked samples joined into rectangles, whose corners are the same numbers where they meet
+  -- the lines of a cell come from the atlas: Stormwind, the Trade District
   local S = GN.RadarSource
-  local grid = { { [2] = true, [3] = true }, { [2] = true, [3] = true }, { [3] = true }, {} }
-  local rects = S.Rects(grid, 4, 2, 100, 200)
-  local area = 0
-  for _, r in ipairs(rects) do area = area + (r[3] - r[1]) * (r[4] - r[2]) end
-  t.check(#rects == 2 and area == 5 * 4, "an L of five samples is two rectangles covering exactly five samples", #rects .. " rectangles, area " .. area)
-  t.check(#S.Rects({}, 0, 2, 0, 0) == 0 and #S.Rects({ { true } }, 1, 2, 0, 0) == 1, "an empty grid gives none, one sample gives one")
-  -- Outline: the wall of a grid of samples (island, hole, open ground, specks, edge ownership, one wall across two squares)
-  local function gridOf(n, f)
-    local g = {}
-    for i = 1, n + 1 do
-      g[i] = {}
-      for j = 1, n + 1 do if f(i, j) then g[i][j] = 1 end end
-    end
-    return g
-  end
-  local function perimeter(list)
-    local sum = 0
-    for _, e in ipairs(list) do sum = sum + math.sqrt((e[3] - e[1]) ^ 2 + (e[4] - e[2]) ^ 2) end
-    return sum
-  end
-  local island = S.Outline(gridOf(20, function(i, j) return i >= 5 and i <= 14 and j >= 5 and j <= 14 end), 20, 2, 100, 200)
-  t.check(#island == 4 and math.abs(perimeter(island) - 80) < 0.01, "an island of ten by ten samples has a wall of four lines, 80 yards round", #island .. " lines, " .. perimeter(island) .. " yards")
-  local hole = S.Outline(gridOf(20, function(i, j) return not (i >= 5 and i <= 14 and j >= 5 and j <= 14) end), 20, 2, 100, 200)
-  t.check(#hole == 4 and math.abs(perimeter(hole) - 80) < 0.01, "a hole in open ground has the same wall", #hole .. " lines")
-  t.check(#S.Outline(gridOf(20, function() return true end), 20, 2, 0, 0) == 0 and #S.Outline(gridOf(20, function() return false end), 20, 2, 0, 0) == 0, "open ground and empty ground have no wall inside the square")
-  t.check(#S.Outline(gridOf(20, function(i, j) return i == 7 and j == 7 end), 20, 2, 0, 0) == 0 and #S.Outline(gridOf(20, function(i, j) return (i == 7 or i == 8) and j == 7 end), 20, 2, 0, 0) == 0, "a speck of one or two samples is left out")
-  t.check(#S.Outline(gridOf(20, function(i, j) return i >= 7 and i <= 9 and j >= 7 and j <= 9 end), 20, 2, 0, 0) == 0, "an island of three by three samples (12 round) is left out too")
-  t.check(#S.Outline(gridOf(20, function(i, j) return i >= 7 and i <= 10 and j >= 7 and j <= 10 end), 20, 2, 0, 0) == 4, "an island of four by four samples is kept")
-  local east = S.Outline(gridOf(20, function(i) return i >= 10 end), 20, 2, 0, 0)
-  t.check(#east == 1 and math.abs(east[1][1] - 18) < 0.01 and math.abs(east[1][3] - 18) < 0.01 and math.abs(perimeter(east) - 40) < 0.01, "ground on the east half has one straight wall along its western side", #east .. " lines")
-  t.check(#S.Outline(gridOf(20, function(i) return i == 21 end), 20, 2, 0, 0) == 1 and #S.Outline(gridOf(20, function(i) return i == 1 end), 20, 2, 0, 0) == 1, "the edge on the east side of a square belongs to it, the one on its west side to the square beside it", "")
-  local stairs = S.Outline(gridOf(24, function(i, j) return j <= i end), 24, 1, 0, 0)
-  t.check(#stairs <= 3, "a staircase of one sample a step is one straight line, not a step each", #stairs .. " lines")
-  local function disc(x0, y0, n)
-    return S.Outline(gridOf(n, function(i, j)
-      local wx, wy = x0 + (i - 0.5), y0 + (j - 0.5)
-      return wx * wx + wy * wy <= 25 * 25
-    end), n, 1, x0, y0)
-  end
-  local whole = perimeter(disc(-32, -32, 64))
-  local parts = perimeter(disc(-32, -32, 32)) + perimeter(disc(0, -32, 32)) + perimeter(disc(-32, 0, 32)) + perimeter(disc(0, 0, 32))
-  t.check(math.abs(parts - whole) / whole < 0.03 and whole > 140, "a wall that crosses the border of four squares comes out whole: the same length as from one square", format("%.1f against %.1f yards", parts, whole))
-  t.check(#S.Outline(nil, 20, 2, 0, 0) == 0 and #S.Outline({}, 20, 2, 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 0 / 0, 2, 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 4, 0, 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 4, 2, 0 / 0, 0) == 0 and #S.Outline(gridOf(4, function() return true end), 1000, 2, 0, 0) == 0, "bad grids and numbers give no wall")
-  -- Blocked: Stranglethorn Vale, Kurzen's Compound: the square round the player, the ground not on the connected surface
-  local surf = S.Surface(0, -11529.7, -672.3, 33.4, 140)
-  local _, _, mx, my = R.CellOf(-11529.7, -672.3)
-  local blocked = S.Blocked(0, mx, my, R.CELL, 2, 33.4, surf)
-  local covers = false
-  for _, r in ipairs(blocked) do if -11529.7 >= r[1] and -11529.7 < r[3] and -672.3 >= r[2] and -672.3 < r[4] then covers = true end end
-  t.check(type(surf) == "table" and #blocked > 0 and #blocked <= R.CELL_FILL and not covers, "the cell has unwalkable rectangles and none covers the player", #blocked .. " rectangles")
-  local _, steepRects = S.Blocked(0, mx, my, R.CELL, 2, 33.4, surf)
-  t.check(type(steepRects) == "table", "the steep ground comes back as a second list")
-  local cellWalls = S.Walls(0, mx, my, R.CELL, 2, 33.4, surf)
-  -- the same square where the floor plan has been baked (Stormwind, the Trade District): the plan answers, the mesh is not asked, and the street the player stands on is open
-  local wasEnabled = GN.Plan.ENABLED
-  GN.Plan.ENABLED = true
-  t.cleanup(function() GN.Plan.ENABLED = wasEnabled end)
-  local psurf = S.Surface(0, -8830, 630, 94.6, 140)
-  t.check(type(psurf) == "table" and psurf.plan == true and not psurf.set, "where the plan has data the surface is the plan")
-  local savedRegion = GN.Plan.regions[0]
-  GN.Plan.regions[0] = nil
-  GN.Plan.Clear()
-  t.cleanup(function() GN.Plan.regions[0] = savedRegion; GN.Plan.Clear() end)
-  local msurf = S.Surface(0, -11529.7, -672.3, 33.4, 140)
-  t.check(type(msurf) == "table" and not msurf.plan and msurf.set, "where the plan has no data the surface is the mesh's")
-  GN.Plan.regions[0] = savedRegion
-  GN.Plan.Clear()
-  local _, _, px, py = R.CellOf(-8830, 630)
-  local pblocked, psteep = S.Blocked(0, px, py, R.CELL, 2, 94.6, psurf)
-  local pcovers = false
-  for _, r in ipairs(pblocked) do if -8830 >= r[1] and -8830 < r[3] and 630 >= r[2] and 630 < r[4] then pcovers = true end end
-  t.check(#pblocked > 20 and #pblocked <= R.CELL_FILL and not pcovers and type(psteep) == "table", "the plan's cell has unwalkable rectangles and none covers the player", #pblocked .. " rectangles")
-  t.check(#S.Walls(0, px, py, R.CELL, 2, 94.6, psurf) > 0 and #S.Walls(0, px, py, R.CELL, 2, 94.6, psurf) <= R.CELL_WALLS, "the plan's cell has walls within the cap")
-  local mixed, plainGrid = S.Coverage(0, px, py, R.CELL, 2, 94.6, psurf), S.Coverage(0, px, py, R.CELL, 2, nil, psurf)
-  t.check(type(mixed) == "table" and type(plainGrid) == "table", "a plan cell gives a grid for a known and an unknown height")
+  local _, _, mx, my = R.CellOf(-8830, 630)
+  local lines = GN.RunSync(S.Lines, 0, mx, my, R.CELL, 94.6)
+  t.check(type(lines) == "table" and #lines.walls > 20 and #lines.walls <= R.CELL_WALLS and #lines.edges <= R.CELL_WALLS and #lines.contours <= R.CELL_LINES and #lines.index <= R.CELL_LINES and lines.dep == true, "a cell of the Trade District has walls within the radar's line budget", #lines.walls .. " walls, " .. #lines.edges .. " edges, " .. #lines.contours .. " + " .. #lines.index .. " contour lines")
   local inside = true
-  for _, e in ipairs(cellWalls) do
-    if e[1] < mx - 32.01 or e[1] > mx + 32.01 or e[3] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[2] > my + 32.01 or e[4] < my - 32.01 or e[4] > my + 32.01 then inside = false end
+  for _, list in ipairs({ lines.walls, lines.edges, lines.contours, lines.index }) do
+    for _, e in ipairs(list) do
+      if e[1] < mx - 32.01 or e[1] > mx + 32.01 or e[3] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[2] > my + 32.01 or e[4] < my - 32.01 or e[4] > my + 32.01 then inside = false end
+    end
   end
-  t.check(#cellWalls > 0 and #cellWalls <= R.CELL_WALLS and inside, "the walls of the cell lie inside the cell and fit the radar's line budget", #cellWalls .. " lines")
-  -- Roads: Elwynn Forest, Goldshire (road and village paint under walkable ground); a map without road data gives none
-  local gSurf = S.Surface(0, -9449, 64, nil, 140)
-  local _, _, gx, gy = R.CellOf(-9449, 64)
-  local road = S.Roads(0, gx, gy, R.CELL, 1, nil, gSurf)
-  local roadInside, roadOver = true, 0
-  for _, r in ipairs(road) do
-    if r[1] < gx - 32.01 or r[3] > gx + 32.01 or r[2] < gy - 32.01 or r[4] > gy + 32.01 then roadInside = false end
-    roadOver = roadOver + (r[3] - r[1]) * (r[4] - r[2])
+  t.check(inside, "every line of the cell lies inside the cell")
+  local upper = GN.RunSync(S.Lines, 0, mx, my, R.CELL, 140)
+  t.check(#upper.walls ~= #lines.walls, "walls that stand at another height are other walls", #lines.walls .. " at 94.6, " .. #upper.walls .. " at 140")
+  local unknown = GN.RunSync(S.Lines, 0, mx, my, R.CELL, nil)
+  t.check(#unknown.walls == 0 and #unknown.edges == #lines.edges and #unknown.contours == #lines.contours, "without a height no wall is drawn: the ground's own lines are")
+  local none = GN.RunSync(S.Lines, 0, 20000, 20000, R.CELL, 94.6)
+  t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0 and none.dep == false, "where there is no atlas nothing is drawn")
+  for _, call in ipairs({ { 0, 0 / 0, my, R.CELL, 94.6 }, { 0, mx, my, 32, 94.6 }, { 99, mx, my, R.CELL, 94.6 }, { 0, mx, my, R.CELL, 0 / 0 }, { "x", mx, my, R.CELL, 1 } }) do
+    local ok, got = pcall(GN.RunSync, S.Lines, unpack(call))
+    t.check(ok and type(got) == "table" and type(got.walls) == "table", "bad input to the source's lines gives empty lists, not an error", tostring(got))
   end
-  t.check(#road > 0 and #road <= R.CELL_FILL and roadInside and roadOver < R.CELL * R.CELL, "the road in a Goldshire cell comes back as rectangles inside the cell", #road .. " rectangles, " .. roadOver .. " square yards")
-  t.check(#S.Roads(0, gx, gy, R.CELL, 1, nil, false) == 0 and #S.Roads(9999, gx, gy, R.CELL, 1, nil, gSurf) == 0, "no surface, or a map with no road data, gives no road")
-  local cov1 = S.Coverage(0, mx, my, R.CELL, 2, 33.4, surf)
-  t.check(cov1 and cov1 == S.Coverage(0, mx, my, R.CELL, 2, 33.4, surf) and #S.Walls(0, mx, my, R.CELL, 2, 33.4, false) == 0, "the walls and the fill of one cell come from one pass over the polygons")
-  t.check(#S.Blocked(0, mx, my, R.CELL, 2, 33.4, false) == 0 and #S.Blocked(0, 0 / 0, my, R.CELL, 2, nil, surf) == 0 and #S.Blocked(0, mx, my, R.CELL, 0, nil, surf) == 0, "no surface or bad numbers give no rectangles")
-  t.check(#S.Blocked(0, 1e5, 1e5, 64, 2, nil, surf) == 0 and #S.Blocked(0, 20000, 20000, 64, 2, nil, surf) == 0, "where there is no mesh tile nothing is filled")
-  -- the walls: Stranglethorn Vale, Kurzen's Compound; the edges one polygon owns, on the surface connected to the player
-  local walls = GN.Overlay.Edges(0, -11529.7, -672.3, 60, false, 33.4)
-  local all = GN.Overlay.Edges(0, -11529.7, -672.3, 60, true, 33.4)
-  t.check(type(walls) == "table" and #walls > 10 and #walls < #all, "the walls are the outline: fewer than every edge", #walls .. " of " .. #all)
-  -- a slope is not cut by height: the connected surface reaches ground more than 3.5 yd above the start
-  local reach = GN.Mesh.Reach(0, -11529.7, -672.3, 33.4, 120)
-  local high, n = 0, 0
-  for gid in pairs(reach or {}) do
-    local tl, p = GN.Mesh.Of(0, gid)
-    if tl then local _, _, cz = GN.Mesh.Centre(tl, p); n = n + 1; if cz > high then high = cz end end
-  end
-  t.check(n > 50 and high > 33.4 + 3.5, "the surface connected to you runs up a slope past the old 3.5 yd band", n .. " polygons, up to z " .. format("%.0f", high))
-  -- a gap in the data between two tiles is not a wall: Arathi at 49.8, 40.0, where the polygons of two tiles meet at y = -2666.67 without a link
-  local clean = GN.Overlay.Edges(0, -1092, -2661, 80, false, nil)
-  local seams = GN.Overlay.Edges(0, -1092, -2661, 80, false, nil, nil, true)
-  local function onBorder(list)
-    local n = 0
-    for _, e in ipairs(list) do if math.abs(e[2] - e[4]) < 0.05 and math.abs(e[2] + 1600 / 3 * 5) < 0.1 then n = n + 1 end end
-    return n
-  end
-  t.check(onBorder(seams) > onBorder(clean) and #clean < #seams, "an outline edge on a tile border with ground across it is left out of the radar's walls and kept in the mesh view's", onBorder(clean) .. " against " .. onBorder(seams))
-  local roof = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false, 97)
-  local cave = GN.Overlay.Edges(0, -11463.2, -926.9, 30, false, 21)
-  t.check(#roof > 0 and #cave > 0 and roof ~= cave, "the hilltop and the cave under it give their own walls", #roof .. " and " .. #cave)
-  t.check(GN.Mesh.Reach(0, 0 / 0, 0, nil, 50) == nil and GN.Mesh.Reach(0, 5e7, 5e7, nil, 50) == nil, "a point that is not on the mesh has no reach")
+  -- a hill in Elwynn Forest has contour lines and no walls
+  local _, _, hx, hy = R.CellOf(-9500, 100)
+  local hill = GN.RunSync(S.Lines, 0, hx, hy, R.CELL, 80)
+  t.check(type(hill) == "table", "a cell outside the baked tiles answers")
 end)
 
 def("options", "hostile input: goals, quests, services and the arrow answer bad values without an error", function(t)
@@ -3864,8 +3783,8 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
     { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "SetMarkStyle", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
-    { "RadarSource", GN.RadarSource, { "Surface", "Coverage", "Outline", "Walls", "Blocked", "Rects", "Roads", "Routes" } },
-    { "Plan", GN.Plan, { "Register", "Block", "Has", "Resolve", "At" } },
+    { "RadarSource", GN.RadarSource, { "Lines", "Routes" } },
+    { "Atlas", GN.Atlas, { "Register", "Block", "Has" } },
   }) do
     for _, fname in ipairs(spec[3]) do
       local fn = spec[2][fname]
@@ -4223,7 +4142,7 @@ def("options", "waypoints: placing, undoing, saving and re-routing under each sw
   t.check(#Test.wps == n - 1, "loading a name that does not exist changes nothing")
 end)
 
-def("options", "the radar draws the street, not the terrain under it, while the floor is unsure", function(t)
+def("options", "the radar takes the street, not the terrain under it, as its height while the floor is unsure", function(t)
   local S, F = GN.RadarSource, GN.Floor
   local x, y = -8830, 630 -- the Stormwind Trade District: a city floor over open terrain, two layers under every point
   local cands = GN.Mesh.Candidates(0, x, y, nil, 1.5, true)
@@ -4237,17 +4156,6 @@ def("options", "the radar draws the street, not the terrain under it, while the 
   for _, c in ipairs(cands) do st.hyp[#st.hyp + 1] = { gid = c.gid, z = c.z } end
   local z = S.Guess()
   t.check(z and abs(z - layers[#layers].z) < 1.5, "with two layers left the radar takes the highest real surface", z and format("z %.1f of %.1f and %.1f", z, layers[1].z, layers[#layers].z) or "nil")
-  local function filled(zz)
-    local surface = GN.RunSync(S.Surface, 0, x, y, zz, 120)
-    local area = 0
-    for dx = -64, 64, 64 do for dy = -64, 64, 64 do -- nine cells round the point
-      local rects = surface and GN.RunSync(S.Blocked, 0, x + dx, y + dy, 64, 1, zz, surface) or {}
-      for _, q in ipairs(rects) do area = area + (q[3] - q[1]) * (q[4] - q[2]) end
-    end end
-    return area
-  end
-  local with, without = filled(z), filled(nil)
-  t.check(with > 2000 and with > without * 1.3, "the buildings are filled with the street picked, not with every layer joined", format("%d sq yd against %d", with, without))
   st.hyp = { st.hyp[1] }
   t.check(S.Guess() == nil, "one hypothesis left: nothing to guess")
   st.hyp, st.known = { { gid = cands[1].gid, z = cands[1].z }, { gid = cands[#cands].gid, z = cands[#cands].z } }, true

@@ -530,11 +530,9 @@ meshpool.ver = 0
 
 -- The polygon edges within R yards of (wx, wy): { x1, y1, x2, y2, colour, n = polygons sharing the edge, always, kind = "cliff" | "water" | "steep" | "other" |
 -- "walk" }. An edge only one polygon has is the outline of the walkable ground (a wall, a cliff foot, a shore); `tri` keeps every edge. `own` keeps only the polygons
--- within 3.5 yd of `floorZ`, the layer the player is on; `reach` (a set of global polygon ids, Mesh.Reach) keeps only those polygons instead. `noSeams` leaves out
--- an outline edge that lies on a tile border with walkable ground of another polygon across it at about the same height: the precomputed mesh does not always link
--- the two tiles there, and that is a gap in the data, not a wall. At most 6000 edges.
+-- within 3.5 yd of `floorZ`, the layer the player is on. At most 6000 edges.
 -- Yields through GN.Slice inside a job.
-local function CollectEdges(map, wx, wy, R, floorZ, own, tri, reach, noSeams)
+local function CollectEdges(map, wx, wy, R, floorZ, own, tri)
   local recs, list = {}, {}
   local function add(x1, y1, z1, x2, y2, z2, col, always, kind, gid)
     local a1, b1, a2, b2 = floor(x1 * 16 + 0.5), floor(y1 * 16 + 0.5), floor(x2 * 16 + 0.5), floor(y2 * 16 + 0.5)
@@ -567,7 +565,7 @@ local function CollectEdges(map, wx, wy, R, floorZ, own, tri, reach, noSeams)
                   local cx, cy, cz = Mesh.Centre(t, p)
                   local sameLayer = not floorZ or abs(cz - floorZ) <= 3.5
                   GN.Slice()
-                  if (cx - wx) ^ 2 + (cy - wy) ^ 2 <= R * R and (reach and reach[Mesh.Gid(t, p)] or (not reach and (sameLayer or not own))) then
+                  if (cx - wx) ^ 2 + (cy - wy) ^ 2 <= R * R and (sameLayer or not own) then
                     local cliff = Mesh.Cliff(t, p)
                     local gidp = Mesh.Gid(t, p)
                     local col, kind
@@ -595,26 +593,10 @@ local function CollectEdges(map, wx, wy, R, floorZ, own, tri, reach, noSeams)
       end
     end
   end
-  -- an edge on a tile border: both ends on the same line of the tile grid (the grid lines are multiples of Mesh.T)
-  local T = Mesh.T
-  local function onGrid(v) return abs(v / T - floor(v / T + 0.5)) * T < 0.05 end
-  local function seam(e)
-    local alongX = abs(e[1] - e[3]) < 0.05 and onGrid(e[1])
-    local alongY = abs(e[2] - e[4]) < 0.05 and onGrid(e[2])
-    if not (alongX or alongY) then return false end
-    local mx, my = (e[1] + e[3]) / 2, (e[2] + e[4]) / 2
-    for _, off in ipairs({ -0.4, 0.4 }) do
-      local cands = Mesh.Candidates(map, alongX and mx + off or mx, alongY and my + off or my, nil, 0.1, true)
-      for _, cd in ipairs(cands) do
-        if cd.gid ~= e.gid and abs(cd.z - e.z) <= 2 and not cd.water then return true end
-      end
-    end
-    return false
-  end
   local edges = {}
   for _, e in ipairs(list) do
     if tri or e.n == 1 or e.always then
-      if not (noSeams and not tri and e.n == 1 and not e.always and seam(e)) then edges[#edges + 1] = e end
+      edges[#edges + 1] = e
       GN.Slice()
     end
   end
@@ -627,20 +609,6 @@ local function BuildMesh(map, wx, wy, R)
   meshpool.edges, meshpool.map = CollectEdges(map, wx, wy, R, floorZ, floorZ and not Overlay.meshAll, Overlay.meshStyle == "tri"), map
   meshpool.ver = meshpool.ver + 1
 end
-
--- The edges of the surface connected to (wx, wy) within R yards, for the screen radar (see CollectEdges and Mesh.Reach): the layer `z` is on when z is given,
--- every layer under the point otherwise, and everything within R when no polygon lies under the point. `reach` is a set Mesh.Reach found already (`false`: no
--- filter); nil finds it here. `tri` keeps every polygon edge instead of the outline. `keepSeams` keeps the outline edges on tile borders that CollectEdges
--- calls seams (the mesh view's rule; the radar leaves them out). Yields through GN.Slice inside a job.
-function Overlay.EdgesJob(map, wx, wy, R, tri, z, reach, keepSeams)
-  if not (GN.GoodNumber(map) and GN.GoodXY(wx, wy) and GN.GoodNumber(R) and R > 0 and R <= 1000) then return {} end
-  if z ~= nil and not GN.GoodNumber(z) then z = nil end
-  if type(reach) ~= "table" then reach = reach == false and false or nil end
-  if reach == nil then reach = Mesh.Reach(map, wx, wy, z, R) end
-  return CollectEdges(map, wx, wy, R, nil, false, tri and true or false, reach or nil, not keepSeams)
-end
--- The same, run to completion at once (the tests).
-function Overlay.Edges(map, wx, wy, R, tri, z, reach, keepSeams) return GN.RunSync(Overlay.EdgesJob, map, wx, wy, R, tri, z, reach, keepSeams) end
 
 -- Cursor -> world ---------------------------------------------------------------------------------------------------------------
 -- The inverse of what is drawn above, so a waypoint placed under the cursor sits where the dot is drawn.
