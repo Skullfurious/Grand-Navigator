@@ -3726,15 +3726,16 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "650|wcfos|2|2|12000|b" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|b" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|b" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|b" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|b" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|f", "the cells' key follows what changes them, and not the zoom")
+  t.check(R.Key() == "650|wcfos|2|2|12000|b-" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|b-" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|b-" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|b-" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|b-" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|f-", "the cells' key follows what changes them, and not the zoom")
   R.Defaults()
-  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|b", "the fill, the other floors, the street lines and the line widths are in the key")
+  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|b-", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
-  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|b$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
-  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|b" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
+  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|b%-$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
+  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|b-" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
   t.check(R.Dim == nil and R.Grow == nil and R.NUMBERS.zoomDim == nil and R.Set("scale", 1.5) == 1.5 and R.Key() == R.Key(), "the lines are not dimmed or widened for a zoom")
   t.check(R.Detail() == "balanced" and R.SetDetail("FULL") == "full" and R.Detail() == "full" and R.SetDetail("light") == "light" and R.SetDetail("balanced") == "balanced" and R.SetDetail("x") == false and R.SetDetail(nil) == false and R.SetDetail(5) == false and R.SetDetail({}) == false and R.Detail() == "balanced" and (R.SetDetail("light") or true) and (R.Defaults() or true) and R.Detail() == "balanced", "the detail is balanced by default, full and light can be chosen, rubbish changes nothing")
   t.check(select("#", R.OnScreen()) == 2 and type((R.OnScreen())) == "number" and select(2, R.OnScreen()) >= 0, "the cells drawn and their pieces can be counted")
+  t.check(not R.MergeOn() and R.SetMerge(true) == true and R.MergeOn() and R.Key():find("|bm$") and R.SetMerge("x") == true and R.SetMerge(nil) == true and R.SetMerge(false) == false and not R.MergeOn() and (R.SetMerge(true) or true) and (R.Defaults() or true) and not R.MergeOn(), "merging wall pieces is off by default, can be turned on, is in the cells' key, rubbish changes nothing")
   t.check(R.CullOn() and R.SetCull(false) == false and not R.CullOn() and R.SetCull("x") == false and R.SetCull(nil) == false and R.SetCull(true) == true and R.CullOn() and (R.Defaults() or true) and R.CullOn(), "hiding the cells out of view is on by default, can be turned off, rubbish changes nothing")
   local seen = {}
   local hook = R.OnSet
@@ -3846,6 +3847,53 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
     "the detail thins the plain contour and street lines only: the index lines, the walls and the edges stay whole", string.format("%d/%d/%d contours, %d/%d/%d streets", #full.contours, #bal.contours, #light.contours, #full.streets, #bal.streets, #light.streets))
   t.check(#full.floors == #lines.floors and #bal.floors <= #full.floors and #light.floors <= #bal.floors and shortest(bal.floors) >= S.FLOOR_MIN.balanced - 1e-6 and shortest(light.floors) >= S.FLOOR_MIN.light - 1e-6 and #full.floors > #light.floors,
     "the walls of other floors under 2 yards (balanced) or 4 yards (light) are left out", string.format("%d/%d/%d", #full.floors, #bal.floors, #light.floors))
+  local merged = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "full", true)
+  t.check(#merged.walls <= #full.walls and #merged.floors <= #full.floors and #merged.edges == #full.edges and #merged.contours == #full.contours and #merged.index == #full.index,
+    "merging only joins wall pieces: the edges and the contour lines stay as they are", string.format("walls %d -> %d, floors %d -> %d", #full.walls, #merged.walls, #full.floors, #merged.floors))
+  local mbal = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "balanced", true)
+  t.check(shortest(mbal.floors) >= S.FLOOR_MIN.balanced - 1e-6 and #mbal.floors <= #merged.floors, "pieces are merged before the short ones are left out")
+  -- Source.Merge on a made-up list: overlapping, touching and nearly collinear pieces become one, the rest stays
+  local M = S.Merge
+  local m1 = M({ { 0, 0, 5, 0 }, { 4, 0.1, 9, 0.1 }, { 9.3, 0, 12, 0 }, { 0, 2, 5, 2 }, { 20, 0, 22, 0 }, { 5, -3, 5, 3 } })
+  local function span(w) return math.max(w[1], w[3]) - math.min(w[1], w[3]) end
+  local wide, others = 0, 0
+  for _, w in ipairs(m1) do if math.abs(w[2] - w[4]) < 0.01 and span(w) > 11.9 then wide = wide + 1 else others = others + 1 end end
+  t.check(#m1 == 4 and wide == 1 and others == 3, "overlapping, touching and nearly collinear pieces become one; a piece two yards off, one far along and one across stay", #m1 .. " pieces, " .. wide .. " wide")
+  local m2 = M({ { 0, 0, 5, 0 }, { 6, 0, 8, 0 } })
+  t.check(#m2 == 2, "a gap of a yard is a doorway, not merged")
+  local bad = 0
+  for _, junk in ipairs({ false, 5, "x", {}, { 1 }, { {} }, { { 1, 2, 3 } }, { { 0 / 0, 0, 1, 1 } }, { { 1 / 0, 0, 1, 1 } }, { { "a", "b", "c", "d" } }, { { 1, 1, 1, 1 } }, { 5, "x", {}, { { 0, 0, 1, 0 } } } }) do
+    local ok, got = pcall(M, junk)
+    if not ok or type(got) ~= "table" then bad = bad + 1 end
+  end
+  local ok1, g1 = pcall(M, { { 0, 0, 5, 0 }, { 4, 0, 9, 0 } }, "x", 0 / 0)
+  local ok2, g2 = pcall(M, { { 0, 0, 5, 0 }, { 4, 0, 9, 0 } }, -1, -1)
+  t.check(bad == 0 and ok1 and #g1 == 1 and ok2 and #g2 == 1 and #M({ 5, "x", {}, { { 0, 0, 1, 0 } } }) == 0 and #M({ { 1, 1, 1, 1 } }) == 0, "garbage in, a list out; bad tolerances fall back to the defaults", tostring(bad))
+  -- every end of every original piece lies within the tolerance of the piece that replaces it (a seeded scatter of nearly parallel pieces)
+  local seed, rnd = 12345, nil
+  rnd = function() seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 end
+  local scatter = {}
+  for i = 1, 300 do
+    local y, x = math.floor(rnd() * 6) * 3 + (rnd() - 0.5) * 0.3, rnd() * 40
+    scatter[i] = { x, y + (rnd() - 0.5) * 0.1, x + 1 + rnd() * 6, y + (rnd() - 0.5) * 0.1 }
+  end
+  local mm = M(scatter)
+  local uncovered = 0
+  for _, o in ipairs(scatter) do
+    local covered = false
+    for _, w in ipairs(mm) do
+      local dx, dy = w[3] - w[1], w[4] - w[2]
+      local len = math.sqrt(dx * dx + dy * dy)
+      local ux, uy = dx / len, dy / len
+      local function inside(x, y)
+        local d, p = (x - w[1]) * -uy + (y - w[2]) * ux, (x - w[1]) * ux + (y - w[2]) * uy
+        return math.abs(d) <= S.MERGE_OFFSET + 1e-6 and p >= -1e-6 and p <= len + 1e-6
+      end
+      if inside(o[1], o[2]) and inside(o[3], o[4]) then covered = true break end
+    end
+    if not covered then uncovered = uncovered + 1 end
+  end
+  t.check(uncovered == 0 and #mm < #scatter, "merged pieces cover every original piece within the tolerance", string.format("%d pieces -> %d, %d uncovered", #scatter, #mm, uncovered))
   local odd = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "rubbish")
   t.check(#odd.contours == #full.contours and #odd.streets == #full.streets and #odd.floors == #full.floors, "a detail that is not a name gives everything")
   t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table", "a cell also carries the walls of other floors and the street lines")
@@ -3875,16 +3923,16 @@ def("options", "radar settings window: every slider, switch and cycle button of 
   local errors = GN.errorCount or 0
   local shown = P.Toggle()
   local f = P.Frame()
-  t.check(shown and f and f:IsShown() and #f.boxes >= 13 and f.style and f.detail, "the window opens with its boxes and its two cycle buttons")
+  t.check(shown and f and f:IsShown() and #f.boxes >= 14 and f.style and f.detail, "the window opens with its boxes and its two cycle buttons")
   local names = {}
   for _, b in ipairs(f.boxes) do names[#names + 1] = b.entry[1] end
   local text = table.concat(names, "|")
   t.check(text:find("Show the radar", 1, true) and text:find("Fade out", 1, true) and text:find("drags the view", 1, true) and text:find("pictures to load", 1, true) and text:find("Shatter", 1, true) and text:find("Drawn X", 1, true) and text:find("place it", 1, true) and text:find("Record", 1, true) and text:find("Quest givers", 1, true) and text:find("Vendors", 1, true), "the switches the menu used to hold are in the window", text)
-  local before = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn() }
+  local before = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn(), R.MergeOn() }
   -- the stub's boxes do not keep a tick: each answers as the client's would after the click
   local function click(b) local want = not b.entry[2](); b.GetChecked = function() return want end; b.onClick(b) end
   for _, b in ipairs(f.boxes) do click(b) end
-  local after = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn() }
+  local after = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn(), R.MergeOn() }
   local flipped = 0
   for i = 1, #before do if before[i] ~= after[i] then flipped = flipped + 1 end end
   t.check(flipped == #before, "clicking a box flips its setting", flipped .. " of " .. #before)

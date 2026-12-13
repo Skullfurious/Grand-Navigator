@@ -18,15 +18,15 @@ local function show(spec, v) return string.format("%." .. spec[5] .. "f", v) end
 -- A slider with its label and value, in the window: a plain Slider frame with a track of its own, so nothing depends on a template the client may not have. `x` is the left of its column.
 local function slider(parent, name, x, y)
   local spec = Radar.NUMBERS[name]
-  local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  label:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 16, y)
+  local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  label:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 12, y)
   label:SetText(spec[7])
-  local value = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  value:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + Panel.COLUMN - 16, y)
+  local value = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  value:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + Panel.COLUMN - 12, y)
   local s = CreateFrame("Slider", nil, parent)
   s:SetOrientation("HORIZONTAL")
-  s:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 16, y - 18)
-  s:SetSize(Panel.COLUMN - 32, 16)
+  s:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 12, y - 14)
+  s:SetSize(Panel.COLUMN - 24, 14)
   s:SetMinMaxValues(spec[2], spec[3])
   s:SetValueStep(spec[6])
   if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
@@ -49,8 +49,9 @@ local function slider(parent, name, x, y)
   rows[#rows + 1] = row
 end
 
-Panel.COLUMN = 330   -- pixels across a column of sliders
-Panel.ROW = 40       -- pixels from one slider to the next
+Panel.COLUMNS = 3     -- columns of sliders
+Panel.COLUMN = 300   -- pixels across a column of sliders
+Panel.ROW = 30       -- pixels from one slider to the next
 
 -- The switches, each { text, get, set }: what the check boxes show and do. `set` takes true or false. The marks are the quest and service icons of tools/Places.lua.
 local function mark(name) return function() return GN.Places and GN.Places.On(name) or false end, function(on) if GN.Places then GN.Places.Set(name, on) end end end
@@ -60,6 +61,7 @@ local function toggles()
     { "Fade out toward the edge", function() return Radar.FadeOn() end, function(on) Radar.SetFade(on) end },
     { "Radar key + left button drags the view", function() return Radar.DragOn() end, function(on) Radar.SetDrag(on) end },
     { "Wait for pictures to load (no black squares)", function() return Radar.WaitOn() end, function(on) Radar.SetWait(on) end },
+    { "Merge overlapping wall pieces", function() return Radar.MergeOn() end, function(on) Radar.SetMerge(on) end },
     { "Hide cells out of view (faster)", function() return Radar.CullOn() end, function(on) Radar.SetCull(on) end },
     { "Shatter apart when it hides", function() return Radar.ShatterOn() end, function(on) Radar.SetShatter(on) end },
     { "Drawn X at the end of a route", function() return Radar.MarkStyle() == "pirate" end, function(on) Radar.SetMarkStyle(on and "pirate" or "classic") end },
@@ -121,16 +123,18 @@ end
 local function build()
   if frame or not CreateFrame then return end
   frame = CreateFrame("Frame", "GrandNavigatorRadarPanel", UIParent, "BackdropTemplate")
-  local perColumn = math.ceil(#Radar.ORDER / 2)
+  local perColumn = math.ceil(#Radar.ORDER / Panel.COLUMNS)
   local list = toggles()
   local boxRows = math.ceil(#list / 3)
-  local width = Panel.COLUMN * 2 + 20
-  local top = 34 + perColumn * Panel.ROW + 8        -- where the switches begin
-  local height = top + boxRows * 26 + 14 + 2 * 28 + 16
+  local width = Panel.COLUMN * Panel.COLUMNS + 20
+  local top = 32 + perColumn * Panel.ROW + 6        -- where the switches begin
+  local height = top + boxRows * 24 + 12 + 2 * 26 + 14
   frame:SetSize(width, height)
-  -- a tall window is shrunk to fit the screen
-  local screen = UIParent.GetHeight and UIParent:GetHeight() or height
-  if GN.GoodNumber(screen) and screen > 0 and height > screen - 40 then frame:SetScale((screen - 40) / height) end
+  -- a window too big for the screen is shrunk to fit it
+  local sh = UIParent.GetHeight and UIParent:GetHeight() or height
+  local sw = UIParent.GetWidth and UIParent:GetWidth() or width
+  local fit = math.min(GN.GoodNumber(sh) and sh > 0 and (sh - 40) / height or 1, GN.GoodNumber(sw) and sw > 0 and (sw - 40) / width or 1)
+  if fit < 1 then frame:SetScale(fit) end
   frame:SetPoint("CENTER", UIParent, "CENTER", 360, 0)
   frame:SetFrameStrata("DIALOG")
   frame:SetMovable(true)
@@ -151,15 +155,15 @@ local function build()
   close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 2, 2)
   for i, name in ipairs(Radar.ORDER) do
     local col, rowAt = math.floor((i - 1) / perColumn), (i - 1) % perColumn
-    slider(frame, name, 10 + col * Panel.COLUMN, -34 - rowAt * Panel.ROW)
+    slider(frame, name, 10 + col * Panel.COLUMN, -32 - rowAt * Panel.ROW)
   end
   frame.boxes = {}
   local cw = math.floor((width - 20) / 3)
   for i, entry in ipairs(list) do
     local col, rowAt = (i - 1) % 3, math.floor((i - 1) / 3)
-    frame.boxes[i] = check(frame, entry, 10 + col * cw, -top - rowAt * 26)
+    frame.boxes[i] = check(frame, entry, 10 + col * cw, -top - rowAt * 24)
   end
-  local by = -(top + boxRows * 26 + 14)
+  local by = -(top + boxRows * 24 + 12)
   local bw = math.floor((width - 40) / 3)
   frame.style = button(frame, "", 14, by, bw, function()
     local names = Radar.ARROW_NAMES
@@ -176,9 +180,9 @@ local function build()
     Panel.Refresh()
   end)
   button(frame, "Put it back in the middle", 14 + 2 * (bw + 6), by, bw, function() Radar.Reset() end)
-  button(frame, "Diagnostics", 14, by - 28, bw, function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end)
-  button(frame, "Rebuild the radar", 14 + bw + 6, by - 28, bw, function() Radar.Rebuild() end)
-  button(frame, "Defaults", 14 + 2 * (bw + 6), by - 28, bw, function() Radar.Defaults(); Panel.Refresh() end)
+  button(frame, "Diagnostics", 14, by - 26, bw, function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end)
+  button(frame, "Rebuild the radar", 14 + bw + 6, by - 26, bw, function() Radar.Rebuild() end)
+  button(frame, "Defaults", 14 + 2 * (bw + 6), by - 26, bw, function() Radar.Defaults(); Panel.Refresh() end)
   frame:SetScript("OnShow", function() Panel.Refresh() end)
   frame:Hide()
 end

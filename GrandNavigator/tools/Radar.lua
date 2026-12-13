@@ -9,11 +9,11 @@
 --   Player()                              -> map, x, y      the player's place; nil map: nothing to draw
 --   Hidden()                              -> true while nothing should be drawn (combat, an instance, the world map open)
 --   Facing()                              -> radians        the way the player faces
---   Lines(map, cx, cy, size, detail)      -> { walls, floors, edges, contours, index, streets, sindex, fill }   what is in the square of `size` yards round (cx, cy). Every
+--   Lines(map, cx, cy, size, detail, merge) -> { walls, floors, edges, contours, index, streets, sindex, fill }   what is in the square of `size` yards round (cx, cy). Every
 --                                          list but `fill` holds segments { x1, y1, x2, y2 } in world yards, each in one square only: the walls, the walls of other floors,
 --                                          the edge of the ground that cannot be walked, the terrain contour lines and every fifth of them, the street contour lines and
 --                                          every fifth of them. `fill` is the picture of the unwalkable ground in the square: { file = texture path, left, right, top, bottom } (the part of the texture that is the
---                                          square, as texture coordinates, north up), or nil. `detail` ("full", "balanced" or "light") says how much of the faint layers to give; the walls on the main level are always whole. May yield (GN.Slice)
+--                                          square, as texture coordinates, north up), or nil. `detail` ("full", "balanced" or "light") says how much of the faint layers to give; the walls on the main level are always whole. `merge` (true) asks for wall pieces that lie on one line and touch or overlap to be given as one. May yield (GN.Slice)
 --   Routes(map)                           -> { { points = { {x, y, ...}, ... }, color = {r, g, b} }, ... }   the routes to draw
 -- How it stays cheap. The world is cut into cells of Radar.CELL yards. A background job asks the source for each cell once (nearest to where you are heading
 -- first, so cells are ready before they come into view) and lays it out on frames of its own, one for each layer, as thin rotated rectangles (the fill as one picture, soft at its edges, on
@@ -73,8 +73,8 @@ Radar.NUMBERS = {
   alpha = { "radarAlpha", 0.1, 1, 1, 2, 0.05, "Terrain and route (all of it)" },
   route = { "radarRoute", 0.1, 1, 0.6, 2, 0.05, "Route and target" },
   routeSize = { "radarRouteSize", 0.4, 2, 0.7, 2, 0.05, "Route thickness and dots" },
-  backdrop = { "radarBackdrop", 0, 1, 0.2, 2, 0.05, "Dark blue backdrop behind everything (0 = off)" },
-  fill = { "radarFill", 0, 1, 0.5, 2, 0.05, "Unwalkable ground and solid buildings (0 = off)" },
+  backdrop = { "radarBackdrop", 0, 1, 0.2, 2, 0.05, "Dark blue backdrop (0 = off)" },
+  fill = { "radarFill", 0, 1, 0.5, 2, 0.05, "Unwalkable ground fill (0 = off)" },
   walls = { "radarWalls", 0, 1, 0.5, 2, 0.05, "Walls and ground edges (0 = off)" },
   floors = { "radarFloors", 0, 1, 0.1, 2, 0.05, "Walls of other floors (0 = off)" },
   contours = { "radarContours", 0, 1, 0.15, 2, 0.05, "Terrain contour lines (0 = off)" },
@@ -87,9 +87,9 @@ Radar.NUMBERS = {
   arrow = { "radarArrow", 16, 120, 18, 0, 2, "Your arrow (pixels)" },
   cone = { "radarCone", 0, 1, 0.25, 2, 0.05, "Cone of vision (0 = off)" },
   coneSize = { "radarConeSize", 40, 800, 240, 0, 10, "Cone of vision size (pixels)" },
-  decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
+  decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter time (s, 0 = off)" },
   budget = { "radarBudget", 2000, 40000, 12000, 0, 500, "Most line pieces drawn at once" },
-  recenter = { "radarRecenter", 0, 30, 5, 1, 0.5, "Recentre a dragged view after (seconds, 0 = never)" },
+  recenter = { "radarRecenter", 0, 30, 5, 1, 0.5, "Recentre after (s, 0 = never)" },
 }
 Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "icons", "labels", "player", "arrow", "cone", "coneSize", "decay", "budget", "recenter" }
 -- The pictures your arrow can be: name -> { texture (in media, 512 x 512, pointing up and turned about its middle with your facing), the black outline behind it is this much larger }.
@@ -202,7 +202,7 @@ end
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
   opts().radarFade, opts().radarShatter, opts().radarMark, opts().radarDrag, opts().radarArrowStyle, opts().radarWait = nil, nil, nil, nil, nil, nil
-  opts().radarCull, opts().radarDetail = nil, nil
+  opts().radarCull, opts().radarDetail, opts().radarMerge = nil, nil, nil
   opts().radarGivers, opts().radarObjectives, opts().radarServices, opts().radarNames = nil, nil, nil, nil
   pan[1], pan[2] = 0, 0
   if Radar.ApplyLive then Radar.ApplyLive() end
@@ -230,6 +230,15 @@ function Radar.SetCull(on)
   if on == true then opts().radarCull = nil elseif on == false then opts().radarCull = false end
   if Radar.OnSet then Radar.OnSet("cull") end
   return Radar.CullOn()
+end
+-- Whether wall pieces that lie on one line and touch or overlap are merged into one piece before they are laid out (off by default; see Source.Merge): fewer pieces to draw, and no
+-- piece drawn twice over another.
+function Radar.MergeOn() return opts().radarMerge == true end
+-- Turns the merging on or off (true or false; anything else changes nothing). Returns whether it is on. The cells are laid out again when it changes.
+function Radar.SetMerge(on)
+  if on == true then opts().radarMerge = true elseif on == false then opts().radarMerge = nil end
+  if Radar.OnSet then Radar.OnSet("merge") end
+  return Radar.MergeOn()
 end
 -- How much of the faintly drawn layers is laid out: "balanced" (the default: every second plain contour and street line, and none of the walls of other floors shorter than 2 yards),
 -- "full" (everything) or "light" (index lines only, and no wall of another floor under 4 yards). The walls on the main level and the edges of the ground are always whole (see
@@ -607,7 +616,7 @@ end
 -- The key the cells are valid for: what they were laid out with (not the zoom: a zoom scales the cells).
 function Radar.Key()
   return Radar.Size() .. "|" .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Contours() > 0 and "c" or "-") .. (Radar.Fill() > 0 and "f" or "-")
-    .. (Radar.Floors() > 0 and "o" or "-") .. (Radar.Streets() > 0 and "s" or "-") .. "|" .. Radar.WallWidth() .. "|" .. Radar.LineWidth() .. "|" .. Radar.Budget() .. "|" .. Radar.Detail():sub(1, 1)
+    .. (Radar.Floors() > 0 and "o" or "-") .. (Radar.Streets() > 0 and "s" or "-") .. "|" .. Radar.WallWidth() .. "|" .. Radar.LineWidth() .. "|" .. Radar.Budget() .. "|" .. Radar.Detail():sub(1, 1) .. (Radar.MergeOn() and "m" or "-")
 end
 
 -- Lays the segments of a list out in a pool, in pixels from the cell's middle; with `keep` after what the pool holds already. Yields through GN.Slice.
@@ -722,7 +731,7 @@ local function buildCell(src, cell, map)
   local C, scale, u = Radar.CELL, state.scale, pixel()
   local cx, cy = cell.cx, cell.cy
   local want = { walls = Radar.Walls() > 0, contours = Radar.Contours() > 0, fill = Radar.Fill() > 0, floors = Radar.Floors() > 0, streets = Radar.Streets() > 0 }
-  local lines = (want.walls or want.contours or want.fill or want.floors or want.streets) and src.Lines(map, cx, cy, C, Radar.Detail()) or {}
+  local lines = (want.walls or want.contours or want.fill or want.floors or want.streets) and src.Lines(map, cx, cy, C, Radar.Detail(), Radar.MergeOn()) or {}
   if type(lines) ~= "table" then lines = {} end
   local none = {}
   local ww, lw = Radar.WallWidth(), Radar.LineWidth()
@@ -1532,7 +1541,7 @@ function Radar.Dump()
     for _, cell in pairs(cells) do if cell.starved then starved = starved + 1 end end
     L("  pieces laid out: %d of the budget of %d (%d cells laid out short of room)", drawnTextures(nil), Radar.Budget(), starved)
     local shown, drawn = Radar.OnScreen()
-    L("  drawn now: %d cells, %d pieces (hiding cells out of view: %s; detail: %s)", shown, drawn, Radar.CullOn() and "on" or "off", Radar.Detail())
+    L("  drawn now: %d cells, %d pieces (hiding cells out of view: %s; detail: %s; merging walls: %s)", shown, drawn, Radar.CullOn() and "on" or "off", Radar.Detail(), Radar.MergeOn() and "on" or "off")
     L("  load gate: %s; %d cells waited %d frames in all, %d timeouts%s", Radar.WaitOn() and "on" or "off", gate.cells, gate.frames, gate.timeouts, gate.off and " (gave up for this session)" or "")
     L("  frame shown %s visible %s alpha %s size %s | world 1 shown %s, world 2 shown %s | current world is %s, the old one %s", tostring(frame:IsShown()), tostring(frame:IsVisible()), tostring(frame:GetAlpha()),
       tostring(frame:GetWidth()), tostring(worlds[1]:IsShown()), tostring(worlds[2]:IsShown()), world == worlds[1] and "1" or (world == worlds[2] and "2" or "NEITHER"), old and (old.world == worlds[1] and "1" or "2") or "none")
