@@ -24,16 +24,16 @@ function Coarse.Comps(t)
   local M = GN.Mesh
   local P = t.np
   local ok, par, zs, cx, cy = {}, {}, {}, {}, {}
-  for p = 1, P do if p % 128 == 0 then GN.Slice() end
+  for p = 1, P do if p % 32 == 0 then GN.Slice() end
     ok[p] = not M.Cliff(t, p)
     cx[p], cy[p] = M.Centre(t, p)
   end
   local function find(a) while par[a] ~= a do par[a] = par[par[a]]; a = par[a] end return a end
   -- clusters of steep polygons that rise or fall more than STEEP_SPAN: hillsides and walls
   local sp = {}
-  for p = 1, P do if p % 128 == 0 then GN.Slice() end if ok[p] and M.Steep(t, p) then sp[p] = p; zs[p] = M.Height(t, p, cx[p], cy[p]) end end
+  for p = 1, P do if p % 32 == 0 then GN.Slice() end if ok[p] and M.Steep(t, p) then sp[p] = p; zs[p] = M.Height(t, p, cx[p], cy[p]) end end
   local function sfind(a) while sp[a] ~= a do sp[a] = sp[sp[a]]; a = sp[a] end return a end
-  for p = 1, P do if p % 128 == 0 then GN.Slice() end
+  for p = 1, P do if p % 32 == 0 then GN.Slice() end
     if sp[p] then
       for k = t.ls[p], t.ls[p + 1] - 1 do
         local q = t.nb[k]
@@ -193,8 +193,10 @@ function Coarse.NodeDist(map, a, b, load)
   if not dist then
     dist = { [s] = 0 }
     local heap, n = { { 0, s } }, 1
-    local done = {}
+    local done, pops = {}, 0
     while n > 0 do
+      pops = pops + 1
+      if pops % 64 == 0 then GN.Slice() end
       -- binary heap pop
       local top = heap[1]
       heap[1] = heap[n]; heap[n] = nil; n = n - 1
@@ -243,7 +245,7 @@ function Coarse.Path(map, from, to, load)
   local pops = 0
   while #open > 0 do
     pops = pops + 1
-    if pops % 16 == 0 then GN.Slice() end
+    if pops % 8 == 0 then GN.Slice() end
     local bi, bf = 1, f[open[1]]
     for i = 2, #open do if f[open[i]] < bf then bi, bf = i, f[open[i]] end end
     local a = open[bi]

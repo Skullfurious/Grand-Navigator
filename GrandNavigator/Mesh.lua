@@ -285,7 +285,8 @@ local function decode(map, r, c, raw)
   end
   local drops = {}
   prev = 0
-  for _ = 1, D do
+  for di = 1, D do
+    if di % 128 == 0 then GN.Slice() end
     local a = prev + rd(); prev = a
     local tc = rd(); local b = rd()
     local v0 = pi[ps[a + 1]]
@@ -745,10 +746,16 @@ function Mesh.IsPocket(map, gid)
         end
       end
     end
-    if head % 16 == 0 then GN.Slice() end
+    if head % 4 == 0 then GN.Slice() end
   end
   local pocket = head > #queue
-  if pocket then for g in pairs(seen) do pm[g] = true end else for g in pairs(seen) do pm[g] = false end end
+  GN.Slice()
+  local n = 0
+  for g in pairs(seen) do
+    pm[g] = pocket
+    n = n + 1
+    if n % 512 == 0 then GN.Slice() end
+  end
   return pocket
 end
 -- The candidates that are not in a closed pocket, or all of them when every one is (the player may really have fallen into one).
@@ -783,12 +790,13 @@ function Mesh.Enclosed(map, gid)
       local w = t.nb[k]
       if not seen[w] then seen[w] = true; queue[#queue + 1] = w end
     end
-    if head % 16 == 0 then GN.Slice() end
+    if head % 4 == 0 then GN.Slice() end
   end
   if not open then
     -- drops land in a polygon from its own tile or from a tile next to it: look at the tiles of the patch, and their neighbours when the patch is near an edge
     local tiles = {}
-    for _, g in ipairs(queue) do
+    for qi, g in ipairs(queue) do
+      if qi % 32 == 0 then GN.Slice() end
       local t, p = Mesh.Of(map, g)
       if t and not tiles[t.idx] then
         tiles[t.idx] = t
@@ -807,6 +815,7 @@ function Mesh.Enclosed(map, gid)
       end
     end
     for _, t in pairs(tiles) do
+      GN.Slice()
       for _, list in pairs(t.drops) do
         for _, d in ipairs(list) do if seen[d.to] then open = true break end end
         if open then break end
@@ -815,7 +824,12 @@ function Mesh.Enclosed(map, gid)
     end
   end
   local result = not open and seen or false
-  for g in pairs(seen) do em[g] = result end
+  local n = 0
+  for g in pairs(seen) do
+    em[g] = result
+    n = n + 1
+    if n % 512 == 0 then GN.Slice() end
+  end
   return result
 end
 

@@ -424,6 +424,7 @@ function T.Plan(from, to, opts)
             local key = (u.i <= n and v.i <= n) and (u.i .. ">" .. v.i) or nil
             local real = key and g.walkCache[key]
             if real == nil then
+              GN.Slice()
               local gp = GN.Gates.Plan(u.map, u, v)
               real = gp and gp.length / speed or false
               if key then g.walkCache[key] = real end

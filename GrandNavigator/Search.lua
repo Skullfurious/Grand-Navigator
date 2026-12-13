@@ -310,7 +310,7 @@ local function findOnce(map, from, to, opts)
     if f >= bestTotal then break end
     if gv <= g[key] then
       expansions = expansions + 1
-      if expansions % 8 == 0 then GN.Slice() end -- a step is about 20 us in game but a crowded spot costs several times that: eight of them are a fraction of a millisecond
+      if expansions % 2 == 0 then GN.Slice() end -- a step is about 20 us in game but a crowded spot costs several times that: a clock read every second step is cheap
       if expansions % 256 == 0 then
         if expansions > limit then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions }) end
         -- wall clock: a search that has run this long is not going to be useful; in game it is 3 to 5 times slower than the step count suggests
