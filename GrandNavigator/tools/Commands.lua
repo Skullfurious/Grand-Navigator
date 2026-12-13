@@ -134,7 +134,8 @@ function C.help()
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
   P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|detail balanced|full|light|seam on|off|merge on|off|cull on|off|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
-  P("  guard [on|off|share N]   the frame guard: how much of a frame searches and the radar's layout may take (25% by default) and easing off after a hitch")
+  P("  guard [on|off|share N]   the frame guard: how much of a frame searches and the radar's layout may take (40% by default, at most 2.5 ms) and easing off after a hitch")
+  P("  preload [on|off|now]   load the data of your continent during loading screens (on by default); now loads it here and says how long the client took")
   P("  options   open this addon's page in the game's Options (the arrow, the radar, trips, performance and tools in one place)")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
@@ -347,7 +348,7 @@ function C.tracker(args)
 end
 
 -- /gn guard [on|off|share N]: the frame guard. On (the default), work done over several frames (searches, the radar's layout) takes N percent of a frame as the game runs it
--- (25 by default, 5 to 100) and eases off after a hitch; off, it tops a frame up to 20 ms.
+-- (40 by default, 5 to 100), never more than 2.5 ms, and eases off after a hitch; off, it tops a frame up to 20 ms (still never more than 2.5 ms).
 function C.guard(args)
   local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
   if v == "on" or v == "off" then GN.SetGuard(v == "on")
@@ -359,6 +360,24 @@ function C.guard(args)
   local scale, hitches, base, budget = GN.GuardInfo()
   P("guard: the frame guard is %s; jobs take %d%% of a frame (/gn guard on|off|share N); %.1f ms now (the game costs %.1f ms a frame, budget scale %.2f, %d hitches)",
     GN.GuardOn() and "on" or "off", math.floor(GN.JobShare() * 100 + 0.5), budget, base, scale, hitches)
+end
+
+-- /gn preload [on|off|now]: whether the data addons of the continent are loaded while a loading screen hides the load (tools/../Preload.lua). `now` loads them for the
+-- continent the player stands on and says how long the client took.
+function C.preload(args)
+  local PL = GN.Preload
+  local v = (args or ""):lower():match("^%s*(%S*)")
+  if v == "on" or v == "off" then PL.SetOn(v == "on")
+  elseif v == "now" then
+    local map = GN.PlayerWorld()
+    if not map then return P("preload: the client gives no position for you right now") end
+    local names = PL.Now(map)
+    local ms = 0
+    local loads = GN.prof.loads
+    for i = #loads - #names + 1, #loads do ms = ms + loads[i].ms end
+    return P("preload: map %s: %s", tostring(map), #names > 0 and string.format("%d data addons loaded in %.0f ms (%s)", #names, ms, table.concat(names, ", ")) or "nothing left to load (it was loaded already, or the map has no data)")
+  end
+  P("preload: the data of your continent is loaded during loading screens: %s (/gn preload on|off|now)", PL.On() and "on" or "off")
 end
 
 -- /gn arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]: the direction arrow (tools/Arrow.lua) and the party arrows (tools/Party.lua)
@@ -511,7 +530,7 @@ function C.trip(args)
   if #nums >= 2 then to = { map = from.map, x = nums[1], y = nums[2], z = nums[3] } else to = GN.MapPin() end
   if not to then return P("usage: /gn trip [x y] [go] [all] [noflight] [norides] [speed=N]  (no numbers: your map pin, which may be on another continent)") end
   local TR = GN.Transport
-  if not (TR and TR.Has()) then return P("trip: the GrandNavigator_Data_Transport addon is not loaded") end
+  if not (TR and TR.Has()) then return P("trip: the transport data (TransportData.lua) is not loaded") end
   local o, go = {}, false
   for _, f in ipairs(flags) do
     local k, v = f:match("^(%w+)=([%d%.]+)$")

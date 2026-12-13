@@ -1,5 +1,5 @@
 -- Grand Navigator trip planner: walking legs joined by flight paths, boats, zeppelins, the tram and portals, with expected waits.
--- Data: GrandNavigator_Data_Transport. World yards: x north, y west; a map is a continent's world map id.
+-- Data: TransportData.lua (generated). World yards: x north, y west; a map is a continent's world map id.
 -- Plan(from, to, opts) is pure and fast (walking between stops is a straight-line estimate); Check/Trip run it as a job and walk every
 -- walking leg through the navmesh search, replacing the estimate, and replan without any leg the mesh cannot walk.
 
@@ -13,7 +13,6 @@ local DETOUR = 1.35     -- roads and corners: straight line times this
 local BOARD = 10        -- seconds to reach the flight master or the transport once at its spot, and to get on
 local FLY_WAIT = 4      -- seconds from talking to the flight master to take-off
 local PORTAL_WAIT = 3
-local ADDON = "GrandNavigator_Data_Transport"
 
 T.WALK, T.DETOUR = WALK, DETOUR
 
@@ -31,12 +30,7 @@ end
 
 function T.Register(data) T.data = data; T.graph = nil end
 
-local function loadData()
-  if T.data then return T.data end
-  GN.LoadAddon(ADDON)
-  return T.data
-end
-function T.Has() return loadData() ~= nil end
+function T.Has() return T.data ~= nil end
 
 -- Walking speed: 7 yd/s, faster with a riding skill the character knows (mounts do not work indoors, so the gain is cut).
 function T.Speed()
@@ -195,7 +189,7 @@ end
 -- tell which floor a ride set the player down on.
 function T.NodeAt(map, x, y, radius)
   if not (GN.GoodNumber(map) and GN.GoodXY(x, y) and GN.GoodNumber(radius) and radius > 0) then return nil end
-  local data = loadData()
+  local data = T.data
   if not data then return nil end
   local best
   for _, n in pairs(data.nodes) do
@@ -210,7 +204,7 @@ end
 -- The flight masters the planner counts for this character, for the route info report: recorded ones by name, and the continents whose masters are
 -- assumed discovered because no flight map was opened there. Returns { known = { "name (continent)", ... }, assumed = { "continent", ... } } or nil.
 function T.FlightPaths()
-  local data = loadData()
+  local data = T.data
   if not data then return nil end
   local known = T.Known()
   local assume = assumedMaps(data, known, false)
@@ -226,7 +220,7 @@ function T.FlightPaths()
 end
 
 local function graphFor(faction, known, assume, asig)
-  local data = loadData()
+  local data = T.data
   if not data then return nil end
   local sig = faction .. "|" .. asig
   local n = 0
@@ -361,7 +355,7 @@ function T.Plan(from, to, opts)
     return { ok = false, reason = "bad_args" }
   end
   opts = opts or {}
-  local data = loadData()
+  local data = T.data
   if not data then return { ok = false, reason = "no_data" } end
   local known = T.Known()
   local assume, asig = assumedMaps(data, known, opts.allKnown)

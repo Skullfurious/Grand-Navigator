@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: Grand Navigator Data: Kalimdor
+## Group: GrandNavigator
+## Category: Grand Navigator
+## Notes: Navigation tiles of the Kalimdor for Grand Navigator (988 tiles in 14 files), loaded while the continent loads or when a route first needs them. Generated offline; do not edit.
+## Author: skullfurious
+## Version: 0.2.0
+## LoadOnDemand: 1
+## Dependencies: GrandNavigator
+
+B0_0.lua
+B0_2.lua
+B1_1.lua
+B1_2.lua
+B1_3.lua
+B1_4.lua
+B2_2.lua
+B2_3.lua
+B2_4.lua
+B3_1.lua
+B3_2.lua
+B3_3.lua
+B4_2.lua
+B4_3.lua

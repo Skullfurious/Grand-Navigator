@@ -15,8 +15,6 @@ local GID = 65536
 
 Mesh.T = T
 Mesh.maxTiles = 14 -- decoded tiles kept over all maps (about 9 MB each); older unpinned ones go first
-Mesh.addons = { [0] = "GrandNavigator_Data_EK" } -- data addon that holds a map's tiles (LoadOnDemand)
-
 local maps = {}   -- map -> { tiles = { ["r_c"] = base64 zlib }, build, recipe }
 local loaded = {} -- map -> { [r * 64 + c] = tile }
 local pending = {} -- "map:r_c" -> true while a decode is in progress
@@ -24,49 +22,45 @@ local pins = {}   -- "map:r_c" -> count of operations using it
 local tick = 0
 local order = {}  -- map -> number of tiles loaded (for the cache cap)
 
--- A map's tiles come from one data addon, or from several region addons (Mesh.regions, generated into Regions.lua), each registering its
--- own tiles: Register merges them.
+-- A map's tiles come from one data addon (Mesh.regions, generated into Regions.lua), made of one file per block of tiles; each file registers its own
+-- tiles and Register merges them.
 function Mesh.Register(map, data)
   local m = maps[map]
   if not m then maps[map] = data; data.tiles = data.tiles or {}; return end
   for k, v in pairs(data.tiles or {}) do m.tiles[k] = v end
 end
 
-Mesh.regions = Mesh.regions or {} -- map -> { prefix, size, build, recipe, blocks = { ["br_bc"] = true } }
-local regionTried = {} -- "map:br_bc" -> true once its addon has been asked for (a missing or disabled one is not asked again)
-local baseTried = {}
+Mesh.regions = Mesh.regions or {} -- map -> { addon, size, build, recipe, blocks = { ["br_bc"] = true } }
+local mapTried = {} -- map -> true once its data addon has been asked for (a missing or disabled one is not asked again)
 
-local function loadAddon(name) return GN.LoadAddon(name) end
-
--- Loads the region addon that holds tile (r, c), once. True when the tile's block exists in the data.
-local function ensure(map, r, c)
-  local rg = Mesh.regions[map]
+-- Loads a map's data addon, once: the client reads and runs every block file of it in this one call, so it is one hitch (30 to 60 ms for a block of
+-- 6 to 12 MB, over half a second for the continent). Preload.Now asks for it while a loading screen hides that. Returns true when the map has data.
+function Mesh.LoadMap(map)
+  local rg = GN.GoodNumber(map) and Mesh.regions[map]
   if not rg then return false end
-  local bk = floor(r / rg.size) .. "_" .. floor(c / rg.size)
-  if not rg.blocks[bk] then return false end
-  local tk = map .. ":" .. bk
-  if not regionTried[tk] then
-    regionTried[tk] = true
-    loadAddon(rg.prefix .. bk)
+  if not mapTried[map] then
+    mapTried[map] = true
+    GN.LoadAddon(rg.addon)
   end
   return true
 end
 
+-- Whether the map's data addon has been asked for (loaded or tried).
+function Mesh.MapTried(map) return mapTried[map] == true end
+
+-- Loads the data addon that holds tile (r, c), once. True when the tile's block exists in the data.
+local function ensure(map, r, c)
+  local rg = Mesh.regions[map]
+  if not rg then return false end
+  if not rg.blocks[floor(r / rg.size) .. "_" .. floor(c / rg.size)] then return false end
+  Mesh.LoadMap(map)
+  return true
+end
+
+-- Whether the map has data. The data addon itself loads when a tile is first needed (or Preload loads it), not here.
 function Mesh.Has(map)
   if not GN.GoodNumber(map) then return false end -- NaN as a table key misbehaves in the client
-  if Mesh.regions[map] then
-    -- the base addon (floor anchors) loads with the map; tiles load by region as they are needed
-    local name = Mesh.addons[map]
-    if name and not baseTried[map] then baseTried[map] = true; loadAddon(name) end
-    return true
-  end
-  if maps[map] then return true end
-  local name = Mesh.addons[map]
-  if name then
-    local ok = GN.LoadAddon(name)
-    if ok and maps[map] then return true end
-  end
-  return maps[map] ~= nil
+  return Mesh.regions[map] ~= nil or maps[map] ~= nil
 end
 
 function Mesh.Info(map)

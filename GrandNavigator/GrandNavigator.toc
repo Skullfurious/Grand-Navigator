@@ -15,6 +15,7 @@ Regions.lua
 Atlas.lua
 AtlasRegions.lua
 Anchors.lua
+AnchorsData.lua
 Floor.lua
 Coarse.lua
 CoarseData.lua
@@ -26,6 +27,8 @@ Gates.lua
 Search.lua
 Api.lua
 Transport.lua
+TransportData.lua
+Preload.lua
 tools\Audit.lua
 tools\Overlay.lua
 tools\Test.lua

@@ -306,6 +306,34 @@ def("data", "bridges: a thin polygon joins the two polygons either side of a gap
   t.check(tile2 and tile2.np == tile.np - 1, "a bridge whose polygon has moved is skipped", tile2 and (tile2.np .. " against " .. tile.np) or "no tile")
 end)
 
+def("data", "preload: entering the world loads the continent's data once, and not when it is off", function(t)
+  local PL = GN.Preload
+  local o = GN.DB().opts
+  local savedOn, worldWas, afterWas = o.preload, GN.PlayerWorld, C_Timer and C_Timer.After
+  local asked, timers = 0, 0
+  local where = 0
+  GN.PlayerWorld = function() asked = asked + 1; return where, 0, 0 end
+  if C_Timer then C_Timer.After = function() timers = timers + 1 end end
+  t.cleanup(function() o.preload = savedOn; GN.PlayerWorld = worldWas; if C_Timer then C_Timer.After = afterWas end end)
+  PL.SetOn(false)
+  GN.Dispatch("PLAYER_ENTERING_WORLD")
+  t.check(asked == 0 and timers == 0, "with the preload off entering the world asks nothing and loads nothing", asked .. " lookups, " .. timers .. " timers")
+  PL.SetOn(true)
+  GN.Dispatch("PLAYER_ENTERING_WORLD")
+  t.check(asked == 1 and GN.Mesh.MapTried(0), "with it on, the player's continent is looked up and its data addon asked for", asked .. " lookups")
+  local first = PL.Now(0)
+  t.check(#first == 0, "a second call finds everything loaded already", table.concat(first, ", "))
+  t.check(GN.Mesh.HasTile(0, 48, 30), "the continent's tiles are there")
+  where = nil
+  asked, timers = 0, 0
+  GN.Dispatch("PLAYER_ENTERING_WORLD")
+  t.check(asked == 1 and (timers == 1 or not C_Timer), "when the client cannot place the player yet, it tries again later", asked .. " lookups, " .. timers .. " timers")
+  where = 77 -- an instance: no data, nothing to load
+  asked = 0
+  GN.Dispatch("PLAYER_ENTERING_WORLD")
+  t.check(asked == 1 and #PL.Now(77) == 0 and not GN.Mesh.MapTried(77), "a map with no data loads nothing")
+end)
+
 def("data", "the tile cache is shared by all maps", function(t)
   local M = GN.Mesh
   local before = 0
@@ -737,6 +765,33 @@ def("jobs", "a hitch cuts the next budgets and they come back", function(t)
   GN.SetGuard(false)
   A(70, 4)
   t.check(GN.GuardInfo() == 1 and not GN.Strained(), "with the guard off nothing is cut and the game is never called strained")
+end)
+
+def("options", "the preload's settings and calls take rubbish", function(t)
+  local PL = GN.Preload
+  local o = GN.DB().opts
+  local saved = o.preload
+  t.cleanup(function() o.preload = saved end)
+  for _, bad in ipairs({ "x", 1, {}, false, 0 / 0 }) do
+    local ok, state = pcall(PL.SetOn, bad)
+    t.check(ok and state == false and PL.On() == false and o.preload == false, "SetOn(" .. tostring(bad) .. ") is off: only true turns it on", tostring(ok) .. " " .. tostring(state))
+  end
+  PL.SetOn(true)
+  t.check(PL.On() and o.preload == nil, "on is stored as nothing")
+  o.preload = "junk"
+  t.check(PL.On(), "a saved value other than false means on")
+  for _, bad in ipairs({ "x", {}, -1, 0 / 0, 1 / 0, true, false }) do
+    local ok, names = pcall(PL.Now, bad)
+    t.check(ok and type(names) == "table" and #names == 0, "Now(" .. tostring(bad) .. ") loads nothing and does not fail", tostring(ok) .. " " .. tostring(names))
+  end
+  local lines = {}
+  local say = GN.Print
+  GN.Print = function(fmt, ...) lines[#lines + 1] = select("#", ...) > 0 and format(fmt, ...) or tostring(fmt) end
+  local ok = pcall(function()
+    for _, a in ipairs({ "", "on", "off", "now", "garbage", "on off", "NOW", string.rep("x", 500) }) do GN.Cmd("preload " .. a) end
+  end)
+  GN.Print = say
+  t.check(ok and #lines >= 8, "/gn preload answers every argument with a line", tostring(#lines))
 end)
 
 def("options", "the frame guard's settings take rubbish", function(t)
@@ -4521,7 +4576,7 @@ def("options", "waypoints: placing, undoing, saving and re-routing under each sw
   local function place(x, y)
     local n = #Test.wps
     Test.Place(0, x, y, "cmd")
-    return t.wait(function() return #Test.wps > n end, 20)
+    return t.wait(function() return #Test.wps > n end, 40) -- (the test's frames last 50 ms and the jobs take 2.5 ms of each)
   end
   t.check(place(X.A.x, X.A.y) and place(mx, my) and place(X.B.x, X.B.y), "three waypoints are placed", #Test.wps .. " placed")
   local function routed(before)

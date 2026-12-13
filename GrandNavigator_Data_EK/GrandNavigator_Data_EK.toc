@@ -1,11 +1,20 @@
 ## Interface: 16001
-## Title: Grand Navigator Data: Eastern Kingdoms floor anchors
+## Title: Grand Navigator Data: Eastern Kingdoms
 ## Group: GrandNavigator
 ## Category: Grand Navigator
-## Notes: Floor anchors for Grand Navigator. Generated offline; do not edit.
+## Notes: Navigation tiles of the Eastern Kingdoms for Grand Navigator (736 tiles in 10 files), loaded while the continent loads or when a route first needs them. Generated offline; do not edit.
 ## Author: skullfurious
-## Version: 0.1.0
+## Version: 0.2.0
 ## LoadOnDemand: 1
 ## Dependencies: GrandNavigator
 
-Anchors0.lua
+B1_2.lua
+B1_3.lua
+B2_2.lua
+B2_3.lua
+B3_2.lua
+B3_3.lua
+B4_1.lua
+B4_2.lua
+B4_3.lua
+B5_2.lua

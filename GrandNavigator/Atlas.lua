@@ -36,16 +36,23 @@ function Atlas.Register(map, data)
   return true
 end
 
--- Loads the data addon of a map, once, when the map's data has tile (r, c). Returns true when the data has that tile.
-local function ensure(map, r, c)
-  local rg = Atlas.regions[map]
-  if not (rg and rg.tiles[r .. "_" .. c]) then return false end
+-- Loads the data addon of a map, once (the radar asks for it with the first tile it draws, Preload.Now with the loading screen). Returns true when the map has atlas data.
+function Atlas.LoadMap(map)
+  local rg = GN.GoodNumber(map) and Atlas.regions[map]
+  if not rg then return false end
   if not loadTried[map] then
     loadTried[map] = true
     Atlas.stats.loads = Atlas.stats.loads + 1
     GN.LoadAddon(rg.addon)
   end
   return true
+end
+
+-- Loads the data addon of a map when the map's data has tile (r, c). Returns true when the data has that tile.
+local function ensure(map, r, c)
+  local rg = Atlas.regions[map]
+  if not (rg and rg.tiles[r .. "_" .. c]) then return false end
+  return Atlas.LoadMap(map)
 end
 
 -- Reads the varint at `pos` of text s; returns the value and the position after it, or nil when the text ends first.

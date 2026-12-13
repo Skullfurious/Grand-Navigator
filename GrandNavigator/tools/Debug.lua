@@ -315,14 +315,15 @@ check("addons and data", function()
   local map = GN.PlayerWorld()
   local loaded = function(n) return (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(n)) or (IsAddOnLoaded and IsAddOnLoaded(n)) end
   info("other addons", format("OpenMap %s, CHUD %s, Pathlab %s, ShortestPathForever %s", tostring(loaded("OpenMap")), tostring(loaded("CHUD")), tostring(loaded("Pathlab")), tostring(loaded("ShortestPathForever"))))
-  local has0 = Mesh.Has(0)
-  if has0 then
+  if Mesh.Has(0) then
     local info0 = Mesh.Info(0)
     local n = 0
     for _ in pairs(info0.tiles or {}) do n = n + 1 end
-    pass("mesh data (Eastern Kingdoms)", format("%d tiles in the region addons loaded so far (regions load as routes need them), build %s", n, tostring(info0.build)))
+    local rg = Mesh.regions[0]
+    local state = rg and loaded(rg.addon) and format("loaded, %d tiles", n) or "not loaded yet (it loads in a loading screen, or when a route first needs it)"
+    pass("mesh data (Eastern Kingdoms)", format("addon %s: %s; build %s", rg and rg.addon or "?", state, tostring(info0.build)))
   else
-    fail("mesh data (Eastern Kingdoms)", "GrandNavigator_Data_EK did not load: is the folder in Interface\\AddOns and enabled?")
+    fail("mesh data (Eastern Kingdoms)", "no region table (Regions.lua) for the Eastern Kingdoms: is the GrandNavigator folder complete?")
   end
   if not map then return warn("player map", "the client gives no map for the player right now") end
   if not Mesh.Has(map) then warn("mesh data here", format("no data for map %s: routes only work on Eastern Kingdoms (map 0) for now", tostring(map))) end
