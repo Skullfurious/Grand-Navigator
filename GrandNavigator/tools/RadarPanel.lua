@@ -61,6 +61,7 @@ local function toggles()
     { "Radar key + left button drags the view", function() return Radar.DragOn() end, function(on) Radar.SetDrag(on) end, "Holding the radar key and dragging with the left button moves the view up to 400 yards from you. It comes back after the Recentre time." },
     { "Wait for pictures to load (no black squares)", function() return Radar.WaitOn() end, function(on) Radar.SetWait(on) end, "A cell is shown only after the client has loaded its fill picture, so no black square shows. It gives up after 30 frames, and for the session after two timeouts." },
     { "Merge overlapping wall pieces", function() return Radar.MergeOn() end, function(on) Radar.SetMerge(on) end, "Wall pieces on one line that touch or overlap are laid out as one piece (no end moves more than a quarter of a yard; a gap of half a yard or more stays open). Fewer pieces to draw." },
+    { "Close pixel seams between squares", function() return Radar.SeamOn() end, function(on) Radar.SetSeam(on) end, "Stops the client rounding the edges of neighbouring squares of the fill on its own, which can leave a one pixel line where two meet. Untick it to compare." },
     { "Hide cells out of view (faster)", function() return Radar.CullOn() end, function(on) Radar.SetCull(on) end, "Cells outside the circle are laid out but not drawn. Faster, and nothing shows that you would have seen." },
     { "Shatter apart when it hides", function() return Radar.ShatterOn() end, function(on) Radar.SetShatter(on) end, "The map breaks apart for a moment when the radar hides (in an instance, on a taxi, on the world map), instead of vanishing. Its length is the Shatter time." },
     { "Drawn X at the end of a route", function() return Radar.MarkStyle() == "pirate" end, function(on) Radar.SetMarkStyle(on and "pirate" or "classic") end, "Marks the end of a route with a drawn red X. Off, two crossed bars." },
@@ -149,7 +150,7 @@ local function build()
   local n = #list
   frame.fill = page:Cycle(frame, 14 + (n % 3) * cw, -top - math.floor(n / 3) * 24, cw - 36, Radar.FILL_RES, function() return tostring(Radar.FillRes()) end, function(name) Radar.SetFillRes(name) end,
     function(name) return "Fill Picture: " .. name .. " px/yd" end, "Fill Picture",
-    "How sharp the picture of the unwalkable ground is, in pixels to the yard. 4 is the sharpest; 2 looks almost the same with a quarter of the texture memory; 1 has a softer edge with a sixteenth. The map is laid out again when you change it.")
+    "How sharp the picture of the unwalkable ground is, in pixels to the yard. 1 is the default and the lightest; 2 and 4 are sharper and need 4 and 16 times the texture memory. The map is laid out again when you change it.")
 
   local by = -(top + boxRows * 24 + 8)
   local bw = math.floor((width - 28 - 5 * 6) / 6)

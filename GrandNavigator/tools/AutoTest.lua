@@ -3783,19 +3783,21 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "650|wcfos|2|2|12000|4|b-" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|4|b-" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|4|b-" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|4|b-" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|4|b-" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|4|f-", "the cells' key follows what changes them, and not the zoom")
+  t.check(R.Key() == "650|wcfos|2|2|12000|1|b-" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|1|b-" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|1|b-" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|1|b-" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|1|b-" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|1|f-", "the cells' key follows what changes them, and not the zoom")
   R.Defaults()
-  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|4|b-", "the fill, the other floors, the street lines and the line widths are in the key")
+  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|1|b-", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
-  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|4|b%-$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
-  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|4|b-" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
+  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|1|b%-$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
+  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|1|b-" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
   t.check(R.Dim == nil and R.Grow == nil and R.NUMBERS.zoomDim == nil and R.Set("scale", 1.5) == 1.5 and R.Key() == R.Key(), "the lines are not dimmed or widened for a zoom")
   t.check(R.Detail() == "balanced" and R.SetDetail("FULL") == "full" and R.Detail() == "full" and R.SetDetail("light") == "light" and R.SetDetail("balanced") == "balanced" and R.SetDetail("x") == false and R.SetDetail(nil) == false and R.SetDetail(5) == false and R.SetDetail({}) == false and R.Detail() == "balanced" and (R.SetDetail("light") or true) and (R.Defaults() or true) and R.Detail() == "balanced", "the detail is balanced by default, full and light can be chosen, rubbish changes nothing")
   t.check(select("#", R.OnScreen()) == 2 and type((R.OnScreen())) == "number" and select(2, R.OnScreen()) >= 0, "the cells drawn and their pieces can be counted")
   t.check(not R.MergeOn() and R.SetMerge(true) == true and R.MergeOn() and R.Key():find("|bm$") and R.SetMerge("x") == true and R.SetMerge(nil) == true and R.SetMerge(false) == false and not R.MergeOn() and (R.SetMerge(true) or true) and (R.Defaults() or true) and not R.MergeOn(), "merging wall pieces is off by default, can be turned on, is in the cells' key, rubbish changes nothing")
-  t.check(R.FillRes() == 4 and R.SetFillRes(2) == 2 and R.FillRes() == 2 and R.Key():find("|12000|2|", 1, true) and R.SetFillRes("1") == 1 and R.FillRes() == 1 and R.SetFillRes(3) == false and R.SetFillRes("x") == false and R.SetFillRes(nil) == false
-    and R.SetFillRes({}) == false and R.SetFillRes(0 / 0) == false and R.SetFillRes(false) == false and R.SetFillRes(4.5) == false and R.FillRes() == 1 and R.SetFillRes("4") == 4 and R.FillRes() == 4 and GN.DB().opts.radarFillRes == nil
-    and (R.SetFillRes(1) or true) and (R.Defaults() or true) and R.FillRes() == 4, "the fill picture has 4 pixels to the yard by default, can have 2 or 1, is in the cells' key, rubbish changes nothing")
+  t.check(R.FillRes() == 1 and R.SetFillRes(2) == 2 and R.FillRes() == 2 and R.Key():find("|12000|2|", 1, true) and R.SetFillRes("4") == 4 and R.FillRes() == 4 and R.SetFillRes(3) == false and R.SetFillRes("x") == false and R.SetFillRes(nil) == false
+    and R.SetFillRes({}) == false and R.SetFillRes(0 / 0) == false and R.SetFillRes(false) == false and R.SetFillRes(1.5) == false and R.FillRes() == 4 and R.SetFillRes("1") == 1 and R.FillRes() == 1 and GN.DB().opts.radarFillRes == nil
+    and (R.SetFillRes(4) or true) and (R.Defaults() or true) and R.FillRes() == 1, "the fill picture has 1 pixel to the yard by default, can have 2 or 4, is in the cells' key, rubbish changes nothing")
+  t.check(R.SeamOn() and R.SetSeam(false) == false and not R.SeamOn() and GN.DB().opts.radarSeam == false and R.SetSeam("x") == false and R.SetSeam(nil) == false and R.SetSeam({}) == false and R.SetSeam(true) == true and R.SeamOn() and GN.DB().opts.radarSeam == nil
+    and (R.SetSeam(false) or true) and (R.Defaults() or true) and R.SeamOn(), "closing the pixel seams between fill pictures is on by default, can be turned off, rubbish changes nothing")
   t.check(R.CullOn() and R.SetCull(false) == false and not R.CullOn() and R.SetCull("x") == false and R.SetCull(nil) == false and R.SetCull(true) == true and R.CullOn() and (R.Defaults() or true) and R.CullOn(), "hiding the cells out of view is on by default, can be turned off, rubbish changes nothing")
   local seen = {}
   local hook = R.OnSet
@@ -4026,7 +4028,7 @@ def("options", "radar settings window: every slider, switch and cycle button of 
   local second = R.FillRes()
   f.fill.onClick(f.fill)
   f.fill.onClick(f.fill)
-  t.check(res == 4 and second == 2 and R.FillRes() == 4, "the fill picture button goes through 4, 2 and 1 pixels to the yard and round again", res .. " " .. second .. " " .. R.FillRes())
+  t.check(res == 1 and second == 4 and R.FillRes() == 1, "the fill picture button goes through 4, 2 and 1 pixels to the yard and round again", res .. " " .. second .. " " .. R.FillRes())
   R.Defaults(); R.SetOn(false); P.Refresh()
   t.check((GN.errorCount or 0) == errors, "no error came of any of it")
   local entries = GN.Menu.Entries("arrow")

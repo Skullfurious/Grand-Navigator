@@ -203,7 +203,7 @@ end
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
   opts().radarFade, opts().radarShatter, opts().radarMark, opts().radarDrag, opts().radarArrowStyle, opts().radarWait = nil, nil, nil, nil, nil, nil
-  opts().radarCull, opts().radarDetail, opts().radarMerge, opts().radarFillRes = nil, nil, nil, nil
+  opts().radarCull, opts().radarDetail, opts().radarMerge, opts().radarFillRes, opts().radarSeam = nil, nil, nil, nil, nil
   opts().radarGivers, opts().radarObjectives, opts().radarServices, opts().radarNames = nil, nil, nil, nil
   pan[1], pan[2] = 0, 0
   if Radar.ApplyLive then Radar.ApplyLive() end
@@ -258,18 +258,18 @@ function Radar.SetDetail(name)
   if Radar.OnSet then Radar.OnSet("detail") end
   return Radar.Detail()
 end
--- How many pixels to the yard the picture of the unwalkable ground has: 4 (the default, the sharpest), 2 or 1 (a softer edge, a quarter or a sixteenth of the texture memory and
--- about a third or a seventh of the files). Radar.FILL_RES holds the names the cycle button goes through.
+-- How many pixels to the yard the picture of the unwalkable ground has: 1 (the default: the smallest files and the least texture memory, with the softest edge), 2 or 4 (sharper;
+-- they need 4 and 16 times the texture memory of 1). Radar.FILL_RES holds the names the cycle button goes through.
 Radar.FILL_RES = { "4", "2", "1" }
 function Radar.FillRes()
   local r = opts().radarFillRes
-  return (r == 2 or r == 1) and r or 4
+  return (r == 2 or r == 4) and r or 1
 end
 -- Chooses the resolution of the fill picture: 4, 2 or 1 (a number or its text). Returns the one in force, or false and a reason for anything else. The cells are laid out again when it changes.
 function Radar.SetFillRes(res)
   if type(res) == "string" then res = tonumber(res) end
   if res ~= 4 and res ~= 2 and res ~= 1 then return false, "no such resolution" end
-  opts().radarFillRes = res ~= 4 and res or nil
+  opts().radarFillRes = res ~= 1 and res or nil
   if Radar.OnSet then Radar.OnSet("fillRes") end
   return Radar.FillRes()
 end
@@ -646,6 +646,43 @@ local function lay(pool, list, cx, cy, scale, px, u, keep)
   end
 end
 
+-- Turns the client's snapping of a texture to the screen's pixel grid off (`on` true) or puts it back the way it was found (false). Each cell's fill is its own texture, and with the
+-- snapping on the client rounds the edges of neighbours on its own, which can leave a gap of a pixel where two meet at a zoom that is not a whole number. The client's own
+-- values are read first and kept here (`original`, by texture); a client without these calls, or one that refuses them, is left as it is (a pcall: there is nothing to report, the seam just stays).
+local original = setmetatable({}, { __mode = "k" })
+local function snapping(t, on)
+  if type(t) ~= "table" then return end
+  local saved = original[t]
+  if on then
+    if not saved then
+      saved = {}
+      if type(t.IsSnappingToPixelGrid) == "function" then local ok, v = pcall(t.IsSnappingToPixelGrid, t); if ok then saved.snap = v end end
+      if type(t.GetTexelSnappingBias) == "function" then local ok, v = pcall(t.GetTexelSnappingBias, t); if ok then saved.bias = v end end
+      original[t] = saved
+    end
+    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
+    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+  elseif saved then
+    if saved.snap ~= nil and type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, saved.snap) end
+    if saved.bias ~= nil and type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, saved.bias) end
+    original[t] = nil
+  end
+end
+
+-- Whether the fill pictures of neighbouring cells are kept from leaving a pixel-wide seam by switching the client's pixel snapping off for them (on by default).
+function Radar.SeamOn() return opts().radarSeam ~= false end
+-- Turns that on or off (true or false; anything else changes nothing). Applies to the cells already laid out at once. Returns whether it is on.
+function Radar.SetSeam(on)
+  if on == true then opts().radarSeam = nil elseif on == false then opts().radarSeam = false end
+  for _, cell in pairs(cells) do
+    if type(cell.fill) == "table" and type(cell.fill.tex) == "table" then
+      for _, t in ipairs(cell.fill.tex) do snapping(t, Radar.SeamOn()) end
+    end
+  end
+  if Radar.OnSet then Radar.OnSet("seam") end
+  return Radar.SeamOn()
+end
+
 -- Lays the picture of the unwalkable ground out in a pool: one texture over the whole cell, on whole screen pixels (so neighbours share their edges and no seam shows), in
 -- pixels from the cell's middle. `fill` is { file, left, right, top, bottom } or nil.
 local function layFill(pool, fill, cx, cy, scale, u)
@@ -659,6 +696,7 @@ local function layFill(pool, fill, cx, cy, scale, u)
   if x1 <= x0 or y1 <= y0 then return end
   local t = texture(pool)
   t:SetTexture(fill.file)
+  snapping(t, Radar.SeamOn())
   t:SetVertexColor(pool.color[1], pool.color[2], pool.color[3], 1)
   t:SetTexCoord(fill[1], fill[2], fill[3], fill[4])
   t:SetSize(x1 - x0, y1 - y0)
@@ -1558,7 +1596,7 @@ function Radar.Dump()
     for _, cell in pairs(cells) do if cell.starved then starved = starved + 1 end end
     L("  pieces laid out: %d of the budget of %d (%d cells laid out short of room)", drawnTextures(nil), Radar.Budget(), starved)
     local shown, drawn = Radar.OnScreen()
-    L("  drawn now: %d cells, %d pieces (hiding cells out of view: %s; detail: %s; merging walls: %s; fill picture: %d px/yd)", shown, drawn, Radar.CullOn() and "on" or "off", Radar.Detail(), Radar.MergeOn() and "on" or "off", Radar.FillRes())
+    L("  drawn now: %d cells, %d pieces (hiding cells out of view: %s; detail: %s; merging walls: %s; fill picture: %d px/yd; seam fix: %s)", shown, drawn, Radar.CullOn() and "on" or "off", Radar.Detail(), Radar.MergeOn() and "on" or "off", Radar.FillRes(), Radar.SeamOn() and "on" or "off")
     L("  load gate: %s; %d cells waited %d frames in all, %d timeouts%s", Radar.WaitOn() and "on" or "off", gate.cells, gate.frames, gate.timeouts, gate.off and " (gave up for this session)" or "")
     L("  frame shown %s visible %s alpha %s size %s | world 1 shown %s, world 2 shown %s | current world is %s, the old one %s", tostring(frame:IsShown()), tostring(frame:IsVisible()), tostring(frame:GetAlpha()),
       tostring(frame:GetWidth()), tostring(worlds[1]:IsShown()), tostring(worlds[2]:IsShown()), world == worlds[1] and "1" or (world == worlds[2] and "2" or "NEITHER"), old and (old.world == worlds[1] and "1" or "2") or "none")
