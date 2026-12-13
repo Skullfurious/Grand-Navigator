@@ -15,6 +15,7 @@ Nav.OFF = 8           -- yards from the drawn line that make a new plan necessar
 Nav.EVERY = 40        -- seconds between tries while there is no route yet
 Nav.TRIM = 4          -- yards walked before the drawn line is shortened to the player
 Nav.dest = nil        -- { map, x, y, z, failed }
+Nav.fromPin = false   -- whether the route (and the rides of a trip that took it over) began as a pin set on the map: taking the pin away ends it
 
 local planning, lastPlan, lastX, lastY = false, 0, nil, nil
 function Nav.Planning() return planning end
@@ -397,8 +398,9 @@ function Nav.GoTo(map, x, y, z, src)
   if src ~= "trip" and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
   Overlay.Clear("route")
+  if src == "pin" then Nav.fromPin = true elseif src ~= "trip" then Nav.fromPin = false end -- a ride's leg keeps the pin's claim on the route
   Nav.dest = { map = map, x = x, y = y, z = z, src = src or "go" }
-  GN.DB().dest = { map = map, x = x, y = y, z = z, src = src or "go" } -- kept so a /reload carries on with the same route
+  GN.DB().dest = { map = map, x = x, y = y, z = z, src = src or "go", fromPin = Nav.fromPin or nil } -- kept so a /reload carries on with the same route
   if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
   Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
@@ -418,6 +420,7 @@ function Nav.Stop(quiet)
   end
   if Nav.dest and not quiet then P("autopath stopped") end
   Nav.dest = nil
+  Nav.fromPin = false
   GN.DB().dest = nil
   if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
   Nav.planToken = (Nav.planToken or 0) + 1
@@ -767,7 +770,7 @@ GN.On("PLAYER_LOGIN", function() Nav.Install() end) -- the carried-by-a-vehicle 
 GN.On("PLAYER_ENTERING_WORLD", function()
   local d = GN.DB().dest
   if not d or Nav.dest then return end
-  if d.src == "pin" and not (GN.MapPin and GN.MapPin()) then GN.DB().dest = nil return end
+  if (d.src == "pin" or d.fromPin) and not (GN.MapPin and GN.MapPin()) then GN.DB().dest = nil return end
   if d.src == "corpse" and not GN.IsGhost() then GN.DB().dest = nil return end -- the way back to a body is over once you are alive
   Nav.Install()
   local waited = 0
@@ -782,6 +785,7 @@ GN.On("PLAYER_ENTERING_WORLD", function()
     if type(dd) ~= "table" or type(dd.map) ~= "number" or not GN.GoodXY(dd.x, dd.y) then GN.DB().dest = nil return end -- a damaged save is dropped, not replayed on every login
     if map and map == dd.map then
       P("autopath: carrying on to map %s", GN.Zone(dd.map, dd.x, dd.y) or "?")
+      Nav.fromPin = dd.fromPin == true -- (a trip's leg does not change it in GoTo, so the saved claim is put back first)
       Nav.GoTo(dd.map, dd.x, dd.y, dd.z, dd.src)
       if GN.Goals and GN.Goals.Restore then GN.Goals.Restore(dd) end
     end
@@ -826,7 +830,7 @@ GN.On("USER_WAYPOINT_UPDATED", function()
       P("pin on %s %s,%s (%s) -> world %d, %d", tostring(rec.mapName), tostring(rec.mu), tostring(rec.mv), tostring(rec.under or "?"), rec.x, rec.y)
     end
     Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
-  elseif Nav.dest and Nav.dest.src == "pin" then
+  elseif Nav.dest and (Nav.dest.src == "pin" or Nav.fromPin) then
     lastPin = nil
     local ev = Nav.pinEvents
     ev[#ev + 1] = { at = date("%H:%M:%S"), cleared = true }

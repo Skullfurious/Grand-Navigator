@@ -1312,6 +1312,35 @@ def("nav", "simulated: stopping cancels the search and clears the line", functio
   t.check(GN.lastRoute == nil or not GN.lastRoute.ok, "no route appears afterwards")
 end, true)
 
+-- A pin set on the map starts a route; taking the pin away must end it, in the middle of the search and after a ride has taken over the route's destination.
+def("nav", "simulated: taking the map pin away ends the route, in a search and in a trip", function(t)
+  local c = CASES[9]
+  local ok, why = simStart(t, c[2], c[3], c[4])
+  if not ok then return t.skip(why) end
+  local pinWas = GN.MapPin
+  local pin = { map = sim.map, x = c[5], y = c[6] }
+  GN.MapPin = function() return pin end
+  t.cleanup(function() GN.MapPin = pinWas end)
+  GN.lastRoute = nil
+  GN.Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
+  t.sleep(0.4)
+  t.check(GN.Nav.Planning() and GN.Nav.dest and GN.Nav.dest.src == "pin", "a search to the pin is running")
+  pin = nil
+  GN.Dispatch("USER_WAYPOINT_UPDATED")
+  t.sleep(0.3)
+  t.check(GN.Nav.dest == nil and not GN.Nav.Planning() and GN.DB().dest == nil, "taking the pin away in the middle of the search stops it and forgets the destination")
+  t.sleep(1)
+  t.check(GN.JobInfo() <= 1 and (GN.lastRoute == nil or not GN.lastRoute.ok), "no search job is left and no route appears afterwards", GN.JobInfo() .. " jobs running (this test is one)")
+  pin = { map = sim.map, x = c[5], y = c[6] }
+  GN.Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
+  GN.Nav.GoTo(sim.map, c[5] - 40, c[6], nil, "trip") -- a ride's leg takes over the destination while the pin is still the goal
+  t.sleep(0.3)
+  pin = nil
+  GN.Dispatch("USER_WAYPOINT_UPDATED")
+  t.sleep(0.3)
+  t.check(GN.Nav.dest == nil and not GN.Nav.Planning() and GN.DB().dest == nil, "taking the pin away in the middle of a trip stops it too")
+end, true)
+
 def("nav", "simulated: a repair that never answers is stopped by the watchdog", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
   if not ok then return t.skip(why) end
