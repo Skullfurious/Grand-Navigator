@@ -77,6 +77,11 @@ local function radarItems()
       return items
     end)() },
     { kind = "button", text = "Settings window (live preview)...", fn = function() if GN.RadarPanel then GN.RadarPanel.Toggle() end end },
+    { kind = "sub", text = "Your arrow", items = (function()
+      local out = {}
+      for _, name in ipairs(R.ARROW_NAMES) do out[#out + 1] = { kind = "radio", text = name:sub(1, 1):upper() .. name:sub(2), get = function() return R.ArrowStyle() == name end, set = function() R.SetArrowStyle(name) end } end
+      return out
+    end)() },
     { kind = "sub", text = "Zoom", items = radios({ 3, 5, 8, 12 }, R.Scale, function(v) R.Set("scale", v) end, function(v) return string.format("%g pixels a yard", v) end) },
     { kind = "sub", text = "Opacity of the parts", items = (function()
       local out = {}

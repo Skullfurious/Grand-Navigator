@@ -61,13 +61,15 @@ function Panel.Refresh()
   end
   frame.fade:SetChecked(Radar.FadeOn())
   frame.drag:SetChecked(Radar.DragOn())
+  frame.record:SetChecked(Radar.Recording())
+  frame.style:SetText("Your arrow: " .. Radar.ArrowStyle() .. " (click)")
   frame.on:SetChecked(Radar.On())
 end
 
 local function build()
   if frame or not CreateFrame then return end
   frame = CreateFrame("Frame", "GrandNavigatorRadarPanel", UIParent, "BackdropTemplate")
-  local height = 40 + #Radar.ORDER * 40 + 116
+  local height = 40 + #Radar.ORDER * 40 + 200
   frame:SetSize(320, height)
   -- a tall window is shrunk to fit the screen
   local screen = UIParent.GetHeight and UIParent:GetHeight() or height
@@ -110,6 +112,32 @@ local function build()
   frame.drag.text:SetPoint("LEFT", frame.drag, "RIGHT", 2, 0)
   frame.drag.text:SetText("Radar key + left button drags the view, snaps back")
   frame.drag:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetDrag(self:GetChecked() and true or false) end))
+  frame.record = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+  frame.record:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base - 78)
+  frame.record.text = frame.record:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  frame.record.text:SetPoint("LEFT", frame.record, "RIGHT", 2, 0)
+  frame.record.text:SetText("Record the last 20 seconds (for the diagnostics)")
+  frame.record:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetRecord(self:GetChecked() and true or false) end))
+  local diag = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  diag:SetSize(150, 22)
+  diag:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 40)
+  diag:SetText("Diagnostics")
+  diag:SetScript("OnClick", GN.Guard("radar panel", function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end))
+  local rebuild = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  rebuild:SetSize(150, 22)
+  rebuild:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 40)
+  rebuild:SetText("Rebuild the radar")
+  rebuild:SetScript("OnClick", GN.Guard("radar panel", function() Radar.Rebuild() end))
+  frame.style = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  frame.style:SetSize(190, 22)
+  frame.style:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 12)
+  frame.style:SetScript("OnClick", GN.Guard("radar panel", function()
+    local names = Radar.ARROW_NAMES
+    local at = 1
+    for i, name in ipairs(names) do if name == Radar.ArrowStyle() then at = i end end
+    Radar.SetArrowStyle(names[at % #names + 1])
+    Panel.Refresh()
+  end))
   local reset = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   reset:SetSize(110, 22)
   reset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 12)

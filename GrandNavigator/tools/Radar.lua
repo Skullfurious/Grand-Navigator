@@ -57,6 +57,7 @@ Radar.CONTOUR_COLOR = { 0.5, 0.78, 0.62 } -- contour lines: a soft green, so the
 Radar.ROUTE_COLOR = { 1, 0.82, 0.22 } -- a route with no colour of its own
 Radar.BACKDROP_COLOR = { 0.02, 0.05, 0.13 } -- the backdrop: a dark blue the lines read well over
 Radar.GROW_MAX = 3                 -- the most the lines are widened when zoomed in (see Radar.Grow)
+Radar.LOAD_FRAMES = 90               -- frames a cell waits for its fill picture to load before it is shown without it
 Radar.DIM_SCALE = 2                -- pixels a yard: zoomed out past this the lines are dimmed (see Radar.Dim)
 Radar.FILL_COLOR = { 0.16, 0.24, 0.32 } -- the unwalkable ground: a dark blue-grey, so the lines read over it
 Radar.ROUTE_PIXELS = 3                         -- the width of a route in screen pixels; the width of the lines is a setting (wallWidth, lineWidth: a crisp core of about half of it)
@@ -85,16 +86,50 @@ Radar.NUMBERS = {
   player = { "radarPlayer", 0, 1, 0.7, 2, 0.05, "Your arrow" },
   arrow = { "radarArrow", 16, 120, 46, 0, 2, "Your arrow (pixels)" },
   cone = { "radarCone", 0, 1, 0.55, 2, 0.05, "Cone of vision (0 = off)" },
+  coneSize = { "radarConeSize", 40, 800, 140, 0, 10, "Cone of vision size (pixels)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "zoomDim", "icons", "labels", "player", "arrow", "cone", "decay" }
-Radar.CONE_YARDS = 30             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
-Radar.RIM = 1.3                  -- the black outline behind your arrow is this much larger than it
+Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "zoomDim", "icons", "labels", "player", "arrow", "cone", "coneSize", "decay" }
+-- The pictures your arrow can be: name -> { texture (in media, 512 x 512, pointing up and turned about its middle with your facing), the black outline behind it is this much larger }.
+-- Every one is drawn `arrow` pixels across, whatever is in the picture.
+Radar.ARROWS = {
+  compass = { "Interface\\AddOns\\GrandNavigator\\media\\marker_compass", 1.08 },   -- a metal arrowhead in a ring with the points of a compass
+  star = { "Interface\\AddOns\\GrandNavigator\\media\\marker_star", 1.08 },         -- the same without the ring
+  blade = { "Interface\\AddOns\\GrandNavigator\\media\\marker_blade", 1.08 },       -- the arrowhead alone
+  classic = { "Interface\\AddOns\\GrandNavigator\\media\\marker_classic", 1.3 },    -- a plain arrowhead, like the minimap's
+}
+Radar.ARROW_NAMES = { "compass", "star", "blade", "classic" }   -- in the order the menu and the settings window list them
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
 
 local function opts() return GN.DB().opts end
 
 local pan = { 0, 0 }   -- yards east and north the view is dragged from you
+
+-- The recorder (the "Record the last 20 seconds" setting): the state of the engine twice a second and what happened (zooms, setting changes, swaps, jobs), kept for the last
+-- RECORD_SECONDS and RECORD_EVENTS lines, so a radar that stopped drawing can be inspected afterwards. Off by default; it costs a string a half second.
+Radar.RECORD_SECONDS = 20
+Radar.RECORD_EVERY = 0.5
+Radar.RECORD_EVENTS = 80
+local recFrames, recEvents, recAcc = {}, {}, 0
+-- Whether the recorder is on.
+function Radar.Recording() return opts().radarRecord == true end
+-- Turns the recorder on or off (true or false; anything else changes nothing); turning it on starts it empty. Returns whether it is on.
+function Radar.SetRecord(on)
+  if on == true then
+    if not Radar.Recording() then recFrames, recEvents = {}, {} end
+    opts().radarRecord = true
+  elseif on == false then
+    opts().radarRecord = nil
+  end
+  return Radar.Recording()
+end
+-- Adds a line (format and values, as string.format) to the recorder's events when it is on. Returns nothing.
+function Radar.Note(text, ...)
+  if not Radar.Recording() then return end
+  local ok, line = pcall(string.format, tostring(text), ...)
+  recEvents[#recEvents + 1] = string.format("%.2f %s", GetTime(), ok and line or tostring(text))
+  if #recEvents > Radar.RECORD_EVENTS then table.remove(recEvents, 1) end
+end
 -- Settings ---------------------------------------------------------------------------------------------------------------------------
 function Radar.On() return opts().radar == true end
 function Radar.SetOn(on)
@@ -173,12 +208,13 @@ function Radar.Zoom(dir, why)
   local before = Radar.Get("scale")
   local now = Radar.Set("scale", before * (dir > 0 and 1.2 or 1 / 1.2))
   GN.Trace("radar", "zoom %s: %.2f -> %s", tostring(why or "call"), before, tostring(now))
+  Radar.Note("zoom %s: %.2f -> %s", tostring(why or "call"), before, tostring(now))
   return now
 end
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
-  opts().radarFade, opts().radarShatter, opts().radarMark, opts().radarDrag = nil, nil, nil, nil
+  opts().radarFade, opts().radarShatter, opts().radarMark, opts().radarDrag, opts().radarArrowStyle = nil, nil, nil, nil, nil
   opts().radarGivers, opts().radarObjectives, opts().radarServices, opts().radarNames = nil, nil, nil, nil
   pan[1], pan[2] = 0, 0
   if Radar.ApplyLive then Radar.ApplyLive() end
@@ -200,6 +236,22 @@ function Radar.SetShatter(on)
   return Radar.ShatterOn()
 end
 -- The mark where a route ends: "pirate" (a drawn red X, the default) or "classic" (two crossed bars).
+-- The picture of your arrow in use: a name of Radar.ARROWS (compass unless another was chosen).
+function Radar.ArrowStyle()
+  local name = opts().radarArrowStyle
+  return Radar.ARROWS[name] and name or "compass"
+end
+-- Chooses the picture of your arrow by name. Returns the one in force, or false and a reason for a name that is not one.
+function Radar.SetArrowStyle(name)
+  if type(name) ~= "string" or not Radar.ARROWS[name:lower()] then return false, "no such arrow" end
+  name = name:lower()
+  opts().radarArrowStyle = name ~= "compass" and name or nil
+  if Radar.ApplyLive then Radar.ApplyLive() end
+  if Radar.OnSet then Radar.OnSet("arrowStyle") end
+  return Radar.ArrowStyle()
+end
+-- The side of the cone of vision in pixels (`coneSize`, kept inside the radar).
+function Radar.ConeSize() return min(Radar.Size(), floor(Radar.Get("coneSize") + 0.5)) end
 function Radar.MarkStyle() return opts().radarMark == "classic" and "classic" or "pirate" end
 -- Chooses the mark ("pirate" or "classic"; anything else changes nothing); returns the style in force.
 function Radar.SetMarkStyle(style)
@@ -314,6 +366,7 @@ local pending                -- { key, since }: a key the cells are not laid out
 local counts = { textures = 0, masked = 0 }
 local leaving            -- the shatter in progress: { t = seconds so far, dur = seconds in all }
 local visible = false    -- whether the radar is being drawn (the shatter starts from drawn to hidden)
+local beat = { at = 0, n = 0, exit = "never ran" }   -- the frame loop: when it last ran past its throttle, how often, and how the last run ended
 local hide
 
 local function place()
@@ -440,13 +493,9 @@ local function build()
   routeBeads.parent, routeBeads.anchor, routeBeads.max, routeBeads.color = routeWorld, routeWorld, Radar.MAX_BEADS, { 1, 0.82, 0.22 }
   leadBeads.parent, leadBeads.anchor, leadBeads.max, leadBeads.color = leadHost, frame, Radar.MAX_LEAD * 60, { 1, 0.82, 0.22 }
   frame.arrowRim = frame:CreateTexture(nil, "OVERLAY", nil, 3) -- a black copy of the arrow behind it, a little larger: an outline that shows on pale ground
-  frame.arrowRim:SetTexture("Interface\\Minimap\\MinimapArrow")
   frame.arrowRim:SetVertexColor(0, 0, 0, 1)
   frame.arrowRim:SetPoint("CENTER")
   frame.arrow = frame:CreateTexture(nil, "OVERLAY", nil, 4)
-  frame.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
-  frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
-  frame.arrowRim:SetSize(Radar.Arrow() * Radar.RIM, Radar.Arrow() * Radar.RIM)
   frame.arrow:SetPoint("CENTER")
   frame.cone = frame:CreateTexture(nil, "OVERLAY", nil, 3)
   frame.cone:SetTexture(Radar.CONE)
@@ -485,6 +534,7 @@ local function release(cell)
 end
 -- Gives every cell back and forgets what they were laid out for.
 local function reset()
+  Radar.Note("reset")
   cancelJob()
   for key, cell in pairs(cells) do release(cell); cells[key] = nil end
   if old then
@@ -569,6 +619,29 @@ local function layFill(pool, fill, cx, cy, scale, u)
   t:SetPoint("CENTER", pool.anchor, "CENTER", (x0 + x1) / 2, (y0 + y1) / 2)
 end
 
+-- Whether a texture has finished loading: the client loads a texture file in the background after SetTexture and draws a black square until it has. True when the texture
+-- says so, and when it cannot be asked (no IsObjectLoaded, or an error from it): then there is nothing to wait for.
+function Radar.Loaded(tex)
+  if type(tex) ~= "table" or type(tex.IsObjectLoaded) ~= "function" then return true end
+  local ok, loaded = pcall(tex.IsObjectLoaded, tex)
+  return not ok or loaded ~= false
+end
+-- Inside a job: gives the frame back until the texture of `pool` has loaded (at most Radar.LOAD_FRAMES frames), so a cell is never shown with a black square where its
+-- fill should be. The cell's frame is shown at no opacity meanwhile, so the client does load the file. Does nothing for a pool without a texture, outside a job or when loaded.
+local function awaitLoaded(cell)
+  local t = cell.fill.tex[1]
+  if cell.fill.n == 0 or not t or not GN.InJob() then return end
+  cell.field:SetAlpha(0)
+  cell.field:Show()
+  local waited = 0
+  while not Radar.Loaded(t) and waited < Radar.LOAD_FRAMES do
+    coroutine.yield()
+    waited = waited + 1
+  end
+  cell.field:Hide()
+  if waited > 0 then GN.Trace("radar", "a fill picture took %d frames to load", waited); Radar.Note("a fill picture took %d frames to load", waited) end
+end
+
 -- Job step: lays out one cell from the source, a few segments at a time. A layer whose setting is 0 is not laid out at all.
 local function buildCell(src, cell, map)
   local C, scale, u = Radar.CELL, state.scale, pixel()
@@ -581,6 +654,7 @@ local function buildCell(src, cell, map)
   local ww, lw = Radar.WallWidth() * grow, Radar.LineWidth() * grow
   layFill(cell.fill, want.fill and lines.fill or nil, cx, cy, scale, u)
   trim(cell.fill, cell.fill.n)
+  awaitLoaded(cell)
   lay(cell.walls, want.walls and lines.walls or none, cx, cy, scale, ww, u)
   lay(cell.walls, want.walls and lines.edges or none, cx, cy, scale, ww, u, true)
   trim(cell.walls, cell.walls.n)
@@ -651,6 +725,7 @@ end
 -- stretched one under it the moment it is ready (the ones nearest to where you are heading first), so the picture sharpens cell by cell; when every wanted cell is ready the
 -- old layout is given back.
 local function beginSwap()
+  Radar.Note("swap begins%s", old and " again (the layout in the making is dropped)" or "")
   cancelJob()
   if old then -- a layout still being made is dropped; the stretched one is shown again whole
     for key, cell in pairs(cells) do release(cell); cells[key] = nil end
@@ -666,6 +741,7 @@ end
 -- Ends a swap: with `keep` the new layout is shown and the old one given back; without it the new layout is dropped and the old one is the one in use again.
 local function endSwap(keep)
   if not old then return end
+  Radar.Note("swap ends, the new layout is %s", keep and "kept" or "dropped")
   cancelJob()
   local gone = old
   if keep then
@@ -774,10 +850,12 @@ function Radar.ApplyLive()
       setLayerAlphas(cell)
     end
   end
+  local style = Radar.ARROWS[Radar.ArrowStyle()]
+  frame.arrow:SetTexture(style[1])
+  frame.arrowRim:SetTexture(style[1])
   frame.arrow:SetSize(Radar.Arrow(), Radar.Arrow())
-  frame.arrowRim:SetSize(Radar.Arrow() * Radar.RIM, Radar.Arrow() * Radar.RIM)
-  local cone = min(Radar.Size(), max(Radar.Arrow() * 3, Radar.CONE_YARDS * Radar.Scale() * 2))
-  frame.cone:SetSize(cone, cone)
+  frame.arrowRim:SetSize(Radar.Arrow() * style[2], Radar.Arrow() * style[2])
+  frame.cone:SetSize(Radar.ConeSize(), Radar.ConeSize())
   if not leaving then frame.cone:SetAlpha(Radar.Cone()) end
   frame.cone:SetShown(Radar.Cone() > 0)
   if not want and not leaving then
@@ -1133,12 +1211,31 @@ local function update(dt)
   if acc < 0.033 then return end
   local step = acc
   acc = 0
-  if leaving then stepLeave(step) return end
+  beat.at, beat.n, beat.exit = GetTime(), beat.n + 1, "drawing"
+  if leaving then
+    beat.exit = "in the shatter"
+    if leaving.t > leaving.dur + 2 then -- a shatter that an error stopped for good would keep the radar off the screen: end it
+      Radar.Note("the shatter overran and was ended")
+      finishLeave()
+    else
+      stepLeave(step)
+    end
+    return
+  end
   local src = Radar.source
-  if not (Radar.On() or unlocked) or not src then return end
+  if not (Radar.On() or unlocked) or not src then beat.exit = "switched off"; return end
   traceStatus(step)
+  if Radar.Recording() then
+    recAcc = recAcc + step
+    if recAcc >= Radar.RECORD_EVERY then
+      recAcc = 0
+      recFrames[#recFrames + 1] = string.format("%.2f %s", GetTime(), Radar.StateLine())
+      if #recFrames > Radar.RECORD_SECONDS / Radar.RECORD_EVERY then table.remove(recFrames, 1) end
+    end
+  end
   local map, wx, wy = src.Player()
   if src.Hidden() then
+    beat.exit = "hidden by the source"
     lost = 0
     if visible then visible = false; startLeave() end
     if not leaving then hide() end
@@ -1147,6 +1244,7 @@ local function update(dt)
   if not map or not GN.GoodXY(wx, wy) then
     -- the client loses the position for a moment at a zone border; keep what is drawn for LOST_SECONDS, then let it go
     lost = lost + step
+    beat.exit = "no position"
     if lost >= Radar.LOST_SECONDS then
       if visible then visible = false; startLeave() end
       if not leaving then hide() end
@@ -1156,6 +1254,7 @@ local function update(dt)
   lost = 0
   if not visible then growR, routeKey = 0, nil end -- shown again: the route grows out from you again
   visible = true
+  if not frame:IsShown() then frame:Show(); Radar.Note("the frame was hidden while the radar was meant to show: shown again") end
   world:Show()
   if old then old.world:Show() end
   frame.arrow:Show()
@@ -1172,7 +1271,7 @@ local function update(dt)
   if over and state.map then GN.Trace("radar", "restart: map %s to %s", tostring(state.map), tostring(map)) end
   local relay = false -- new settings that have stopped changing: laid out behind what is shown
   if not over and state.key and state.key ~= key then
-    if not pending or pending.key ~= key then pending = { key = key, since = 0 } end
+    if not pending or pending.key ~= key then pending = { key = key, since = 0 }; Radar.Note("settings changed: %s", key) end
     pending.since = pending.since + step
     relay = pending.since >= Radar.SETTLE
   end
@@ -1219,6 +1318,7 @@ local function update(dt)
       if not (c and c.ready) then
         job = GN.Run(function() runCells(src, map) end, function(ok, err)
           job = nil
+          Radar.Note("cell job ended: %s", ok and "ok" or tostring(err))
           if not ok then failedAt = GetTime(); GN.Fail("radar", err) end
         end)
         break
@@ -1261,6 +1361,115 @@ local function update(dt)
   if Radar.Marks then Radar.Marks.Update(map, ex, ey, step, u) end
 end
 
+-- One line with the engine's state (cells, swap, job, shatter, textures, the frame loop, memory): what the recorder keeps twice a second and the dump begins with. Returns text.
+function Radar.StateLine()
+  local nc, nr, nb, nw, nf = 0, 0, 0, #wanted, #free
+  for _, cell in pairs(cells) do nc = nc + 1; if cell.ready then nr = nr + 1 end; if cell.building then nb = nb + 1 end end
+  local no, nor = 0, 0
+  if old then for _, cell in pairs(old.cells) do no = no + 1; if cell.ready then nor = nor + 1 end end end
+  local jobText = "none"
+  if job then jobText = string.format("%s%s%d frames %.0f ms", job.cancelled and "CANCELLED " or "", job.dead and "DEAD " or "", job.frames or 0, job.cpu or 0) end
+  local fps = GN.Global("GetFramerate")
+  return string.format("scale %.2f size %d | cells %d ready %d building %d wanted %d free %d | old %d ready %d | job %s | failed %s | leaving %s visible %s lost %.1f | textures %d masked %d | loop #%d %.1f s ago, %s | lua %.0f KB fps %.0f",
+    Radar.Scale(), Radar.Size(), nc, nr, nb, nw, nf, no, nor, jobText, failedAt and string.format("%.0f s ago", GetTime() - failedAt) or "never", leaving and string.format("%.1f/%.1f", leaving.t, leaving.dur) or "no",
+    tostring(visible), lost, counts.textures, counts.masked, beat.n, GetTime() - beat.at, beat.exit, collectgarbage("count"), fps and fps() or 0)
+end
+
+-- Everything there is to know about the radar as text lines, for a report: the settings, the engine, every cell, the job, memory, the errors caught and the recorder. A part that
+-- fails is reported in place and the others still come. Returns the text.
+function Radar.Dump()
+  local out = {}
+  local function L(fmt, ...) out[#out + 1] = select("#", ...) > 0 and string.format(fmt, ...) or fmt end
+  local function part(name, fn)
+    L("")
+    L("== %s", name)
+    local ok, err = pcall(fn)
+    if not ok then L("(this part failed: %s)", tostring(err)) end
+  end
+  L("Grand Navigator RADAR DIAGNOSTICS  %s  v%s  atlas format %s", date("%Y-%m-%d %H:%M:%S"), tostring(GN.version), tostring(GN.Atlas and GN.Atlas.FORMAT))
+  part("settings in force", function()
+    local names = {}
+    for name in pairs(Radar.NUMBERS) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do L("  %s = %s", name, tostring(Radar.Get(name))) end
+    L("  on %s  unlocked %s  fade %s  shatter %s  drag %s  arrow %s  recording %s", tostring(Radar.On()), tostring(unlocked), tostring(Radar.FadeOn()), tostring(Radar.ShatterOn()),
+      tostring(Radar.DragOn()), Radar.ArrowStyle(), tostring(Radar.Recording()))
+    L("  key %s  scale %.3f  dim %.3f  grow %.3f  pan %.1f, %.1f", Radar.Key(), Radar.Scale(), Radar.Dim(), Radar.Grow(Radar.Scale()), pan[1], pan[2])
+    local saved = {}
+    for name, v in pairs(opts()) do if type(name) == "string" and name:find("^radar") then saved[#saved + 1] = name .. "=" .. tostring(v) end end
+    table.sort(saved)
+    L("  saved: %s", table.concat(saved, " "))
+  end)
+  part("engine", function()
+    L("  %s", Radar.StateLine())
+    L("  a swap to new settings is in progress: %s", tostring(Radar.Swapping()))
+    L("  frame shown %s visible %s alpha %s size %s | world 1 shown %s, world 2 shown %s | current world is %s, the old one %s", tostring(frame:IsShown()), tostring(frame:IsVisible()), tostring(frame:GetAlpha()),
+      tostring(frame:GetWidth()), tostring(worlds[1]:IsShown()), tostring(worlds[2]:IsShown()), world == worlds[1] and "1" or (world == worlds[2] and "2" or "NEITHER"), old and (old.world == worlds[1] and "1" or "2") or "none")
+    local hiddenOk, hidden = pcall(Radar.source.Hidden)
+    L("  source hides the radar: %s  (restricted: %s, on a taxi: %s)", tostring(hiddenOk and hidden or "error"), tostring(GN.Restricted and select(2, GN.Restricted())), tostring(GN.Env.onTaxi()))
+    local map, px, py = Radar.source.Player()
+    L("  player: map %s  %.1f, %.1f  (cell %s)  speed %.1f, %.1f yd/s", tostring(map), px or 0, py or 0, tostring(Radar.CellOf(px or 0, py or 0)), vx, vy)
+    L("  state: map %s key %s scale %s origin %s, %s | pending %s | wanted at %s", tostring(state.map), tostring(state.key), tostring(state.scale), tostring(state.ox), tostring(state.oy),
+      pending and (pending.key .. " for " .. string.format("%.2f s", pending.since)) or "none", wantedAt and (wantedAt[1] .. ":" .. wantedAt[2]) or "none")
+    L("  jobs in the add-on: %s", select(3, GN.JobInfo()) or "none")
+    local mem = GN.Global("GetAddOnMemoryUsage")
+    local upd = GN.Global("UpdateAddOnMemoryUsage")
+    if mem then
+      if upd then upd() end
+      L("  memory: this add-on %.1f MB, Lua %.1f MB", (mem("GrandNavigator") or 0) / 1024, collectgarbage("count") / 1024)
+    end
+  end)
+  part("cells on screen (up to 70)", function()
+    local n = 0
+    for _, g in ipairs({ { "now", cells }, { "old", old and old.cells or {} } }) do
+      for key, cell in pairs(g[2]) do
+        n = n + 1
+        if n <= 70 then
+          L("  %s %s ready %s building %s fade %.2f shown %s | fill %d walls %d floors %d contours %d idx %d streets %d sidx %d", g[1], key, tostring(cell.ready), tostring(cell.building), cell.fade or 0,
+            tostring(cell.field:IsShown()), cell.fill.n, cell.walls.n, cell.w2.n, cell.cons.n, cell.idx.n, cell.scons.n, cell.sidx.n)
+        end
+      end
+    end
+    L("  %d cells in all, %d wanted", n, #wanted)
+  end)
+  part("errors caught", function()
+    L("  since load: %d (%d different)", GN.errorCount or 0, #(GN.errors or {}))
+    for _, e in ipairs(GN.errors or {}) do L("  %s %s x%d: %s", e.at, e.name, e.count, e.msg) end
+    local saved = GN.DB().errors
+    if saved and #saved > 0 then for _, e in ipairs(saved) do L("  earlier session %s %s x%s: %s", tostring(e.at), tostring(e.name), tostring(e.count), tostring(e.msg)) end end
+  end)
+  part(string.format("recorder (%s): %d states, %d events", Radar.Recording() and "on" or "off", #recFrames, #recEvents), function()
+    L("  now is %.2f", GetTime())
+    for _, line in ipairs(recFrames) do L("  S %s", line) end
+    for _, line in ipairs(recEvents) do L("  E %s", line) end
+  end)
+  return table.concat(out, "\n")
+end
+
+-- Makes the dump and keeps it in the saved variables (the last three, read after a /reload or a log out), so it can be looked at when the game is closed. Returns the text.
+function Radar.Diagnose()
+  local ok, text = pcall(Radar.Dump)
+  if not ok then GN.Fail("radar dump", text); text = "the dump failed: " .. tostring(text) end
+  local db = GN.DB()
+  db.radarDumps = type(db.radarDumps) == "table" and db.radarDumps or {}
+  db.radarDumps[#db.radarDumps + 1] = { at = date("%Y-%m-%d %H:%M:%S"), text = text }
+  while #db.radarDumps > 3 do table.remove(db.radarDumps, 1) end
+  return text
+end
+
+-- Lays the radar out again from nothing: ends a shatter, gives every cell back, forgets a failure and what was waiting. The way back for a radar that stopped drawing, without a
+-- /reload. Returns whether there was a radar to rebuild.
+function Radar.Rebuild()
+  if not frame then return false end
+  Radar.Note("rebuilt by hand")
+  if leaving then finishLeave() end
+  reset()
+  failedAt = nil
+  visible = false
+  Radar.ApplyLive()
+  return true
+end
+
 -- How many contour segments and wall segments are on the screen, how many route segments, how many cells are ready, and how many textures are masked of all made
 -- (the tests and /gn info read it).
 function Radar.Drawn()
@@ -1268,6 +1477,9 @@ function Radar.Drawn()
   for _, cell in pairs(old and old.cells or cells) do if cell.ready then fills = fills + cell.cons.n + cell.idx.n + cell.scons.n + cell.sidx.n; walls = walls + cell.walls.n + cell.w2.n; ready = ready + 1 end end
   return fills, walls, routePool.n + leadPool.n + routeBeads.n + leadBeads.n, ready, counts.masked, counts.textures
 end
+
+-- Whether a zoom or size change is still being laid out over the cells shown (the stretched ones are on screen until the sharp ones are ready and loaded). Returns a boolean.
+function Radar.Swapping() return old ~= nil end
 
 -- What the marks module (tools/RadarMarks.lua) needs of the engine: the frame, the sliding of a world frame, the size of a screen pixel.
 -- Whether the cell a point lies in is drawn (laid out and in the generation on show): marks are shown only on ground the radar has drawn.

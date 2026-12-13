@@ -3740,6 +3740,45 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   R.OnSet = hook
   R.Defaults()
   t.check(#seen == 2 and seen[1] == "scale" and seen[2] == "fill", "every change of a setting tells the settings window (a zoom by the wheel too), a refused one does not", table.concat(seen, ","))
+  t.check(R.ArrowStyle() == "compass" and R.SetArrowStyle("star") == "star" and R.ArrowStyle() == "star" and R.SetArrowStyle("BLADE") == "blade" and R.SetArrowStyle("classic") == "classic" and R.SetArrowStyle("compass") == "compass" and GN.DB().opts.radarArrowStyle == nil, "your arrow is the compass by default, can be any of the four, and the default is not saved")
+  local bad = true
+  for _, junk in ipairs({ "nothing", "", 5, {}, false, print, 0 / 0 }) do
+    local ok, got = pcall(R.SetArrowStyle, junk)
+    if not ok or got ~= false or R.ArrowStyle() ~= "compass" then bad = false end
+  end
+  t.check(bad, "an arrow that is not one is refused with a reason, never an error, and changes nothing")
+  local files = true
+  for _, name in ipairs(R.ARROW_NAMES) do if not (R.ARROWS[name] and type(R.ARROWS[name][1]) == "string" and R.ARROWS[name][1]:find("media\\marker_" .. name, 1, true) and R.ARROWS[name][2] >= 1) then files = false end end
+  t.check(files and #R.ARROW_NAMES == 4, "every arrow has its texture in media and an outline size")
+  local before = R.ConeSize()
+  R.Set("arrow", 100); R.Set("scale", 6)
+  t.check(R.ConeSize() == before and R.Set("coneSize", 300) == 300 and R.ConeSize() == 300 and R.Arrow() == 100 and R.Set("coneSize", 5000) == 800 and R.ConeSize() == math.min(R.Size(), 800), "the cone's size is its own setting: the arrow's size and the zoom do not change it, and the arrow's size does not follow it")
+  R.Defaults()
+  t.check(R.Loaded({ IsObjectLoaded = function() return false end }) == false and R.Loaded({ IsObjectLoaded = function() return true end }) == true and R.Loaded({}) == true and R.Loaded(nil) == true and R.Loaded("x") == true and R.Loaded({ IsObjectLoaded = function() error("no") end }) == true and R.Loaded({ IsObjectLoaded = function() return nil end }) == true, "a texture counts as loaded when the client says so, and when it cannot be asked: only a plain false makes a cell wait")
+  do
+    local was = R.Recording()
+    R.SetRecord(false)
+    R.Note("not recorded %d", 1)
+    t.check(R.Recording() == false and R.SetRecord("yes") == false and R.SetRecord({}) == false and R.SetRecord(0 / 0) == false and R.SetRecord(nil) == false, "the recorder is off by default and refuses things that are not true or false")
+    t.check(R.SetRecord(true) == true and R.Recording() == true, "the recorder turns on")
+    for i = 1, R.RECORD_EVENTS + 20 do R.Note("event %d", i) end
+    R.Note("bad format %d", "text")
+    R.Note(nil)
+    R.Note({}, 1, 2)
+    local text = R.Dump()
+    local count = 0
+    for _ in text:gmatch("\n  E ") do count = count + 1 end
+    t.check(type(text) == "string" and text:find("RADAR DIAGNOSTICS", 1, true) and text:find("settings in force", 1, true) and text:find("== recorder", 1, true) and count <= R.RECORD_EVENTS and count >= R.RECORD_EVENTS - 1, "the dump has its parts and the recorder keeps only the latest events (" .. count .. ")")
+    t.check(type(R.StateLine()) == "string" and R.StateLine():find("cells", 1, true), "the state line says what the cells are doing")
+    local db = GN.DB()
+    local before = db.radarDumps
+    db.radarDumps = nil
+    for _ = 1, 5 do R.Diagnose() end
+    t.check(#db.radarDumps == 3 and type(db.radarDumps[3].text) == "string", "the dump is saved, the last three")
+    db.radarDumps = before
+    t.check(R.Rebuild() == true or R.Rebuild() == false, "a rebuild answers with a boolean")
+    R.SetRecord(was)
+  end
   t.check(R.NumberName("WALLWIDTH") == "wallWidth" and R.NumberName("routesize") == "routeSize" and R.NumberName("nothing") == nil and R.NumberName(5) == nil and R.NumberName({}) == nil, "a command word finds its setting whatever its case, and rubbish finds none")
   t.check(R.DragOn() == true and R.SetDrag(false) == false and R.DragOn() == false and R.SetDrag("x") == false and R.DragOn() == false and (R.Defaults() or true) and R.DragOn() == true, "dragging is a setting, on by default, off when switched off, and Defaults puts it back")
   R.Recenter()
