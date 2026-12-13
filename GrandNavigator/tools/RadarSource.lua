@@ -31,12 +31,31 @@ function Source.Facing() return GN.Facing() end
 -- `fill` a list of segments { x1, y1, x2, y2 } in world yards: `walls` the walls on the main walkable level, `floors` the walls
 -- of the other floors, `edges` the edge of the ground that cannot be walked, `contours` the terrain's contour lines and `index` every fifth of them, `streets` the contour lines of
 -- the street surface and `sindex` every fifth of them, `fill` the picture of the unwalkable ground: { file, left, right, top, bottom } (a texture and the part of it
--- that is this square), or nil when there is none. Empty lists where the atlas has no block. Yields through GN.Slice inside a job.
-function Source.Lines(map, cx, cy, size)
+-- that is this square), or nil when there is none. Empty lists where the atlas has no block. With `pictures` the lines are not cut into pieces when the atlas has line images: the result
+-- then has `images` instead, { w, o, c, s } (walls and ground edges, other floors, terrain contours, street contours), each { file, left, right, top, bottom } like `fill` or nil
+-- where the group has no lines of that layer, and the lists stay empty. Yields through GN.Slice inside a job.
+function Source.Lines(map, cx, cy, size, pictures)
   local out = { walls = {}, floors = {}, edges = {}, contours = {}, index = {}, streets = {}, sindex = {} }
   if not (GN.GoodNumber(map) and GN.GoodXY(cx, cy) and size == Atlas.BLOCK) then return out end
   local b = Atlas.Block(map, floor(cx / size), floor(cy / size))
   if not b then return out end
+  if pictures then
+    local bx, by = floor(cx / size), floor(cy / size)
+    local images = {}
+    for _, l in ipairs(Atlas.LINE_LAYERS) do
+      local file, a, c, d, e = Atlas.LineImage(map, l, bx, by)
+      if file == nil then images = nil; break end
+      if file then images[l] = { file = file, a, c, d, e } end
+    end
+    if images then
+      out.images = images
+      if b.fill == 1 then
+        local file, l, r, t, bt = Atlas.FillImage(map, bx, by)
+        if file then out.fill = { file = file, l, r, t, bt } end
+      end
+      return out
+    end
+  end
   local function flat(src, n, dst)
     for i = 1, n do
       local k = i * 4

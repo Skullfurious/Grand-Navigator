@@ -20,8 +20,11 @@ local T = 1600 / 3
 local WQ, LQ = 8, 4   -- walls are stored in eighths of a yard, lines in quarters
 Atlas.FORMAT = 5       -- the tile format this file reads
 Atlas.FILL_SUPER = 4   -- the fill images hold this many blocks along each side
+Atlas.LINE_SIDE = { w = 4, o = 4, s = 4, c = 8 }   -- the line images (walls, other floors, street contours, terrain contours) hold this many blocks along each side
+Atlas.LINE_LAYERS = { "w", "o", "c", "s" }   -- in the order the radar lays them
 local maps = {}          -- map -> { tiles = { ["r_c"] = base64 text }, build, recipe }
 local loadTried = {}     -- map -> true once its addon has been asked for
+local lineFiles = {}     -- map -> { w = { ["gx_gy"] = true }, ... }: the line images the data addon has
 local tiles, tileTick = {}, 0   -- "map:r_c" -> { s = binary text, idx = { ["bx:by"] = { offset, length } }, used } or false
 local blocks, blockTick = {}, 0 -- "map:bx:by" -> decoded block, or false for a block the data does not have
 local held, misses = 0, 0
@@ -33,6 +36,20 @@ function Atlas.Register(map, data)
   local m = maps[map]
   if not m then maps[map] = { tiles = data.tiles, build = data.build, recipe = data.recipe }; return true end
   for k, v in pairs(data.tiles) do m.tiles[k] = v end
+  return true
+end
+
+-- Registers the line images of a map (called by the data addon): which files exist, by layer. Anything that is not a map number and a table of layers is ignored. Returns true when something was registered.
+function Atlas.RegisterLines(map, data)
+  if not GN.GoodNumber(map) or type(data) ~= "table" or type(data.files) ~= "table" then return false end
+  local m = lineFiles[map] or {}
+  for _, l in ipairs(Atlas.LINE_LAYERS) do
+    if type(data.files[l]) == "table" then
+      m[l] = m[l] or {}
+      for k, v in pairs(data.files[l]) do if type(k) == "string" and v == true then m[l][k] = true end end
+    end
+  end
+  lineFiles[map] = m
   return true
 end
 
@@ -245,6 +262,19 @@ function Atlas.FillImage(map, bx, by)
   return "Interface\\AddOns\\" .. region.addon .. "\\fill\\f" .. (sx + 100) .. "_" .. (sy + 100) .. ".tga", col / n, (col + 1) / n, row / n, (row + 1) / n
 end
 
+-- Where the picture of one layer's lines (`layer`: w, o, c or s) for block (bx, by) lies, as Atlas.FillImage gives the fill: the file and the part of it that is the block (left, right,
+-- top, bottom). Returns nil when the map has no line images at all (the radar then draws the pieces), and false when it has them but none for this block's group (it has no lines of
+-- that layer there). A file holds Atlas.LINE_SIDE[layer] blocks along each side, named <layer><x + 100>_<y + 100>.tga in the data addon's lines folder.
+function Atlas.LineImage(map, layer, bx, by)
+  local region, files, n = GN.GoodNumber(map) and Atlas.regions[map], GN.GoodNumber(map) and lineFiles[map], Atlas.LINE_SIDE[layer]
+  if not (region and files and n and GN.GoodXY(bx, by) and bx == floor(bx) and by == floor(by)) then return nil end
+  local sx, sy = floor(bx / n), floor(by / n)
+  local key = (sx + 100) .. "_" .. (sy + 100)
+  if not (files[layer] and files[layer][key]) then return false end
+  local row, col = n - 1 - (bx - sx * n), n - 1 - (by - sy * n)
+  return "Interface\\AddOns\\" .. region.addon .. "\\lines\\" .. layer .. key .. ".tga", col / n, (col + 1) / n, row / n, (row + 1) / n
+end
+
 -- Whether the atlas has a block under the world point (x, y).
 function Atlas.Has(map, x, y)
   if not GN.GoodXY(x, y) then return false end
@@ -254,4 +284,10 @@ end
 -- Frees everything decoded (tests, memory reports).
 function Atlas.Clear()
   tiles, blocks, held, misses = {}, {}, 0, 0
+end
+-- Forgets the line images registered for a map (tests). Returns what was registered (a table to give back to RegisterLines as `files`), or nil.
+function Atlas.ClearLines(map)
+  local was = lineFiles[map]
+  lineFiles[map] = nil
+  return was
 end

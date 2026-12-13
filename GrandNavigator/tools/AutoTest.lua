@@ -256,6 +256,19 @@ def("data", "atlas: walls, ground edges and contour lines come out of the baked 
   local f3, l3 = A.FillImage(0, bx, by + 1)
   t.check(f2 == file and t2 ~= ft and f3 == file and l3 ~= fl, "neighbouring blocks share a file and take different parts of it (north is up, so the next block to the north is a row higher, the next to the west a column to the left)")
   t.check(A.FillImage("x", 1, 1) == nil and A.FillImage(0, 0 / 0, 1) == nil and A.FillImage(0, 1.5, 1) == nil and A.FillImage(99, 1, 1) == nil, "no fill picture for rubbish or a map without data")
+  local lw, lL, lR, lT, lB = A.LineImage(0, "w", bx, by)
+  local lc, cL, cR = A.LineImage(0, "c", bx, by)
+  t.check(type(lw) == "string" and lw:find("GrandNavigator_Data_Atlas\\lines\\w", 1, true) and lw:find("%.tga$") and lR - lL == 0.25 and lB - lT == 0.25, "the walls picture of a block is a quarter of a side of a file in the lines folder of the data addon", tostring(lw))
+  t.check(lc == false or (type(lc) == "string" and cR - cL == 0.125), "the contour picture of a block is an eighth of a side of a file, or false when its group has no contour lines", tostring(lc))
+  local lw2, _, _, lt2 = A.LineImage(0, "w", bx + 1, by)
+  t.check(lw2 == lw and lt2 ~= lT, "neighbouring blocks share a lines file and take different parts of it")
+  t.check(A.LineImage("x", "w", 1, 1) == nil and A.LineImage(0, "q", 1, 1) == nil and A.LineImage(0, "w", 0 / 0, 1) == nil and A.LineImage(0, "w", 1.5, 1) == nil and A.LineImage(99, "w", 1, 1) == nil, "no line picture for rubbish, a layer that is not one or a map without data")
+  t.check(A.RegisterLines("x", {}) == false and A.RegisterLines(0, "x") == false and A.RegisterLines(0, { files = 5 }) == false and A.RegisterLines(0, { files = { w = 5, q = { a = true } } }) == true and A.LineImage(0, "w", bx, by) == lw, "rubbish registers no line pictures")
+  A.regions[77] = { addon = "Fake", tiles = {} }
+  t.check(A.RegisterLines(77, { files = { w = { ["100_100"] = true, ["101_100"] = 1 } } }) == true and A.LineImage(77, "w", 1, 1) == "Interface\\AddOns\\Fake\\lines\\w100_100.tga" and A.LineImage(77, "w", 5, 1) == false and A.LineImage(77, "o", 1, 1) == false, "a registered file is found, a group that has none says false for its layer")
+  local gone = A.ClearLines(77)
+  A.regions[77] = nil
+  t.check(type(gone) == "table" and gone.w["100_100"] == true and A.LineImage(77, "w", 1, 1) == nil and A.ClearLines(77) == nil, "clearing the line pictures of a map returns what was registered and leaves none")
   local sBad, w2Bad = 0, #b.w2 ~= b.nw2 * 4 and 1 or 0
   for _, line in ipairs(b.streets) do if line.n < 2 or #line ~= line.n * 2 then sBad = sBad + 1 end end
   t.check(sBad == 0 and w2Bad == 0 and A.FORMAT == 5, "the street lines and the walls of the other floors are well formed", sBad .. " lines, " .. w2Bad .. " wall lists")
@@ -3726,14 +3739,14 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "3.11|650|wcfos|2|2|12000" and R.Set("contours", 0) == 0 and R.Key() == "3.11|650|w-fos|2|2|12000" and R.Set("walls", 0) == 0 and R.Key() == "3.11|650|--fos|2|2|12000" and R.Set("contours", 0.2) == 0.2 and R.Key() == "3.11|650|-cfos|2|2|12000" and R.Set("scale", 3) == 3 and R.Key() == "3|650|-cfos|2|2|12000", "the cells' key follows what changes them")
+  t.check(R.Key() == "650|wcfos|2|2|12000|b" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|b" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|b" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|b" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|b" and R.SetRender("lines") == "lines" and R.Key() == "650|-cfos|2|2|12000|l" and R.SetRender("baked") == "baked", "the cells' key follows what changes them, and not the zoom")
   R.Defaults()
-  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "3.11|650|wc-o-|8|1|12000", "the fill, the other floors, the street lines and the line widths are in the key")
+  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|b", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
-  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
-  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "3.11|650|wcfos|2|2|12000" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
-  t.check(R.Set("scale", 2) == 2 and R.Dim() == 1 and R.Set("scale", 1.5) == 1.5 and R.Dim() < 1 and R.Dim() > 0.4 and R.Grow == nil, "zoomed out the lines are dimmed, their width never follows the zoom")
-  t.check(R.Set("zoomDim", 0) == 0 and R.Dim() == 1 and (R.Defaults() or true), "a zoomDim of 0 switches the dimming off")
+  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|b$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
+  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|b" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
+  t.check(R.Dim == nil and R.Grow == nil and R.NUMBERS.zoomDim == nil and R.Set("scale", 1.5) == 1.5 and R.Key() == R.Key(), "the lines are not dimmed or widened for a zoom")
+  t.check(R.Render() == "baked" and R.Baked() and R.SetRender("LINES") == "lines" and not R.Baked() and R.SetRender("baked") == "baked" and R.SetRender("x") == false and R.SetRender(nil) == false and R.SetRender(5) == false and R.SetRender({}) == false and R.Render() == "baked" and (R.Defaults() or true), "the lines are drawn as pictures by default, 'lines' draws pieces, rubbish changes nothing")
   local seen = {}
   local hook = R.OnSet
   R.OnSet = function(name) seen[#seen + 1] = name end
@@ -3835,6 +3848,12 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
     end
   end
   t.check(inside, "every line of the cell lies inside the cell")
+  local pic = GN.RunSync(S.Lines, 0, mx, my, R.CELL, true)
+  t.check(type(pic.images) == "table" and #pic.walls == 0 and #pic.floors == 0 and #pic.contours == 0 and pic.images.w and type(pic.images.w.file) == "string" and pic.images.w[2] > pic.images.w[1] and (pic.fill == nil or pic.fill.file == lines.fill.file), "asked for pictures, a cell of the Trade District comes back as pictures of its lines and no pieces")
+  local registered = GN.Atlas.ClearLines(0)
+  local plain = GN.RunSync(S.Lines, 0, mx, my, R.CELL, true)
+  GN.Atlas.RegisterLines(0, { files = registered })
+  t.check(plain.images == nil and #plain.walls == #lines.walls, "with no line pictures in the data the cell comes back as pieces, as when pieces are asked for")
   t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table", "a cell also carries the walls of other floors and the street lines")
   local ft = lines.fill
   t.check(ft == nil or (type(ft.file) == "string" and ft[2] > ft[1] and ft[4] > ft[3]), "the fill of a cell is nil or a file with the part of it that is the cell")
@@ -3857,6 +3876,40 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(type(hill) == "table", "a cell outside the baked tiles answers")
 end)
 
+def("options", "radar settings window: every slider, switch and cycle button of the radar is in it, clicking each works and a menu has the radar's two entries only", function(t)
+  local P, R = GN.RadarPanel, GN.Radar
+  local errors = GN.errorCount or 0
+  local shown = P.Toggle()
+  local f = P.Frame()
+  t.check(shown and f and f:IsShown() and #f.boxes >= 12 and f.style and f.render, "the window opens with its boxes and its two cycle buttons")
+  local names = {}
+  for _, b in ipairs(f.boxes) do names[#names + 1] = b.entry[1] end
+  local text = table.concat(names, "|")
+  t.check(text:find("Show the radar", 1, true) and text:find("Fade out", 1, true) and text:find("drags the view", 1, true) and text:find("pictures to load", 1, true) and text:find("Shatter", 1, true) and text:find("Drawn X", 1, true) and text:find("place it", 1, true) and text:find("Record", 1, true) and text:find("Quest givers", 1, true) and text:find("Vendors", 1, true), "the switches the menu used to hold are in the window", text)
+  local before = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording() }
+  -- the stub's boxes do not keep a tick: each answers as the client's would after the click
+  local function click(b) local want = not b.entry[2](); b.GetChecked = function() return want end; b.onClick(b) end
+  for _, b in ipairs(f.boxes) do click(b) end
+  local after = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording() }
+  local flipped = 0
+  for i = 1, #before do if before[i] ~= after[i] then flipped = flipped + 1 end end
+  t.check(flipped == #before, "clicking a box flips its setting", flipped .. " of " .. #before)
+  for _, b in ipairs(f.boxes) do click(b) end
+  local render, style = R.Render(), R.ArrowStyle()
+  f.render.onClick(f.render)
+  f.style.onClick(f.style)
+  t.check(R.Render() ~= render and R.ArrowStyle() ~= style , "the cycle buttons change how the lines are drawn and your arrow")
+  R.Defaults(); R.SetOn(false); P.Refresh()
+  t.check((GN.errorCount or 0) == errors, "no error came of any of it")
+  local entries = GN.Menu.Entries("arrow")
+  local radarEntries = 0
+  for _, e in ipairs(entries) do
+    if e.text == "Show the radar" or e.text == "Radar Settings..." then radarEntries = radarEntries + 1 end
+    t.check(not (e.text and e.text:find("Radar overlay", 1, true)), "the menu has no radar submenu")
+  end
+  t.check(radarEntries == 2, "the menu holds the radar's switch and the window's button")
+  f:Hide()
+end)
 def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, letting go leaves it where it is (it comes back by itself), and rubbish does nothing", function(t)
   quiet(t)
   local G, R = GN.Goals, GN.Radar

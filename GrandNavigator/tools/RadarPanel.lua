@@ -1,6 +1,7 @@
--- Grand Navigator radar settings window: a slider for each number the radar has (Radar.NUMBERS), check boxes for showing it, the edge fade and dragging the view, and a defaults button. Every change is
--- applied while the slider is dragged: the opacities at once, the zoom and size after the short wait in Radar.SETTLE, so the radar can be watched while
--- it is tuned. Open it with /gn radar config or from the menu. It reads and writes the radar's settings only.
+-- Grand Navigator radar settings window ("Radar Settings"): a slider for each number the radar has (Radar.NUMBERS), a check box for each switch (showing the radar, the edge fade, dragging the
+-- view, the pictures waiting to load, the shatter, the drawn X, the marks, placing the radar, the recorder), a button that cycles each choice (your arrow, how the lines are drawn) and the
+-- buttons for the diagnostics, a rebuild, putting the radar back in the middle and the defaults. Every change is applied while the slider is dragged: the opacities and the zoom at once,
+-- the size after the short wait in Radar.SETTLE, so the radar can be watched while it is tuned. Open it with /gn radar config or from the menu. It reads and writes the radar's settings only.
 
 local GN = GrandNavigator
 local Radar = GN.Radar
@@ -14,19 +15,18 @@ local rows = {}
 -- A number as the slider shows it: with the decimals its setting has.
 local function show(spec, v) return string.format("%." .. spec[5] .. "f", v) end
 
--- A slider with its label and value, in the window: a plain Slider frame with a track of its own, so nothing depends on a template the client may not have.
-local function slider(parent, name, y)
+-- A slider with its label and value, in the window: a plain Slider frame with a track of its own, so nothing depends on a template the client may not have. `x` is the left of its column.
+local function slider(parent, name, x, y)
   local spec = Radar.NUMBERS[name]
   local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  label:SetPoint("TOPLEFT", parent, "TOPLEFT", 16, y)
+  label:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 16, y)
   label:SetText(spec[7])
   local value = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  value:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -16, y)
+  value:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + Panel.COLUMN - 16, y)
   local s = CreateFrame("Slider", nil, parent)
   s:SetOrientation("HORIZONTAL")
-  s:SetPoint("TOPLEFT", parent, "TOPLEFT", 16, y - 18)
-  s:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -16, y - 18)
-  s:SetHeight(16)
+  s:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 16, y - 18)
+  s:SetSize(Panel.COLUMN - 32, 16)
   s:SetMinMaxValues(spec[2], spec[3])
   s:SetValueStep(spec[6])
   if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
@@ -49,7 +49,35 @@ local function slider(parent, name, y)
   rows[#rows + 1] = row
 end
 
--- Shows the radar's settings on the sliders (without writing them back).
+Panel.COLUMN = 330   -- pixels across a column of sliders
+Panel.ROW = 40       -- pixels from one slider to the next
+
+-- The switches, each { text, get, set }: what the check boxes show and do. `set` takes true or false. The marks are the quest and service icons of tools/Places.lua.
+local function mark(name) return function() return GN.Places and GN.Places.On(name) or false end, function(on) if GN.Places then GN.Places.Set(name, on) end end end
+local function toggles()
+  local list = {
+    { "Show the radar", function() return Radar.On() end, function(on) Radar.SetOn(on) end },
+    { "Fade out toward the edge", function() return Radar.FadeOn() end, function(on) Radar.SetFade(on) end },
+    { "Radar key + left button drags the view", function() return Radar.DragOn() end, function(on) Radar.SetDrag(on) end },
+    { "Wait for pictures to load (no black squares)", function() return Radar.WaitOn() end, function(on) Radar.SetWait(on) end },
+    { "Shatter apart when it hides", function() return Radar.ShatterOn() end, function(on) Radar.SetShatter(on) end },
+    { "Drawn X at the end of a route", function() return Radar.MarkStyle() == "pirate" end, function(on) Radar.SetMarkStyle(on and "pirate" or "classic") end },
+    { "Show it now, to place it (drag it)", function() return Radar.Unlocked() end, function(on) Radar.Unlock(on) end },
+    { "Record the last 20 seconds (diagnostics)", function() return Radar.Recording() end, function(on) Radar.SetRecord(on) end },
+  }
+  for _, e in ipairs({ { "givers", "Quest givers and turn-ins" }, { "objectives", "Quest objectives" }, { "services", "Vendors and services" }, { "names", "Names beside the icons" } }) do
+    local get, set = mark(e[1])
+    list[#list + 1] = { e[2], get, set }
+  end
+  return list
+end
+
+-- The text of the buttons that cycle a choice.
+local function cycleTexts()
+  return "Your arrow: " .. Radar.ArrowStyle(), "Lines: " .. (Radar.Render() == "baked" and "pictures" or "pieces")
+end
+
+-- Shows the radar's settings on the sliders and the boxes (without writing them back).
 function Panel.Refresh()
   if not frame then return end
   for _, row in ipairs(rows) do
@@ -59,19 +87,46 @@ function Panel.Refresh()
     row.setting = false
     row.value:SetText(show(row.spec, v))
   end
-  frame.fade:SetChecked(Radar.FadeOn())
-  frame.drag:SetChecked(Radar.DragOn())
-  frame.record:SetChecked(Radar.Recording())
-  frame.wait:SetChecked(Radar.WaitOn())
-  frame.style:SetText("Your arrow: " .. Radar.ArrowStyle() .. " (click)")
-  frame.on:SetChecked(Radar.On())
+  for _, box in ipairs(frame.boxes) do box:SetChecked(box.entry[2]() and true or false) end
+  frame.style:SetText((cycleTexts()))
+  frame.render:SetText(select(2, cycleTexts()))
+end
+
+-- A check box with its text at (x, y) from the window's top left.
+local function check(parent, entry, x, y)
+  local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  box:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+  box:SetSize(24, 24)
+  box.text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  box.text:SetPoint("LEFT", box, "RIGHT", 2, 0)
+  box.text:SetText(entry[1])
+  box.entry = entry
+  box.onClick = function(self) entry[3](self:GetChecked() and true or false); Panel.Refresh() end -- kept on the box so a test can click it
+  box:SetScript("OnClick", GN.Guard("radar panel", box.onClick))
+  return box
+end
+
+-- A button of the window's at (x, y) from its top left, `w` pixels across.
+local function button(parent, text, x, y, w, fn)
+  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  b:SetSize(w, 22)
+  b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+  b:SetText(text)
+  b.onClick = fn -- kept on the button so a test can click it
+  b:SetScript("OnClick", GN.Guard("radar panel", fn))
+  return b
 end
 
 local function build()
   if frame or not CreateFrame then return end
   frame = CreateFrame("Frame", "GrandNavigatorRadarPanel", UIParent, "BackdropTemplate")
-  local height = 40 + #Radar.ORDER * 40 + 226
-  frame:SetSize(320, height)
+  local perColumn = math.ceil(#Radar.ORDER / 2)
+  local list = toggles()
+  local boxRows = math.ceil(#list / 3)
+  local width = Panel.COLUMN * 2 + 20
+  local top = 34 + perColumn * Panel.ROW + 8        -- where the switches begin
+  local height = top + boxRows * 26 + 14 + 2 * 28 + 16
+  frame:SetSize(width, height)
   -- a tall window is shrunk to fit the screen
   local screen = UIParent.GetHeight and UIParent:GetHeight() or height
   if GN.GoodNumber(screen) and screen > 0 and height > screen - 40 then frame:SetScale((screen - 40) / height) end
@@ -90,69 +145,42 @@ local function build()
   end
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   title:SetPoint("TOP", frame, "TOP", 0, -10)
-  title:SetText("Radar")
+  title:SetText("Radar Settings")
   local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 2, 2)
-  for i, name in ipairs(Radar.ORDER) do slider(frame, name, -34 - (i - 1) * 40) end
-  local base = -34 - #Radar.ORDER * 40
-  frame.on = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-  frame.on:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base)
-  frame.on.text = frame.on:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  frame.on.text:SetPoint("LEFT", frame.on, "RIGHT", 2, 0)
-  frame.on.text:SetText("Show the radar")
-  frame.on:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetOn(self:GetChecked() and true or false) end))
-  frame.fade = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-  frame.fade:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base - 26)
-  frame.fade.text = frame.fade:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  frame.fade.text:SetPoint("LEFT", frame.fade, "RIGHT", 2, 0)
-  frame.fade.text:SetText("Fade out toward the edge")
-  frame.fade:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetFade(self:GetChecked() and true or false) end))
-  frame.drag = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-  frame.drag:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base - 52)
-  frame.drag.text = frame.drag:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  frame.drag.text:SetPoint("LEFT", frame.drag, "RIGHT", 2, 0)
-  frame.drag.text:SetText("Radar key + left button drags the view")
-  frame.drag:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetDrag(self:GetChecked() and true or false) end))
-  frame.record = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-  frame.record:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base - 104)
-  frame.record.text = frame.record:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  frame.record.text:SetPoint("LEFT", frame.record, "RIGHT", 2, 0)
-  frame.record.text:SetText("Record the last 20 seconds (for the diagnostics)")
-  frame.record:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetRecord(self:GetChecked() and true or false) end))
-  frame.wait = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-  frame.wait:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base - 78)
-  frame.wait.text = frame.wait:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  frame.wait.text:SetPoint("LEFT", frame.wait, "RIGHT", 2, 0)
-  frame.wait.text:SetText("Wait for pictures to load when zooming")
-  frame.wait:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetWait(self:GetChecked() and true or false) end))
-  local diag = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  diag:SetSize(150, 22)
-  diag:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 40)
-  diag:SetText("Diagnostics")
-  diag:SetScript("OnClick", GN.Guard("radar panel", function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end))
-  local rebuild = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  rebuild:SetSize(150, 22)
-  rebuild:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 40)
-  rebuild:SetText("Rebuild the radar")
-  rebuild:SetScript("OnClick", GN.Guard("radar panel", function() Radar.Rebuild() end))
-  frame.style = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  frame.style:SetSize(190, 22)
-  frame.style:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 12)
-  frame.style:SetScript("OnClick", GN.Guard("radar panel", function()
+  for i, name in ipairs(Radar.ORDER) do
+    local col, rowAt = math.floor((i - 1) / perColumn), (i - 1) % perColumn
+    slider(frame, name, 10 + col * Panel.COLUMN, -34 - rowAt * Panel.ROW)
+  end
+  frame.boxes = {}
+  local cw = math.floor((width - 20) / 3)
+  for i, entry in ipairs(list) do
+    local col, rowAt = (i - 1) % 3, math.floor((i - 1) / 3)
+    frame.boxes[i] = check(frame, entry, 10 + col * cw, -top - rowAt * 26)
+  end
+  local by = -(top + boxRows * 26 + 14)
+  local bw = math.floor((width - 40) / 3)
+  frame.style = button(frame, "", 14, by, bw, function()
     local names = Radar.ARROW_NAMES
     local at = 1
     for i, name in ipairs(names) do if name == Radar.ArrowStyle() then at = i end end
     Radar.SetArrowStyle(names[at % #names + 1])
     Panel.Refresh()
-  end))
-  local reset = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  reset:SetSize(110, 22)
-  reset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 12)
-  reset:SetText("Defaults")
-  reset:SetScript("OnClick", GN.Guard("radar panel", function() Radar.Defaults(); Panel.Refresh() end))
+  end)
+  frame.render = button(frame, "", 14 + bw + 6, by, bw, function()
+    Radar.SetRender(Radar.Render() == "baked" and "lines" or "baked")
+    Panel.Refresh()
+  end)
+  button(frame, "Put it back in the middle", 14 + 2 * (bw + 6), by, bw, function() Radar.Reset() end)
+  button(frame, "Diagnostics", 14, by - 28, bw, function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end)
+  button(frame, "Rebuild the radar", 14 + bw + 6, by - 28, bw, function() Radar.Rebuild() end)
+  button(frame, "Defaults", 14 + 2 * (bw + 6), by - 28, bw, function() Radar.Defaults(); Panel.Refresh() end)
   frame:SetScript("OnShow", function() Panel.Refresh() end)
   frame:Hide()
 end
+
+-- The window's frame, or nil before it has been opened.
+function Panel.Frame() return frame end
 
 -- Any other way of changing a setting (the mouse wheel zoom, the menu, a slash command) shows on the sliders at once. The window's own changes are not shown back.
 Radar.OnSet = function() if not Panel.busy then Panel.Refresh() end end

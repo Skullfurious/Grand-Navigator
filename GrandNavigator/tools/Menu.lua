@@ -43,59 +43,13 @@ local function arrowItems()
   }
 end
 
+-- The radar's part of the menu: whether it is shown, and the window that holds every other setting of it (the sliders, the switches, the buttons that cycle a choice).
 local function radarItems()
   local R = GN.Radar
   if not R then return {} end
-  local function radios(list, get, set, fmt)
-    local out = {}
-    for _, v in ipairs(list) do out[#out + 1] = { kind = "radio", text = fmt(v), get = function() return math.abs(get() - v) < 0.001 end, set = function() set(v) end } end
-    return out
-  end
-  -- a layer is a check box that switches its opacity between 0 and its default
-  local function layer(name, text)
-    return { kind = "check", text = text, get = function() return R.Get(name) > 0 end, set = function() R.Set(name, R.Get(name) > 0 and 0 or R.NUMBERS[name][4] > 0 and R.NUMBERS[name][4] or 0.5) end }
-  end
   return {
     { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end },
-    layer("backdrop", "Dark blue backdrop (for contrast)"),
-    layer("zoomDim", "Keep the lines even across zooms (dim out)"),
-    layer("fill", "Fill the unwalkable ground and buildings"),
-    layer("walls", "Walls and ground edges"),
-    layer("floors", "Walls of the other floors"),
-    layer("contours", "Terrain contour lines"),
-    layer("streets", "Street contour lines"),
-    { kind = "check", text = "Hold the radar key and drag the view (it comes back after a few seconds)", get = function() return R.DragOn() end, set = function() R.SetDrag(not R.DragOn()) end },
-    { kind = "check", text = "Wait for pictures to load before swapping (no black squares)", get = function() return R.WaitOn() end, set = function() R.SetWait(not R.WaitOn()) end },
-    { kind = "check", text = "Fade away when it hides", get = function() return R.Decay() > 0 end, set = function() R.Set("decay", R.Decay() > 0 and 0 or 0.8) end },
-    { kind = "check", text = "Shatter apart while it fades", get = function() return R.ShatterOn() end, set = function() R.SetShatter(not R.ShatterOn()) end },
-    { kind = "check", text = "Drawn X at the end of a route", get = function() return R.MarkStyle() == "pirate" end, set = function() R.SetMarkStyle(R.MarkStyle() == "pirate" and "classic" or "pirate") end },
-    { kind = "check", text = "Fade out softly at the edge", get = function() return R.FadeOn() end, set = function() R.SetFade(not R.FadeOn()) end },
-    { kind = "sub", text = "Marks on the radar", items = (function()
-      local P, items = GN.Places, {}
-      for _, e in ipairs({ { "givers", "Quest givers and turn-ins" }, { "objectives", "Quest objectives" }, { "services", "Vendors and services" }, { "names", "Names beside the icons" } }) do
-        items[#items + 1] = { kind = "check", text = e[2], get = function() return P and P.On(e[1]) or false end, set = function() if P then P.Set(e[1], not P.On(e[1])) end end }
-      end
-      return items
-    end)() },
-    { kind = "button", text = "Settings window (live preview)...", fn = function() if GN.RadarPanel then GN.RadarPanel.Toggle() end end },
-    { kind = "sub", text = "Your arrow", items = (function()
-      local out = {}
-      for _, name in ipairs(R.ARROW_NAMES) do out[#out + 1] = { kind = "radio", text = name:sub(1, 1):upper() .. name:sub(2), get = function() return R.ArrowStyle() == name end, set = function() R.SetArrowStyle(name) end } end
-      return out
-    end)() },
-    { kind = "sub", text = "Zoom", items = radios({ 3, 5, 8, 12 }, R.Scale, function(v) R.Set("scale", v) end, function(v) return string.format("%g pixels a yard", v) end) },
-    { kind = "sub", text = "Opacity of the parts", items = (function()
-      local out = {}
-      local steps = { 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 }
-      for _, e in ipairs({ { "alpha", "Terrain and route (all of it)" }, { "route", "Route and target" }, { "backdrop", "Dark blue backdrop" }, { "fill", "Unwalkable fill" }, { "walls", "Walls and ground edges" }, { "floors", "Walls of other floors" }, { "contours", "Terrain contour lines" }, { "streets", "Street contour lines" }, { "icons", "Quest and service icons" }, { "labels", "Names beside the icons" }, { "player", "Your arrow" }, { "cone", "Cone of vision" } }) do
-        local name = e[1]
-        out[#out + 1] = { kind = "sub", text = e[2], items = radios(steps, function() return R.Get(name) end, function(v) R.Set(name, v) end, function(v) return string.format("%d%%", v * 100) end) }
-      end
-      return out
-    end)() },
-    { kind = "sub", text = "Size", items = radios({ 400, 700, 1000, 1400 }, R.Size, function(v) R.Set("size", v) end, function(v) return string.format("%d pixels", v) end) },
-    { kind = "check", text = "Show it now, to place it (drag with the left button)", get = function() return R.Unlocked() end, set = function() R.Unlock(not R.Unlocked()) end },
-    { kind = "button", text = "Put it back in the middle", fn = function() R.Reset() end },
+    { kind = "button", text = "Radar Settings...", fn = function() if GN.RadarPanel then GN.RadarPanel.Toggle() end end },
   }
 end
 
@@ -139,13 +93,13 @@ function Menu.Entries(context)
   local tools = toolItems()
   if context == "arrow" then
     for _, e in ipairs(arrowItems()) do out[#out + 1] = e end
-    out[#out + 1] = { kind = "sub", text = "Radar overlay", items = radarItems() }
+    for _, e in ipairs(radarItems()) do out[#out + 1] = e end
     out[#out + 1] = { kind = "divider" }
     for _, e in ipairs(tools) do out[#out + 1] = e end
   else
     for _, e in ipairs(tools) do out[#out + 1] = e end
     table.insert(out, 2, { kind = "sub", text = "Arrow", items = arrowItems() })
-    table.insert(out, 3, { kind = "sub", text = "Radar overlay", items = radarItems() })
+    for i, e in ipairs(radarItems()) do table.insert(out, 2 + i, e) end
   end
   return out
 end
