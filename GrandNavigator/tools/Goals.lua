@@ -353,7 +353,7 @@ BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
 BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
 BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
 BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
-BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold it: the mouse wheel zooms, the left button drags the view, space recentres)"
+BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold it: the mouse wheel zooms, the left button drags the view, which snaps back when you let go)"
 BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMIN = "Grand Navigator: zoom the radar in"
 BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMOUT = "Grand Navigator: zoom the radar out"
 Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
@@ -363,7 +363,8 @@ Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style 
 -- when the key is no longer down (the release can be lost to a window change).
 local radarHeld, radarWheeled, radarWheel, radarDrag
 local function radarRelease()
-  radarHeld, radarDrag = false, nil
+  radarHeld = false
+  Goals.RadarDragStop()
   if radarWheel then radarWheel:Hide(); radarWheel:SetScript("OnUpdate", nil) end
 end
 -- What the client says of the radar key now: "down", "up", or nil when it cannot say (no key bound, or IsKeyDown missing). A key the client never reports down is
@@ -390,8 +391,8 @@ function Goals.RadarWheel(delta)
   if GN.Radar then GN.Radar.Zoom(delta, "wheel") end
   return true
 end
--- Dragging the view: with the radar key held, the left button pans the view (the map follows the cursor) and the space bar puts it back on you. Both only while the radar is
--- on and the drag setting is. `cx`, `cy` are the cursor in interface pixels.
+-- Dragging the view: with the radar key held, the left button pans the view (the map follows the cursor) and letting go puts it back on you. Only while the radar is on and the
+-- drag setting is. `cx`, `cy` are the cursor in interface pixels.
 function Goals.RadarDragStart(cx, cy)
   if not (radarHeld and GN.Radar and GN.Radar.On() and GN.Radar.DragOn() and GN.GoodXY(cx, cy)) then return false end
   local e, n = GN.Radar.GetPan()
@@ -403,12 +404,11 @@ function Goals.RadarDragMove(cx, cy)
   local scale = GN.Radar.Scale()
   return GN.Radar.Pan(radarDrag[3] - (cx - radarDrag[1]) / scale, radarDrag[4] - (cy - radarDrag[2]) / scale) and true or false
 end
-function Goals.RadarDragStop() radarDrag = nil end
-function Goals.RadarSpace()
-  if not (radarHeld and GN.Radar and GN.Radar.On() and GN.Radar.DragOn()) then return false end
-  GN.Radar.Recenter()
-  radarWheeled = true
-  return true
+-- Ends a drag (the button or the radar key was let go): the view goes back on you. Does nothing when no drag is going.
+function Goals.RadarDragStop()
+  if not radarDrag then return end
+  radarDrag = nil
+  if GN.Radar then GN.Radar.Recenter() end
 end
 -- The cursor in interface pixels, or nil.
 local function cursor()
@@ -434,15 +434,6 @@ function Goals.RadarKey(state)
         if button == "LeftButton" then Goals.RadarDragStart(cursor()) end
       end))
       radarWheel:SetScript("OnMouseUp", GN.Guard("radar drag", function() Goals.RadarDragStop() end))
-      -- the space bar recentres, and does not jump: the frame takes the key and passes every other one on (the call is refused in combat, where the space bar is left alone)
-      radarWheel:EnableKeyboard(true)
-      pcall(radarWheel.SetPropagateKeyboardInput, radarWheel, true)
-      radarWheel:SetScript("OnKeyDown", GN.Guard("radar key", function(self, key)
-        local mine = key == "SPACE" and GN.Radar and GN.Radar.On() and GN.Radar.DragOn()
-        pcall(self.SetPropagateKeyboardInput, self, not mine)
-        if mine then Goals.RadarSpace() end
-      end))
-      radarWheel:SetScript("OnKeyUp", GN.Guard("radar key", function(self) pcall(self.SetPropagateKeyboardInput, self, true) end))
       radarWheel:Hide()
     end
     if radarWheel then

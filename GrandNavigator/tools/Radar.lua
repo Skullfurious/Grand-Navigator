@@ -2,7 +2,7 @@
 -- ground you cannot walk (the buildings, the water's edge), the walls of the buildings you can be stopped by (doorways are gaps in them), the walls of other floors, the edge of
 -- the ground you cannot walk (a cliff, the water), the contour lines of the terrain and of the street surface. Each layer is a setting with its own opacity, 0 being off.
 -- Your route is drawn over them, and an arrow marks you in the middle. North is up. Nothing in it can be clicked: the mouse goes through to the game. With the radar key held,
--- the left button drags the view away from you (up to MAX_PAN yards) and the space bar puts it back.
+-- the left button drags the view away from you (up to MAX_PAN yards) and letting go puts it back.
 --   /gn radar [on | off | config | scale N | alpha N | size N | fill N | walls N | floors N | contours N | streets N | wallWidth N | lineWidth N | drag on|off | recenter | fade on|off | unlock | lock | reset]
 -- THIS FILE KNOWS NOTHING OF NAVIGATION. It draws what a source gives it (Radar.SetSource; tools/RadarSource.lua is the one that reads the atlas and the routes) and needs
 -- only the add-on's plumbing (jobs, saved options, the world frame). A source is a table of functions:
@@ -56,6 +56,8 @@ Radar.WALL_COLOR = { 0.55, 0.82, 0.95 } -- walls and the edge of the ground: pal
 Radar.CONTOUR_COLOR = { 0.5, 0.78, 0.62 } -- contour lines: a soft green, so they read apart from the walls
 Radar.ROUTE_COLOR = { 1, 0.82, 0.22 } -- a route with no colour of its own
 Radar.BACKDROP_COLOR = { 0.02, 0.05, 0.13 } -- the backdrop: a dark blue the lines read well over
+Radar.GROW_MAX = 3                 -- the most the lines are widened when zoomed in (see Radar.Grow)
+Radar.DIM_SCALE = 2                -- pixels a yard: zoomed out past this the lines are dimmed (see Radar.Dim)
 Radar.FILL_COLOR = { 0.16, 0.24, 0.32 } -- the unwalkable ground: a dark blue-grey, so the lines read over it
 Radar.ROUTE_PIXELS = 3                         -- the width of a route in screen pixels; the width of the lines is a setting (wallWidth, lineWidth: a crisp core of about half of it)
 Radar.MAX_PAN = 400                            -- yards the view can be dragged away from you
@@ -77,6 +79,7 @@ Radar.NUMBERS = {
   streets = { "radarStreets", 0, 1, 0.35, 2, 0.05, "Street contour lines (0 = off)" },
   wallWidth = { "radarWallWidth", 1, 12, 5, 0, 1, "Wall line width (pixels)" },
   lineWidth = { "radarLineWidth", 1, 10, 3, 0, 1, "Contour line width (pixels)" },
+  zoomDim = { "radarZoomDim", 0, 1, 0.75, 2, 0.05, "Even lines across zooms: dim out, widen in (0 = off)" },
   icons = { "radarIcons", 0, 1, 0.8, 2, 0.05, "Quest and service icons (0 = off)" },
   labels = { "radarLabels", 0, 1, 0.55, 2, 0.05, "Names beside the icons (0 = off)" },
   player = { "radarPlayer", 0, 1, 0.7, 2, 0.05, "Your arrow" },
@@ -84,7 +87,7 @@ Radar.NUMBERS = {
   cone = { "radarCone", 0, 1, 0.55, 2, 0.05, "Cone of vision (0 = off)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "icons", "labels", "player", "arrow", "cone", "decay" }
+Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "zoomDim", "icons", "labels", "player", "arrow", "cone", "decay" }
 Radar.CONE_YARDS = 30             -- how far the cone of vision reaches in front of you, in yards (at the zoom in force)
 Radar.RIM = 1.3                  -- the black outline behind your arrow is this much larger than it
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
@@ -126,6 +129,7 @@ function Radar.Set(name, v)
   v = floor(v * 10 ^ spec[5] + 0.5) / 10 ^ spec[5]
   opts()[spec[1]] = v ~= spec[4] and v or nil
   if Radar.ApplyLive then Radar.ApplyLive() end
+  if Radar.OnSet then Radar.OnSet(name) end
   return v
 end
 function Radar.Scale() return Radar.Get("scale") end
@@ -139,6 +143,21 @@ function Radar.PlayerAlpha() return Radar.Get("player") end
 function Radar.Walls() return Radar.Get("walls") end
 function Radar.Contours() return Radar.Get("contours") end
 function Radar.Backdrop() return Radar.Get("backdrop") end
+-- How much the lines are dimmed at the zoom now (1 = not at all). The lines keep their width in pixels, so zoomed out there are more of them to each pixel (their share of the
+-- picture grows with the square of the number of yards to a pixel) and the radar gets brighter; below Radar.DIM_SCALE pixels a yard the opacity of every line layer is multiplied by
+-- (scale / DIM_SCALE) to the power of twice the `zoomDim` setting. The fill is an area and is not dimmed. Returns a number from above 0 to 1.
+function Radar.Dim()
+  local s = Radar.Scale()
+  if not (GN.GoodNumber(s) and s > 0 and s < Radar.DIM_SCALE) then return 1 end
+  return (s / Radar.DIM_SCALE) ^ (2 * Radar.Get("zoomDim"))
+end
+-- How much wider the lines are drawn at a zoom: from Radar.DIM_SCALE pixels a yard up they grow with the zoom (to the power of the `zoomDim` setting, at most Radar.GROW_MAX
+-- times), so a zoomed-in line stays as heavy as a zoomed-out one instead of thinning to a hair next to the buildings it outlines. 1 at and below DIM_SCALE. `scale` is
+-- the zoom the cells are laid out at.
+function Radar.Grow(scale)
+  if not (GN.GoodNumber(scale) and scale > Radar.DIM_SCALE) then return 1 end
+  return min(Radar.GROW_MAX, (scale / Radar.DIM_SCALE) ^ Radar.Get("zoomDim"))
+end
 function Radar.Fill() return Radar.Get("fill") end
 function Radar.Floors() return Radar.Get("floors") end
 function Radar.Streets() return Radar.Get("streets") end
@@ -165,7 +184,7 @@ function Radar.Defaults()
   if Radar.ApplyLive then Radar.ApplyLive() end
   if Radar.ApplyFade then Radar.ApplyFade() end
 end
--- Whether holding the radar key and dragging with the left button pans the view, and the space bar recentres it (on by default).
+-- Whether holding the radar key and dragging with the left button pans the view, and letting go puts it back (on by default).
 function Radar.DragOn() return opts().radarDrag ~= false end
 -- Turns the dragging on or off (true or false; anything else changes nothing). Returns whether it is on.
 function Radar.SetDrag(on)
@@ -450,12 +469,13 @@ end
 -- Sets the opacity of each layer of a cell from the settings.
 local function setLayerAlphas(cell)
   cell.fillF:SetAlpha(Radar.Fill())
-  cell.wallF:SetAlpha(Radar.Walls())
-  cell.w2F:SetAlpha(Radar.Floors())
-  cell.conF:SetAlpha(Radar.Contours())
-  cell.idxF:SetAlpha(min(1, Radar.Contours() * 1.8))
-  cell.scF:SetAlpha(Radar.Streets())
-  cell.sidxF:SetAlpha(min(1, Radar.Streets() * 1.8))
+  local k = Radar.Dim()
+  cell.wallF:SetAlpha(Radar.Walls() * k)
+  cell.w2F:SetAlpha(Radar.Floors() * k)
+  cell.conF:SetAlpha(Radar.Contours() * k)
+  cell.idxF:SetAlpha(min(1, Radar.Contours() * 1.8) * k)
+  cell.scF:SetAlpha(Radar.Streets() * k)
+  cell.sidxF:SetAlpha(min(1, Radar.Streets() * 1.8) * k)
 end
 -- Gives a cell back: its frame is hidden (and its textures with it) and kept for the next cell.
 local function release(cell)
@@ -557,7 +577,8 @@ local function buildCell(src, cell, map)
   local lines = (want.walls or want.contours or want.fill or want.floors or want.streets) and src.Lines(map, cx, cy, C) or {}
   if type(lines) ~= "table" then lines = {} end
   local none = {}
-  local ww, lw = Radar.WallWidth(), Radar.LineWidth()
+  local grow = Radar.Grow(scale)
+  local ww, lw = Radar.WallWidth() * grow, Radar.LineWidth() * grow
   layFill(cell.fill, want.fill and lines.fill or nil, cx, cy, scale, u)
   trim(cell.fill, cell.fill.n)
   lay(cell.walls, want.walls and lines.walls or none, cx, cy, scale, ww, u)

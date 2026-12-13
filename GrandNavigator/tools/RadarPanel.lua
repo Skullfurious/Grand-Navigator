@@ -40,7 +40,10 @@ local function slider(parent, name, y)
   local row = { slider = s, value = value, spec = spec, name = name }
   s:SetScript("OnValueChanged", GN.Guard("radar panel", function(self, v)
     if row.setting then return end
-    local now = Radar.Set(name, v)
+    Panel.busy = true -- the window is the one changing the setting: it does not show it back, which would fight the slider under the mouse
+    local ok, now = GN.PCall(Radar.Set, name, v)
+    Panel.busy = false
+    if not ok then return GN.Fail("radar panel", now) end
     if now then value:SetText(show(spec, now)) end
   end))
   rows[#rows + 1] = row
@@ -105,7 +108,7 @@ local function build()
   frame.drag:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base - 52)
   frame.drag.text = frame.drag:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   frame.drag.text:SetPoint("LEFT", frame.drag, "RIGHT", 2, 0)
-  frame.drag.text:SetText("Radar key + left button drags, space recentres")
+  frame.drag.text:SetText("Radar key + left button drags the view, snaps back")
   frame.drag:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetDrag(self:GetChecked() and true or false) end))
   local reset = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   reset:SetSize(110, 22)
@@ -115,6 +118,9 @@ local function build()
   frame:SetScript("OnShow", function() Panel.Refresh() end)
   frame:Hide()
 end
+
+-- Any other way of changing a setting (the mouse wheel zoom, the menu, a slash command) shows on the sliders at once. The window's own changes are not shown back.
+Radar.OnSet = function() if not Panel.busy then Panel.Refresh() end end
 
 -- Opens the window (shows the radar too, so the changes can be seen), or closes it when it is open.
 function Panel.Toggle()

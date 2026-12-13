@@ -3731,6 +3731,15 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "2|650|wc-o-|8|1", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
   t.check(R.Backdrop() == 0 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "2|650|wcf-s|5|3" and (R.Defaults() or true) and R.Backdrop() == 0, "the backdrop is off by default, clamped to 1, and does not change the cells' key")
+  t.check(R.Set("scale", 2) == 2 and R.Dim() == 1 and R.Grow(2) == 1 and R.Set("scale", 1.5) == 1.5 and R.Dim() < 1 and R.Dim() > 0.4 and R.Grow(1.5) == 1 and R.Grow(6) > 1 and R.Grow(6) <= R.GROW_MAX and R.Grow(1e9) == 1 and R.Grow("x") == 1 and R.Grow(0 / 0) == 1, "zoomed out the lines are dimmed, zoomed in they are widened, at the default zoom neither, rubbish changes nothing")
+  t.check(R.Set("zoomDim", 0) == 0 and R.Dim() == 1 and R.Grow(6) == 1 and (R.Defaults() or true), "a zoomDim of 0 switches the dimming and the widening off")
+  local seen = {}
+  local hook = R.OnSet
+  R.OnSet = function(name) seen[#seen + 1] = name end
+  R.Zoom(1, "test"); R.Set("fill", 0.3); R.Set("nothing", 1)
+  R.OnSet = hook
+  R.Defaults()
+  t.check(#seen == 2 and seen[1] == "scale" and seen[2] == "fill", "every change of a setting tells the settings window (a zoom by the wheel too), a refused one does not", table.concat(seen, ","))
   t.check(R.NumberName("WALLWIDTH") == "wallWidth" and R.NumberName("routesize") == "routeSize" and R.NumberName("nothing") == nil and R.NumberName(5) == nil and R.NumberName({}) == nil, "a command word finds its setting whatever its case, and rubbish finds none")
   t.check(R.DragOn() == true and R.SetDrag(false) == false and R.DragOn() == false and R.SetDrag("x") == false and R.DragOn() == false and (R.Defaults() or true) and R.DragOn() == true, "dragging is a setting, on by default, off when switched off, and Defaults puts it back")
   R.Recenter()
@@ -3805,12 +3814,23 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(type(hill) == "table", "a cell outside the baked tiles answers")
 end)
 
-def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, and rubbish does nothing", function(t)
+def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, letting go puts it back, and rubbish does nothing", function(t)
   quiet(t)
   local G, R = GN.Goals, GN.Radar
   R.Defaults(); R.Recenter()
-  t.check(G.RadarDragStart(10, 10) == false and G.RadarSpace() == false and G.RadarDragMove(20, 20) == false, "with the key up nothing drags or recentres")
+  t.check(G.RadarDragStart(10, 10) == false and G.RadarDragMove(20, 20) == false, "with the key up nothing drags")
   G.RadarDragStop()
+  local wasOn = R.On()
+  R.SetOn(true)
+  G.RadarKey("down")
+  t.check(G.RadarDragStart(100, 100) == true and G.RadarDragMove(160, 70) == true and (R.GetPan() ~= 0 or select(2, R.GetPan()) ~= 0), "with the key held a drag moves the view")
+  G.RadarDragStop()
+  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "letting go of the drag puts the view back on the player")
+  G.RadarDragStart(100, 100); G.RadarDragMove(130, 90); G.RadarKey("up")
+  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0 and G.RadarDragMove(10, 10) == false, "letting go of the radar key in the middle of a drag puts the view back too")
+  R.SetDrag(false); G.RadarKey("down")
+  t.check(G.RadarDragStart(100, 100) == false, "with dragging off the left button does nothing")
+  G.RadarKey("up"); R.Defaults(); R.SetOn(wasOn)
   for _, bad in ipairs({ "x", 0 / 0, {}, false }) do
     local ok = pcall(function() G.RadarDragStart(bad, bad); G.RadarDragMove(bad, bad); G.RadarDragStop() end)
     t.check(ok, "a drag from rubbish is not an error", tostring(bad))
