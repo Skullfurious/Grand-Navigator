@@ -27,12 +27,13 @@ end
 
 function Source.Facing() return GN.Facing() end
 
--- The lines of the square of `size` yards round (cx, cy), which is a block of the atlas (the radar's cell): { walls, floors, edges, contours, index, streets, sindex, fill }, each a
--- list of segments { x1, y1, x2, y2 } in world yards (`fill` rectangles, the same four numbers, corner to corner): `walls` the walls on the main walkable level, `floors` the walls
+-- The lines of the square of `size` yards round (cx, cy), which is a block of the atlas (the radar's cell): { walls, floors, edges, contours, index, streets, sindex, fill }, each but
+-- `fill` a list of segments { x1, y1, x2, y2 } in world yards: `walls` the walls on the main walkable level, `floors` the walls
 -- of the other floors, `edges` the edge of the ground that cannot be walked, `contours` the terrain's contour lines and `index` every fifth of them, `streets` the contour lines of
--- the street surface and `sindex` every fifth of them, `fill` the unwalkable ground. Empty lists where the atlas has no block. Yields through GN.Slice inside a job.
+-- the street surface and `sindex` every fifth of them, `fill` the picture of the unwalkable ground: { file, left, right, top, bottom } (a texture and the part of it
+-- that is this square), or nil when there is none. Empty lists where the atlas has no block. Yields through GN.Slice inside a job.
 function Source.Lines(map, cx, cy, size)
-  local out = { walls = {}, floors = {}, edges = {}, contours = {}, index = {}, streets = {}, sindex = {}, fill = {} }
+  local out = { walls = {}, floors = {}, edges = {}, contours = {}, index = {}, streets = {}, sindex = {} }
   if not (GN.GoodNumber(map) and GN.GoodXY(cx, cy) and size == Atlas.BLOCK) then return out end
   local b = Atlas.Block(map, floor(cx / size), floor(cy / size))
   if not b then return out end
@@ -45,7 +46,10 @@ function Source.Lines(map, cx, cy, size)
   end
   flat(b.w, b.nw, out.walls)
   flat(b.w2, b.nw2, out.floors)
-  flat(b.fill, b.nf, out.fill)
+  if b.fill == 1 then
+    local file, l, r, t, bt = Atlas.FillImage(map, floor(cx / size), floor(cy / size))
+    if file then out.fill = { file = file, l, r, t, bt } end
+  end
   local function chains(lines, plain, marked)
     local n, m = #plain, marked and #marked or 0
     for _, line in ipairs(lines) do

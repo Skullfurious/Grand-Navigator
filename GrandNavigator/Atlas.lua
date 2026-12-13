@@ -18,7 +18,8 @@ Atlas.stats = { blocks = 0, ms = 0, tiles = 0, loads = 0, bad = 0 } -- blocks de
 
 local T = 1600 / 3
 local WQ, LQ = 8, 4   -- walls are stored in eighths of a yard, lines in quarters
-Atlas.FORMAT = 3       -- the tile format this file reads
+Atlas.FORMAT = 5       -- the tile format this file reads
+Atlas.FILL_SUPER = 4   -- the fill images hold this many blocks along each side
 local maps = {}          -- map -> { tiles = { ["r_c"] = base64 text }, build, recipe }
 local loadTried = {}     -- map -> true once its addon has been asked for
 local tiles, tileTick = {}, 0   -- "map:r_c" -> { s = binary text, idx = { ["bx:by"] = { offset, length } }, used } or false
@@ -157,8 +158,8 @@ local function readWalls(raw, pos, x0, y0)
 end
 
 -- Decodes one block (bx, by) of a tile (entry e = { offset, length }). Returns { nw, w = walls on the main level as a flat list of four numbers each (x1, y1, x2, y2), nw2, w2 = the
--- same for the other floors, contours = terrain contour lines with a level, streets = contour lines of the street surface, edges = lines, nf, fill = unwalkable rectangles as a flat
--- list of four numbers each (x1, y1, x2, y2) } in world yards, or nil for damaged data. Yields through GN.Slice inside a job.
+-- same for the other floors, contours = terrain contour lines with a level, streets = contour lines of the street surface, edges = lines, fill = 1 when the block has unwalkable ground (its picture is in a fill image, see Atlas.FillImage), else 0 }
+-- in world yards, or nil for damaged data. Yields through GN.Slice inside a job.
 local function decodeBlock(tile, e, bx, by)
   local ok, raw = pcall(C_EncodingUtil.DecompressString, sub(tile.s, e[1], e[1] + e[2] - 1), Enum.CompressionMethod.Zlib)
   if not (ok and type(raw) == "string") then return nil end
@@ -176,18 +177,10 @@ local function decodeBlock(tile, e, bx, by)
   if not streets then return nil end
   edges, pos = readLines(raw, pos, x0, y0, false)
   if not edges then return nil end
-  local nf
-  nf, pos = rd(raw, pos)
-  if not nf or nf > 100000 then return nil end
-  local fill = {}
-  for i = 1, nf do
-    local x, y, a, b
-    x, pos = rd(raw, pos); y, pos = rd(raw, pos); a, pos = rd(raw, pos); b, pos = rd(raw, pos)
-    if not (x and y and a and b) then return nil end
-    local k = i * 4
-    fill[k - 3], fill[k - 2], fill[k - 1], fill[k] = x0 + x, y0 + y, x0 + x + a, y0 + y + b
-  end
-  return { nw = nw, w = w, nw2 = nw2, w2 = w2, contours = contours, streets = streets, edges = edges, nf = nf, fill = fill }
+  local fill
+  fill, pos = rd(raw, pos)
+  if fill ~= 0 and fill ~= 1 then return nil end
+  return { nw = nw, w = w, nw2 = nw2, w2 = w2, contours = contours, streets = streets, edges = edges, fill = fill }
 end
 
 -- Drops the least recently used blocks until the cap holds.
@@ -238,6 +231,18 @@ function Atlas.Block(map, bx, by)
   end
   blocks[key] = false
   return nil
+end
+
+-- Where the picture of the unwalkable ground of block (bx, by) lies: the file (a texture path, in the data addon's fill folder) and the part of it that is the block, as texture
+-- coordinates left, right, top, bottom. A file holds Atlas.FILL_SUPER blocks along each side with north up and west at the left, named after the group it holds (f<x + 100>_<y + 100>.tga
+-- with the group's block numbers divided by Atlas.FILL_SUPER, rounded down). Returns nil for a map without data or numbers that are not whole.
+function Atlas.FillImage(map, bx, by)
+  local region = GN.GoodNumber(map) and Atlas.regions[map]
+  if not (region and GN.GoodXY(bx, by) and bx == floor(bx) and by == floor(by)) then return nil end
+  local n = Atlas.FILL_SUPER
+  local sx, sy = floor(bx / n), floor(by / n)
+  local row, col = n - 1 - (bx - sx * n), n - 1 - (by - sy * n)
+  return "Interface\\AddOns\\" .. region.addon .. "\\fill\\f" .. (sx + 100) .. "_" .. (sy + 100) .. ".tga", col / n, (col + 1) / n, row / n, (row + 1) / n
 end
 
 -- Whether the atlas has a block under the world point (x, y).

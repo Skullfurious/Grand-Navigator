@@ -249,16 +249,16 @@ def("data", "atlas: walls, ground edges and contour lines come out of the baked 
     end
   end
   t.check(lineBad == 0, "every contour line and edge has its points inside its block", tostring(lineBad))
-  local fillBad = 0
-  for i = 1, b.nf do
-    local k = i * 4
-    local f = b.fill
-    if f[k - 1] <= f[k - 3] or f[k] <= f[k - 2] or f[k - 3] < x0 or f[k - 1] > x0 + 64 or f[k - 2] < y0 or f[k] > y0 + 64 then fillBad = fillBad + 1 end
-  end
-  t.check(#b.fill == b.nf * 4 and fillBad == 0, "the fill rectangles (corner to corner) lie inside their block", fillBad .. " of " .. b.nf)
+  local file, fl, fr, ft, fb = A.FillImage(0, bx, by)
+  t.check(b.fill == 0 or b.fill == 1, "a block says whether it has fill, 0 or 1", tostring(b.fill))
+  t.check(type(file) == "string" and file:find("GrandNavigator_Data_Atlas\\fill\\f", 1, true) and file:find("%.tga$") and fr - fl == 0.25 and fb - ft == 0.25 and fl >= 0 and fr <= 1 and ft >= 0 and fb <= 1, "the fill picture of a block is a part of a quarter of a side of a file in the data addon", tostring(file))
+  local f2, _, _, t2 = A.FillImage(0, bx + 1, by)
+  local f3, l3 = A.FillImage(0, bx, by + 1)
+  t.check(f2 == file and t2 ~= ft and f3 == file and l3 ~= fl, "neighbouring blocks share a file and take different parts of it (north is up, so the next block to the north is a row higher, the next to the west a column to the left)")
+  t.check(A.FillImage("x", 1, 1) == nil and A.FillImage(0, 0 / 0, 1) == nil and A.FillImage(0, 1.5, 1) == nil and A.FillImage(99, 1, 1) == nil, "no fill picture for rubbish or a map without data")
   local sBad, w2Bad = 0, #b.w2 ~= b.nw2 * 4 and 1 or 0
   for _, line in ipairs(b.streets) do if line.n < 2 or #line ~= line.n * 2 then sBad = sBad + 1 end end
-  t.check(sBad == 0 and w2Bad == 0 and A.FORMAT == 3, "the street lines and the walls of the other floors are well formed", sBad .. " lines, " .. w2Bad .. " wall lists")
+  t.check(sBad == 0 and w2Bad == 0 and A.FORMAT == 5, "the street lines and the walls of the other floors are well formed", sBad .. " lines, " .. w2Bad .. " wall lists")
   local n0 = A.stats.blocks
   A.Clear()
   local again = A.Block(0, bx, by)
@@ -3730,6 +3730,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   R.Defaults()
   t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "2|650|wc-o-|8|1", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
+  t.check(R.Backdrop() == 0 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "2|650|wcf-s|5|3" and (R.Defaults() or true) and R.Backdrop() == 0, "the backdrop is off by default, clamped to 1, and does not change the cells' key")
   t.check(R.NumberName("WALLWIDTH") == "wallWidth" and R.NumberName("routesize") == "routeSize" and R.NumberName("nothing") == nil and R.NumberName(5) == nil and R.NumberName({}) == nil, "a command word finds its setting whatever its case, and rubbish finds none")
   t.check(R.DragOn() == true and R.SetDrag(false) == false and R.DragOn() == false and R.SetDrag("x") == false and R.DragOn() == false and (R.Defaults() or true) and R.DragOn() == true, "dragging is a setting, on by default, off when switched off, and Defaults puts it back")
   R.Recenter()
@@ -3782,14 +3783,18 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
     end
   end
   t.check(inside, "every line of the cell lies inside the cell")
-  t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table" and type(lines.fill) == "table" and #lines.fill <= R.CELL_RECTS, "a cell also carries the walls of other floors, the street lines and the fill, the fill within its budget", #lines.fill .. " rectangles")
-  local fillIn = true
-  for _, e in ipairs(lines.fill) do
-    if e[1] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[4] > my + 32.01 or e[1] >= e[3] or e[2] >= e[4] then fillIn = false end
+  t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table", "a cell also carries the walls of other floors and the street lines")
+  local ft = lines.fill
+  t.check(ft == nil or (type(ft.file) == "string" and ft[2] > ft[1] and ft[4] > ft[3]), "the fill of a cell is nil or a file with the part of it that is the cell")
+  local solid
+  for _, probe in ipairs({ { -8830, 800 }, { -8600, 700 }, { -9000, 500 } }) do
+    local _, _, px, py = R.CellOf(probe[1], probe[2])
+    local got = GN.RunSync(S.Lines, 0, px, py, R.CELL)
+    solid = solid or got.fill
   end
-  t.check(fillIn, "every fill rectangle of the cell lies inside it, corner to corner")
+  t.check(solid ~= nil, "some cell near the Trade District has unwalkable ground to fill")
   local none = GN.RunSync(S.Lines, 0, 20000, 20000, R.CELL)
-  t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0, "where there is no atlas nothing is drawn")
+  t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0 and none.fill == nil, "where there is no atlas nothing is drawn")
   for _, call in ipairs({ { 0, 0 / 0, my, R.CELL }, { 0, mx, my, 32 }, { 99, mx, my, R.CELL }, { "x", mx, my, R.CELL }, { 0, "y", my, R.CELL } }) do
     local ok, got = pcall(GN.RunSync, S.Lines, unpack(call))
     t.check(ok and type(got) == "table" and type(got.walls) == "table", "bad input to the source's lines gives empty lists, not an error", tostring(got))
