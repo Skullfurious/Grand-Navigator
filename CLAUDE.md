@@ -82,6 +82,8 @@ The offline checks cannot judge drawing, click handling or the client's API beha
 
 ## Where things live
 
+- Data addons: `GrandNavigator_Data_EK`, `_KA` (one block file per mesh region, one addon per continent), `_Gates` and `_Atlas`. Each is loaded once through `Mesh.LoadMap`, `Gates.Has` or `Atlas.LoadMap`; `Preload.lua` loads the player's continent in the loading screen so no job pays for a data file. The anchors and the transport tables are plain files of the main addon (`AnchorsData.lua`, `TransportData.lua`). A new data addon or TOC change needs a full client restart.
+- Frame budget: `GN.budget` is 2.5 ms. Every loop of a job that can run longer than a fraction of a millisecond calls `GN.Slice()`; a new loop without one is a defect, found by profiling the gaps between `GN.Slice` calls offline.
 - Mesh, gate, tile-graph and road data exist for both continents. Generated data is described in `NOTICE.md` and `docs/ARCHITECTURE.md` section 4.
 - Goals, corpse route, tracker line, key bindings and floor memory: `GrandNavigator/tools/Goals.lua`, `Floor.lua`. Quest routing: `tools/Quest.lua`, `tools/QuestieData.lua` (reads QuestieDB's public library). Nearby services: `tools/Services.lua`.
 - Route arrow: `tools/Arrow.lua`. Party arrows: `tools/Party.lua`. Radar: `tools/Radar.lua`, `RadarSource.lua`, `RadarPanel.lua`.
