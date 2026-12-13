@@ -27,30 +27,38 @@ end
 
 function Source.Facing() return GN.Facing() end
 
--- The lines of the square of `size` yards round (cx, cy), which is a block of the atlas (the radar's cell): { walls, edges, contours, index }, each a list of segments
--- { x1, y1, x2, y2 } in world yards: `walls` the walls on the main walkable level, `edges` the edge of the ground that cannot be walked, `contours` the contour lines and
--- `index` every fifth of them. Empty lists where the atlas has no block. Yields through GN.Slice inside a job.
+-- The lines of the square of `size` yards round (cx, cy), which is a block of the atlas (the radar's cell): { walls, floors, edges, contours, index, streets, sindex, fill }, each a
+-- list of segments { x1, y1, x2, y2 } in world yards (`fill` rectangles, the same four numbers, corner to corner): `walls` the walls on the main walkable level, `floors` the walls
+-- of the other floors, `edges` the edge of the ground that cannot be walked, `contours` the terrain's contour lines and `index` every fifth of them, `streets` the contour lines of
+-- the street surface and `sindex` every fifth of them, `fill` the unwalkable ground. Empty lists where the atlas has no block. Yields through GN.Slice inside a job.
 function Source.Lines(map, cx, cy, size)
-  local out = { walls = {}, edges = {}, contours = {}, index = {} }
+  local out = { walls = {}, floors = {}, edges = {}, contours = {}, index = {}, streets = {}, sindex = {}, fill = {} }
   if not (GN.GoodNumber(map) and GN.GoodXY(cx, cy) and size == Atlas.BLOCK) then return out end
   local b = Atlas.Block(map, floor(cx / size), floor(cy / size))
   if not b then return out end
-  local w, walls = b.w, out.walls
-  for i = 1, b.nw do
-    local k = i * 4
-    walls[i] = { w[k - 3], w[k - 2], w[k - 1], w[k] }
-    if i % 512 == 0 then GN.Slice() end
+  local function flat(src, n, dst)
+    for i = 1, n do
+      local k = i * 4
+      dst[i] = { src[k - 3], src[k - 2], src[k - 1], src[k] }
+      if i % 512 == 0 then GN.Slice() end
+    end
   end
-  local n = 0
-  for _, line in ipairs(b.edges) do
-    for k = 1, line.n - 1 do n = n + 1; out.edges[n] = { line[2 * k - 1], line[2 * k], line[2 * k + 1], line[2 * k + 2] } end
+  flat(b.w, b.nw, out.walls)
+  flat(b.w2, b.nw2, out.floors)
+  flat(b.fill, b.nf, out.fill)
+  local function chains(lines, plain, marked)
+    local n, m = #plain, marked and #marked or 0
+    for _, line in ipairs(lines) do
+      local list, at = plain, n
+      if marked and line.level % Atlas.INDEX_EVERY == 0 then list, at = marked, m end
+      for k = 1, line.n - 1 do at = at + 1; list[at] = { line[2 * k - 1], line[2 * k], line[2 * k + 1], line[2 * k + 2] } end
+      if list == plain then n = at else m = at end
+    end
+    GN.Slice()
   end
-  GN.Slice()
-  for _, line in ipairs(b.contours) do
-    local list = line.level % Atlas.INDEX_EVERY == 0 and out.index or out.contours
-    local m = #list
-    for k = 1, line.n - 1 do m = m + 1; list[m] = { line[2 * k - 1], line[2 * k], line[2 * k + 1], line[2 * k + 2] } end
-  end
+  chains(b.edges, out.edges)
+  chains(b.contours, out.contours, out.index)
+  chains(b.streets, out.streets, out.sindex)
   return out
 end
 

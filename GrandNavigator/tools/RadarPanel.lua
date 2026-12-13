@@ -1,4 +1,4 @@
--- Grand Navigator radar settings window: a slider for each number the radar has (Radar.NUMBERS), a fade check box and a defaults button. Every change is
+-- Grand Navigator radar settings window: a slider for each number the radar has (Radar.NUMBERS), check boxes for showing it, the edge fade and dragging the view, and a defaults button. Every change is
 -- applied while the slider is dragged: the opacities at once, the zoom and size after the short wait in Radar.SETTLE, so the radar can be watched while
 -- it is tuned. Open it with /gn radar config or from the menu. It reads and writes the radar's settings only.
 
@@ -57,13 +57,18 @@ function Panel.Refresh()
     row.value:SetText(show(row.spec, v))
   end
   frame.fade:SetChecked(Radar.FadeOn())
+  frame.drag:SetChecked(Radar.DragOn())
   frame.on:SetChecked(Radar.On())
 end
 
 local function build()
   if frame or not CreateFrame then return end
   frame = CreateFrame("Frame", "GrandNavigatorRadarPanel", UIParent, "BackdropTemplate")
-  frame:SetSize(320, 40 + #Radar.ORDER * 40 + 90)
+  local height = 40 + #Radar.ORDER * 40 + 116
+  frame:SetSize(320, height)
+  -- a tall window is shrunk to fit the screen
+  local screen = UIParent.GetHeight and UIParent:GetHeight() or height
+  if GN.GoodNumber(screen) and screen > 0 and height > screen - 40 then frame:SetScale((screen - 40) / height) end
   frame:SetPoint("CENTER", UIParent, "CENTER", 360, 0)
   frame:SetFrameStrata("DIALOG")
   frame:SetMovable(true)
@@ -96,6 +101,12 @@ local function build()
   frame.fade.text:SetPoint("LEFT", frame.fade, "RIGHT", 2, 0)
   frame.fade.text:SetText("Fade out toward the edge")
   frame.fade:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetFade(self:GetChecked() and true or false) end))
+  frame.drag = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+  frame.drag:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, base - 52)
+  frame.drag.text = frame.drag:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  frame.drag.text:SetPoint("LEFT", frame.drag, "RIGHT", 2, 0)
+  frame.drag.text:SetText("Radar key + left button drags, space recentres")
+  frame.drag:SetScript("OnClick", GN.Guard("radar panel", function(self) Radar.SetDrag(self:GetChecked() and true or false) end))
   local reset = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   reset:SetSize(110, 22)
   reset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 12)

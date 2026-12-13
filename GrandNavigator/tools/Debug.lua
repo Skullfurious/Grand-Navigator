@@ -842,7 +842,7 @@ function Debug.RouteInfo(note)
     end
     if GN.Radar and GN.Radar.On() then
       local fills, walls, route, ready, masked, textures = GN.Radar.Drawn()
-      L("radar: on, %d cells ready with %d contour lines and %d wall lines, %d route lines, %g pixels a yard, size %d, walls %g, contours %g, edge fade %s (%d of %d textures masked)", ready, fills, walls, route, GN.Radar.Scale(), GN.Radar.Size(), GN.Radar.Walls(), GN.Radar.Contours(), GN.Radar.FadeOn() and "on" or "off", masked, textures)
+      L("radar: on, %d cells ready with %d contour lines and %d wall lines, %d route lines, %g pixels a yard, size %d, fill %g, walls %g, floors %g, contours %g, streets %g, view %+d east %+d north, edge fade %s (%d of %d textures masked)", ready, fills, walls, route, GN.Radar.Scale(), GN.Radar.Size(), GN.Radar.Fill(), GN.Radar.Walls(), GN.Radar.Floors(), GN.Radar.Contours(), GN.Radar.Streets(), (GN.Radar.GetPan()), select(2, GN.Radar.GetPan()), GN.Radar.FadeOn() and "on" or "off", masked, textures)
     end
     -- the walk so far if recording
     if Rec.Active() then L("walk recorder is running ('%s')", tostring(Rec.Name())) end

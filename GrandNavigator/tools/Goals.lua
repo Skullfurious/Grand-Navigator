@@ -353,7 +353,7 @@ BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
 BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
 BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
 BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
-BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold and turn the mouse wheel to zoom it)"
+BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold it: the mouse wheel zooms, the left button drags the view, space recentres)"
 BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMIN = "Grand Navigator: zoom the radar in"
 BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMOUT = "Grand Navigator: zoom the radar out"
 Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
@@ -361,9 +361,9 @@ Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style 
 -- is down (the client refuses add-ons to bind keys while playing: SetOverrideBinding and ClearOverrideBindings are protected), so the mouse clicks nothing in the world
 -- meanwhile. The release after a zoom does not toggle. `state` is "down" or "up" from the key (runOnUp), nil for a plain call, which toggles. A check every 0.1 s lets go
 -- when the key is no longer down (the release can be lost to a window change).
-local radarHeld, radarWheeled, radarWheel
+local radarHeld, radarWheeled, radarWheel, radarDrag
 local function radarRelease()
-  radarHeld = false
+  radarHeld, radarDrag = false, nil
   if radarWheel then radarWheel:Hide(); radarWheel:SetScript("OnUpdate", nil) end
 end
 -- What the client says of the radar key now: "down", "up", or nil when it cannot say (no key bound, or IsKeyDown missing). A key the client never reports down is
@@ -390,6 +390,34 @@ function Goals.RadarWheel(delta)
   if GN.Radar then GN.Radar.Zoom(delta, "wheel") end
   return true
 end
+-- Dragging the view: with the radar key held, the left button pans the view (the map follows the cursor) and the space bar puts it back on you. Both only while the radar is
+-- on and the drag setting is. `cx`, `cy` are the cursor in interface pixels.
+function Goals.RadarDragStart(cx, cy)
+  if not (radarHeld and GN.Radar and GN.Radar.On() and GN.Radar.DragOn() and GN.GoodXY(cx, cy)) then return false end
+  local e, n = GN.Radar.GetPan()
+  radarDrag, radarWheeled = { cx, cy, e, n }, true
+  return true
+end
+function Goals.RadarDragMove(cx, cy)
+  if not (radarDrag and GN.GoodXY(cx, cy)) then return false end
+  local scale = GN.Radar.Scale()
+  return GN.Radar.Pan(radarDrag[3] - (cx - radarDrag[1]) / scale, radarDrag[4] - (cy - radarDrag[2]) / scale) and true or false
+end
+function Goals.RadarDragStop() radarDrag = nil end
+function Goals.RadarSpace()
+  if not (radarHeld and GN.Radar and GN.Radar.On() and GN.Radar.DragOn()) then return false end
+  GN.Radar.Recenter()
+  radarWheeled = true
+  return true
+end
+-- The cursor in interface pixels, or nil.
+local function cursor()
+  local get = GN.Global("GetCursorPosition")
+  if not (get and UIParent) then return nil end
+  local ok, x, y = pcall(get)
+  local scale = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+  if ok and GN.GoodXY(x, y) and GN.GoodNumber(scale) and scale > 0 then return x / scale, y / scale end
+end
 -- Whether the wheel frame is up (the key is held).
 function Goals.RadarWheelShown() return radarHeld == true end
 function Goals.RadarKey(state)
@@ -402,12 +430,26 @@ function Goals.RadarKey(state)
       radarWheel:EnableMouse(true)
       radarWheel:EnableMouseWheel(true)
       radarWheel:SetScript("OnMouseWheel", GN.Guard("radar wheel", function(_, delta) Goals.RadarWheel(delta) end))
+      radarWheel:SetScript("OnMouseDown", GN.Guard("radar drag", function(_, button)
+        if button == "LeftButton" then Goals.RadarDragStart(cursor()) end
+      end))
+      radarWheel:SetScript("OnMouseUp", GN.Guard("radar drag", function() Goals.RadarDragStop() end))
+      -- the space bar recentres, and does not jump: the frame takes the key and passes every other one on (the call is refused in combat, where the space bar is left alone)
+      radarWheel:EnableKeyboard(true)
+      pcall(radarWheel.SetPropagateKeyboardInput, radarWheel, true)
+      radarWheel:SetScript("OnKeyDown", GN.Guard("radar key", function(self, key)
+        local mine = key == "SPACE" and GN.Radar and GN.Radar.On() and GN.Radar.DragOn()
+        pcall(self.SetPropagateKeyboardInput, self, not mine)
+        if mine then Goals.RadarSpace() end
+      end))
+      radarWheel:SetScript("OnKeyUp", GN.Guard("radar key", function(self) pcall(self.SetPropagateKeyboardInput, self, true) end))
       radarWheel:Hide()
     end
     if radarWheel then
       radarWheel:Show()
       local since, seen = 0, false
       radarWheel:SetScript("OnUpdate", GN.Timed("radar key", function(_, dt)
+        if radarDrag then Goals.RadarDragMove(cursor()) end
         since = since + dt
         if since >= 0.1 then
           since = 0

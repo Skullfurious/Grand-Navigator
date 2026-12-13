@@ -18,7 +18,7 @@ Atlas.stats = { blocks = 0, ms = 0, tiles = 0, loads = 0, bad = 0 } -- blocks de
 
 local T = 1600 / 3
 local WQ, LQ = 8, 4   -- walls are stored in eighths of a yard, lines in quarters
-Atlas.FORMAT = 2       -- the tile format this file reads
+Atlas.FORMAT = 3       -- the tile format this file reads
 local maps = {}          -- map -> { tiles = { ["r_c"] = base64 text }, build, recipe }
 local loadTried = {}     -- map -> true once its addon has been asked for
 local tiles, tileTick = {}, 0   -- "map:r_c" -> { s = binary text, idx = { ["bx:by"] = { offset, length } }, used } or false
@@ -138,14 +138,10 @@ local function readLines(raw, pos, x0, y0, levels)
   return out, pos
 end
 
--- Decodes one block (bx, by) of a tile (entry e = { offset, length }). Returns { nw = walls, w = flat list of four numbers a wall (x1, y1, x2, y2), contours = lines
--- with a level, edges = lines } in world yards, or nil for damaged data. Yields through GN.Slice inside a job.
-local function decodeBlock(tile, e, bx, by)
-  local ok, raw = pcall(C_EncodingUtil.DecompressString, sub(tile.s, e[1], e[1] + e[2] - 1), Enum.CompressionMethod.Zlib)
-  if not (ok and type(raw) == "string") then return nil end
-  GN.Slice()
-  local x0, y0 = bx * Atlas.BLOCK, by * Atlas.BLOCK
-  local n, pos = rd(raw, 1)
+-- Reads one list of walls from a block's bytes at pos: the count, a flat list of four numbers a wall (x1, y1, x2, y2 in world yards) and the new position, or nil for damaged data.
+local function readWalls(raw, pos, x0, y0)
+  local n
+  n, pos = rd(raw, pos)
   if not n or n > 200000 then return nil end
   local w = {}
   for i = 1, n do
@@ -157,12 +153,41 @@ local function decodeBlock(tile, e, bx, by)
     w[k - 3], w[k - 2], w[k - 1], w[k] = x0 + x / WQ, y0 + y / WQ, x0 + (x + a) / WQ, y0 + (y + b) / WQ
     if i % 256 == 0 then GN.Slice() end
   end
-  local contours, edges
+  return n, w, pos
+end
+
+-- Decodes one block (bx, by) of a tile (entry e = { offset, length }). Returns { nw, w = walls on the main level as a flat list of four numbers each (x1, y1, x2, y2), nw2, w2 = the
+-- same for the other floors, contours = terrain contour lines with a level, streets = contour lines of the street surface, edges = lines, nf, fill = unwalkable rectangles as a flat
+-- list of four numbers each (x1, y1, x2, y2) } in world yards, or nil for damaged data. Yields through GN.Slice inside a job.
+local function decodeBlock(tile, e, bx, by)
+  local ok, raw = pcall(C_EncodingUtil.DecompressString, sub(tile.s, e[1], e[1] + e[2] - 1), Enum.CompressionMethod.Zlib)
+  if not (ok and type(raw) == "string") then return nil end
+  GN.Slice()
+  local x0, y0 = bx * Atlas.BLOCK, by * Atlas.BLOCK
+  local nw, w, nw2, w2, pos
+  nw, w, pos = readWalls(raw, 1, x0, y0)
+  if not nw then return nil end
+  nw2, w2, pos = readWalls(raw, pos, x0, y0)
+  if not nw2 then return nil end
+  local contours, streets, edges
   contours, pos = readLines(raw, pos, x0, y0, true)
   if not contours then return nil end
+  streets, pos = readLines(raw, pos, x0, y0, true)
+  if not streets then return nil end
   edges, pos = readLines(raw, pos, x0, y0, false)
   if not edges then return nil end
-  return { nw = n, w = w, contours = contours, edges = edges }
+  local nf
+  nf, pos = rd(raw, pos)
+  if not nf or nf > 100000 then return nil end
+  local fill = {}
+  for i = 1, nf do
+    local x, y, a, b
+    x, pos = rd(raw, pos); y, pos = rd(raw, pos); a, pos = rd(raw, pos); b, pos = rd(raw, pos)
+    if not (x and y and a and b) then return nil end
+    local k = i * 4
+    fill[k - 3], fill[k - 2], fill[k - 1], fill[k] = x0 + x, y0 + y, x0 + x + a, y0 + y + b
+  end
+  return { nw = nw, w = w, nw2 = nw2, w2 = w2, contours = contours, streets = streets, edges = edges, nf = nf, fill = fill }
 end
 
 -- Drops the least recently used blocks until the cap holds.

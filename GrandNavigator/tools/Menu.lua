@@ -51,8 +51,18 @@ local function radarItems()
     for _, v in ipairs(list) do out[#out + 1] = { kind = "radio", text = fmt(v), get = function() return math.abs(get() - v) < 0.001 end, set = function() set(v) end } end
     return out
   end
+  -- a layer is a check box that switches its opacity between 0 and its default
+  local function layer(name, text)
+    return { kind = "check", text = text, get = function() return R.Get(name) > 0 end, set = function() R.Set(name, R.Get(name) > 0 and 0 or R.NUMBERS[name][4] > 0 and R.NUMBERS[name][4] or 0.5) end }
+  end
   return {
     { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end },
+    layer("fill", "Fill the unwalkable ground and buildings"),
+    layer("walls", "Walls and ground edges"),
+    layer("floors", "Walls of the other floors"),
+    layer("contours", "Terrain contour lines"),
+    layer("streets", "Street contour lines"),
+    { kind = "check", text = "Hold the radar key: drag the view, space recentres", get = function() return R.DragOn() end, set = function() R.SetDrag(not R.DragOn()) end },
     { kind = "check", text = "Fade away when it hides", get = function() return R.Decay() > 0 end, set = function() R.Set("decay", R.Decay() > 0 and 0 or 0.8) end },
     { kind = "check", text = "Shatter apart while it fades", get = function() return R.ShatterOn() end, set = function() R.SetShatter(not R.ShatterOn()) end },
     { kind = "check", text = "Drawn X at the end of a route", get = function() return R.MarkStyle() == "pirate" end, set = function() R.SetMarkStyle(R.MarkStyle() == "pirate" and "classic" or "pirate") end },
@@ -69,7 +79,7 @@ local function radarItems()
     { kind = "sub", text = "Opacity of the parts", items = (function()
       local out = {}
       local steps = { 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 }
-      for _, e in ipairs({ { "alpha", "Terrain and route (all of it)" }, { "route", "Route and target" }, { "walls", "Walls and ground edges" }, { "contours", "Contour lines" }, { "icons", "Quest and service icons" }, { "labels", "Names beside the icons" }, { "player", "Your arrow" }, { "cone", "Cone of vision" } }) do
+      for _, e in ipairs({ { "alpha", "Terrain and route (all of it)" }, { "route", "Route and target" }, { "fill", "Unwalkable fill" }, { "walls", "Walls and ground edges" }, { "floors", "Walls of other floors" }, { "contours", "Terrain contour lines" }, { "streets", "Street contour lines" }, { "icons", "Quest and service icons" }, { "labels", "Names beside the icons" }, { "player", "Your arrow" }, { "cone", "Cone of vision" } }) do
         local name = e[1]
         out[#out + 1] = { kind = "sub", text = e[2], items = radios(steps, function() return R.Get(name) end, function(v) R.Set(name, v) end, function(v) return string.format("%d%%", v * 100) end) }
       end

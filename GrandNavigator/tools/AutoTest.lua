@@ -249,6 +249,16 @@ def("data", "atlas: walls, ground edges and contour lines come out of the baked 
     end
   end
   t.check(lineBad == 0, "every contour line and edge has its points inside its block", tostring(lineBad))
+  local fillBad = 0
+  for i = 1, b.nf do
+    local k = i * 4
+    local f = b.fill
+    if f[k - 1] <= f[k - 3] or f[k] <= f[k - 2] or f[k - 3] < x0 or f[k - 1] > x0 + 64 or f[k - 2] < y0 or f[k] > y0 + 64 then fillBad = fillBad + 1 end
+  end
+  t.check(#b.fill == b.nf * 4 and fillBad == 0, "the fill rectangles (corner to corner) lie inside their block", fillBad .. " of " .. b.nf)
+  local sBad, w2Bad = 0, #b.w2 ~= b.nw2 * 4 and 1 or 0
+  for _, line in ipairs(b.streets) do if line.n < 2 or #line ~= line.n * 2 then sBad = sBad + 1 end end
+  t.check(sBad == 0 and w2Bad == 0 and A.FORMAT == 3, "the street lines and the walls of the other floors are well formed", sBad .. " lines, " .. w2Bad .. " wall lists")
   local n0 = A.stats.blocks
   A.Clear()
   local again = A.Block(0, bx, by)
@@ -3716,7 +3726,25 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "2|650|wc" and R.Set("contours", 0) == 0 and R.Key() == "2|650|w-" and R.Set("walls", 0) == 0 and R.Key() == "2|650|--" and R.Set("contours", 0.2) == 0.2 and R.Key() == "2|650|-c" and R.Set("scale", 3) == 3 and R.Key() == "3|650|-c", "the cells' key follows what changes them")
+  t.check(R.Key() == "2|650|wcf-s|5|3" and R.Set("contours", 0) == 0 and R.Key() == "2|650|w-f-s|5|3" and R.Set("walls", 0) == 0 and R.Key() == "2|650|--f-s|5|3" and R.Set("contours", 0.2) == 0.2 and R.Key() == "2|650|-cf-s|5|3" and R.Set("scale", 3) == 3 and R.Key() == "3|650|-cf-s|5|3", "the cells' key follows what changes them")
+  R.Defaults()
+  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "2|650|wc-o-|8|1", "the fill, the other floors, the street lines and the line widths are in the key")
+  R.Defaults()
+  t.check(R.NumberName("WALLWIDTH") == "wallWidth" and R.NumberName("routesize") == "routeSize" and R.NumberName("nothing") == nil and R.NumberName(5) == nil and R.NumberName({}) == nil, "a command word finds its setting whatever its case, and rubbish finds none")
+  t.check(R.DragOn() == true and R.SetDrag(false) == false and R.DragOn() == false and R.SetDrag("x") == false and R.DragOn() == false and (R.Defaults() or true) and R.DragOn() == true, "dragging is a setting, on by default, off when switched off, and Defaults puts it back")
+  R.Recenter()
+  t.check(select(1, R.Pan(30, -20)) == 30 and select(2, R.GetPan()) == -20 and R.Pan(5000, -5000) == R.MAX_PAN and select(2, R.GetPan()) == -R.MAX_PAN and R.Pan(0, 0) == 0, "the pan is kept within its reach of the player")
+  local junk = { "x", 0 / 0, 1 / 0, {}, false, true, print }
+  local panOk = true
+  for _, a in ipairs(junk) do
+    for _, b in ipairs(junk) do
+      local ok, r = pcall(R.Pan, a, b)
+      if not ok or r ~= false then panOk = false end
+    end
+  end
+  t.check(panOk and R.Pan("5", 2) == false, "a pan from anything but real numbers is refused with a reason, never an error")
+  R.Pan(40, 40); R.Recenter()
+  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "recentering puts the view back on the player")
   R.Defaults()
   t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
   local fake = {}
@@ -3754,6 +3782,12 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
     end
   end
   t.check(inside, "every line of the cell lies inside the cell")
+  t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table" and type(lines.fill) == "table" and #lines.fill <= R.CELL_RECTS, "a cell also carries the walls of other floors, the street lines and the fill, the fill within its budget", #lines.fill .. " rectangles")
+  local fillIn = true
+  for _, e in ipairs(lines.fill) do
+    if e[1] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[4] > my + 32.01 or e[1] >= e[3] or e[2] >= e[4] then fillIn = false end
+  end
+  t.check(fillIn, "every fill rectangle of the cell lies inside it, corner to corner")
   local none = GN.RunSync(S.Lines, 0, 20000, 20000, R.CELL)
   t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0, "where there is no atlas nothing is drawn")
   for _, call in ipairs({ { 0, 0 / 0, my, R.CELL }, { 0, mx, my, 32 }, { 99, mx, my, R.CELL }, { "x", mx, my, R.CELL }, { 0, "y", my, R.CELL } }) do
@@ -3764,6 +3798,18 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local _, _, hx, hy = R.CellOf(-9500, 100)
   local hill = GN.RunSync(S.Lines, 0, hx, hy, R.CELL)
   t.check(type(hill) == "table", "a cell outside the baked tiles answers")
+end)
+
+def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, and rubbish does nothing", function(t)
+  quiet(t)
+  local G, R = GN.Goals, GN.Radar
+  R.Defaults(); R.Recenter()
+  t.check(G.RadarDragStart(10, 10) == false and G.RadarSpace() == false and G.RadarDragMove(20, 20) == false, "with the key up nothing drags or recentres")
+  G.RadarDragStop()
+  for _, bad in ipairs({ "x", 0 / 0, {}, false }) do
+    local ok = pcall(function() G.RadarDragStart(bad, bad); G.RadarDragMove(bad, bad); G.RadarDragStop() end)
+    t.check(ok, "a drag from rubbish is not an error", tostring(bad))
+  end
 end)
 
 def("options", "hostile input: goals, quests, services and the arrow answer bad values without an error", function(t)
