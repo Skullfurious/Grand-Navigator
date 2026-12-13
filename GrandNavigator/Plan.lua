@@ -11,6 +11,7 @@ local Plan = {}
 GN.Plan = Plan
 Plan.BLOCK = 64         -- yards a block is across; the radar's cell (Radar.CELL) must be this
 Plan.NEAR = 4           -- yards: a floor this close to the player's height is the player's floor (see Resolve)
+Plan.ENABLED = false     -- whether the radar draws from the plan; off while the plan's look is judged against the mesh's (see docs/ARCHITECTURE.md 5.16)
 Plan.maxBlocks = 96     -- decoded blocks held; the least recently used go first
 Plan.maxFloors = 200000 -- floors held in the decoded blocks of cities (about 8 MB)
 Plan.maxTiles = 3       -- unpacked tile texts held (a city tile is a few hundred KB)

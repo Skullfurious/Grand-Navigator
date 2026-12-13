@@ -139,7 +139,7 @@ end
 function Source.Surface(map, x, y, z, R)
   if not (GN.GoodNumber(map) and GN.GoodXY(x, y) and GN.GoodNumber(R) and R > 0 and R <= Source.MAX_YARDS) then return false end
   if z ~= nil and not GN.GoodNumber(z) then z = nil end
-  if Plan and GN.Radar.CELL == Plan.BLOCK and Plan.Has(map, x, y) then return { plan = true, map = map, x = x, y = y, z = z, R = R } end
+  if Plan and Plan.ENABLED and GN.Radar.CELL == Plan.BLOCK and Plan.Has(map, x, y) then return { plan = true, map = map, x = x, y = y, z = z, R = R } end
   return meshSurface(map, x, y, z, R)
 end
 

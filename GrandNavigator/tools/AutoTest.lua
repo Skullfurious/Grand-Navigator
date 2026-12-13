@@ -3782,6 +3782,9 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(type(steepRects) == "table", "the steep ground comes back as a second list")
   local cellWalls = S.Walls(0, mx, my, R.CELL, 2, 33.4, surf)
   -- the same square where the floor plan has been baked (Stormwind, the Trade District): the plan answers, the mesh is not asked, and the street the player stands on is open
+  local wasEnabled = GN.Plan.ENABLED
+  GN.Plan.ENABLED = true
+  t.cleanup(function() GN.Plan.ENABLED = wasEnabled end)
   local psurf = S.Surface(0, -8830, 630, 94.6, 140)
   t.check(type(psurf) == "table" and psurf.plan == true and not psurf.set, "where the plan has data the surface is the plan")
   local savedRegion = GN.Plan.regions[0]
