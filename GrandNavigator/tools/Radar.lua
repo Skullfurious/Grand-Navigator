@@ -9,11 +9,11 @@
 --   Player()                              -> map, x, y      the player's place; nil map: nothing to draw
 --   Hidden()                              -> true while nothing should be drawn (combat, an instance, the world map open)
 --   Facing()                              -> radians        the way the player faces
---   Lines(map, cx, cy, size, detail, merge) -> { walls, floors, edges, contours, index, streets, sindex, fill }   what is in the square of `size` yards round (cx, cy). Every
+--   Lines(map, cx, cy, size, detail, merge, fillRes) -> { walls, floors, edges, contours, index, streets, sindex, fill }   what is in the square of `size` yards round (cx, cy). Every
 --                                          list but `fill` holds segments { x1, y1, x2, y2 } in world yards, each in one square only: the walls, the walls of other floors,
 --                                          the edge of the ground that cannot be walked, the terrain contour lines and every fifth of them, the street contour lines and
 --                                          every fifth of them. `fill` is the picture of the unwalkable ground in the square: { file = texture path, left, right, top, bottom } (the part of the texture that is the
---                                          square, as texture coordinates, north up), or nil. `detail` ("full", "balanced" or "light") says how much of the faint layers to give; the walls on the main level are always whole. `merge` (true) asks for wall pieces that lie on one line and touch or overlap to be given as one. May yield (GN.Slice)
+--                                          square, as texture coordinates, north up), or nil. `detail` ("full", "balanced" or "light") says how much of the faint layers to give; the walls on the main level are always whole. `merge` (true) asks for wall pieces that lie on one line and touch or overlap to be given as one. `fillRes` (4, 2 or 1) says how many pixels to the yard the fill picture should have. May yield (GN.Slice)
 --   Routes(map)                           -> { { points = { {x, y, ...}, ... }, color = {r, g, b} }, ... }   the routes to draw
 -- How it stays cheap. The world is cut into cells of Radar.CELL yards. A background job asks the source for each cell once (nearest to where you are heading
 -- first, so cells are ready before they come into view) and lays it out on frames of its own, one for each layer, as thin rotated rectangles (the fill as one picture, soft at its edges, on
@@ -203,7 +203,7 @@ end
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
   opts().radarFade, opts().radarShatter, opts().radarMark, opts().radarDrag, opts().radarArrowStyle, opts().radarWait = nil, nil, nil, nil, nil, nil
-  opts().radarCull, opts().radarDetail, opts().radarMerge = nil, nil, nil
+  opts().radarCull, opts().radarDetail, opts().radarMerge, opts().radarFillRes = nil, nil, nil, nil
   opts().radarGivers, opts().radarObjectives, opts().radarServices, opts().radarNames = nil, nil, nil, nil
   pan[1], pan[2] = 0, 0
   if Radar.ApplyLive then Radar.ApplyLive() end
@@ -257,6 +257,21 @@ function Radar.SetDetail(name)
   opts().radarDetail = name ~= "balanced" and name or nil
   if Radar.OnSet then Radar.OnSet("detail") end
   return Radar.Detail()
+end
+-- How many pixels to the yard the picture of the unwalkable ground has: 4 (the default, the sharpest), 2 or 1 (a softer edge, a quarter or a sixteenth of the texture memory and
+-- about a third or a seventh of the files). Radar.FILL_RES holds the names the cycle button goes through.
+Radar.FILL_RES = { "4", "2", "1" }
+function Radar.FillRes()
+  local r = opts().radarFillRes
+  return (r == 2 or r == 1) and r or 4
+end
+-- Chooses the resolution of the fill picture: 4, 2 or 1 (a number or its text). Returns the one in force, or false and a reason for anything else. The cells are laid out again when it changes.
+function Radar.SetFillRes(res)
+  if type(res) == "string" then res = tonumber(res) end
+  if res ~= 4 and res ~= 2 and res ~= 1 then return false, "no such resolution" end
+  opts().radarFillRes = res ~= 4 and res or nil
+  if Radar.OnSet then Radar.OnSet("fillRes") end
+  return Radar.FillRes()
 end
 -- Whether everything fades out toward the edge of the square (on by default); off leaves a hard edge.
 function Radar.FadeOn() return opts().radarFade ~= false end
@@ -617,7 +632,7 @@ end
 -- The key the cells are valid for: what they were laid out with (not the zoom: a zoom scales the cells).
 function Radar.Key()
   return Radar.Size() .. "|" .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Contours() > 0 and "c" or "-") .. (Radar.Fill() > 0 and "f" or "-")
-    .. (Radar.Floors() > 0 and "o" or "-") .. (Radar.Streets() > 0 and "s" or "-") .. "|" .. Radar.WallWidth() .. "|" .. Radar.LineWidth() .. "|" .. Radar.Budget() .. "|" .. Radar.Detail():sub(1, 1) .. (Radar.MergeOn() and "m" or "-")
+    .. (Radar.Floors() > 0 and "o" or "-") .. (Radar.Streets() > 0 and "s" or "-") .. "|" .. Radar.WallWidth() .. "|" .. Radar.LineWidth() .. "|" .. Radar.Budget() .. "|" .. Radar.FillRes() .. "|" .. Radar.Detail():sub(1, 1) .. (Radar.MergeOn() and "m" or "-")
 end
 
 -- Lays the segments of a list out in a pool, in pixels from the cell's middle; with `keep` after what the pool holds already. Yields through GN.Slice.
@@ -732,7 +747,7 @@ local function buildCell(src, cell, map)
   local C, scale, u = Radar.CELL, state.scale, pixel()
   local cx, cy = cell.cx, cell.cy
   local want = { walls = Radar.Walls() > 0, contours = Radar.Contours() > 0, fill = Radar.Fill() > 0, floors = Radar.Floors() > 0, streets = Radar.Streets() > 0 }
-  local lines = (want.walls or want.contours or want.fill or want.floors or want.streets) and src.Lines(map, cx, cy, C, Radar.Detail(), Radar.MergeOn()) or {}
+  local lines = (want.walls or want.contours or want.fill or want.floors or want.streets) and src.Lines(map, cx, cy, C, Radar.Detail(), Radar.MergeOn(), Radar.FillRes()) or {}
   if type(lines) ~= "table" then lines = {} end
   local none = {}
   local ww, lw = Radar.WallWidth(), Radar.LineWidth()
@@ -1543,7 +1558,7 @@ function Radar.Dump()
     for _, cell in pairs(cells) do if cell.starved then starved = starved + 1 end end
     L("  pieces laid out: %d of the budget of %d (%d cells laid out short of room)", drawnTextures(nil), Radar.Budget(), starved)
     local shown, drawn = Radar.OnScreen()
-    L("  drawn now: %d cells, %d pieces (hiding cells out of view: %s; detail: %s; merging walls: %s)", shown, drawn, Radar.CullOn() and "on" or "off", Radar.Detail(), Radar.MergeOn() and "on" or "off")
+    L("  drawn now: %d cells, %d pieces (hiding cells out of view: %s; detail: %s; merging walls: %s; fill picture: %d px/yd)", shown, drawn, Radar.CullOn() and "on" or "off", Radar.Detail(), Radar.MergeOn() and "on" or "off", Radar.FillRes())
     L("  load gate: %s; %d cells waited %d frames in all, %d timeouts%s", Radar.WaitOn() and "on" or "off", gate.cells, gate.frames, gate.timeouts, gate.off and " (gave up for this session)" or "")
     L("  frame shown %s visible %s alpha %s size %s | world 1 shown %s, world 2 shown %s | current world is %s, the old one %s", tostring(frame:IsShown()), tostring(frame:IsVisible()), tostring(frame:GetAlpha()),
       tostring(frame:GetWidth()), tostring(worlds[1]:IsShown()), tostring(worlds[2]:IsShown()), world == worlds[1] and "1" or (world == worlds[2] and "2" or "NEITHER"), old and (old.world == worlds[1] and "1" or "2") or "none")

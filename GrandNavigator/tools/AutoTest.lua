@@ -256,6 +256,11 @@ def("data", "atlas: walls, ground edges and contour lines come out of the baked 
   local f3, l3 = A.FillImage(0, bx, by + 1)
   t.check(f2 == file and t2 ~= ft and f3 == file and l3 ~= fl, "neighbouring blocks share a file and take different parts of it (north is up, so the next block to the north is a row higher, the next to the west a column to the left)")
   t.check(A.FillImage("x", 1, 1) == nil and A.FillImage(0, 0 / 0, 1) == nil and A.FillImage(0, 1.5, 1) == nil and A.FillImage(99, 1, 1) == nil, "no fill picture for rubbish or a map without data")
+  local half, hl, hr, ht, hb = A.FillImage(0, bx, by, 2)
+  local quarter, ql, qr, qt, qb = A.FillImage(0, bx, by, 1)
+  t.check(half == file:gsub("\\fill\\", "\\fill2\\") and quarter == file:gsub("\\fill\\", "\\fill1\\") and A.FillImage(0, bx, by, 4) == file and hl == fl and hr == fr and ht == ft and hb == fb and ql == fl and qr == fr and qt == ft and qb == fb,
+    "the fill picture at 2 and 1 pixels to the yard is in its own folder with the same part of the file", tostring(half) .. " " .. tostring(quarter))
+  t.check(A.FillImage(0, bx, by, 3) == nil and A.FillImage(0, bx, by, 0) == nil and A.FillImage(0, bx, by, "2") == nil and A.FillImage(0, bx, by, 0 / 0) == nil and A.FillImage(0, bx, by, {}) == nil and A.FillImage(0, bx, by, false) == nil, "no fill picture for a resolution that is not 4, 2 or 1")
   local sBad, w2Bad = 0, #b.w2 ~= b.nw2 * 4 and 1 or 0
   for _, line in ipairs(b.streets) do if line.n < 2 or #line ~= line.n * 2 then sBad = sBad + 1 end end
   t.check(sBad == 0 and w2Bad == 0 and A.FORMAT == 5, "the street lines and the walls of the other floors are well formed", sBad .. " lines, " .. w2Bad .. " wall lists")
@@ -3778,16 +3783,19 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "650|wcfos|2|2|12000|b-" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|b-" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|b-" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|b-" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|b-" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|f-", "the cells' key follows what changes them, and not the zoom")
+  t.check(R.Key() == "650|wcfos|2|2|12000|4|b-" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|4|b-" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|4|b-" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|4|b-" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|4|b-" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|4|f-", "the cells' key follows what changes them, and not the zoom")
   R.Defaults()
-  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|b-", "the fill, the other floors, the street lines and the line widths are in the key")
+  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|4|b-", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
-  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|b%-$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
-  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|b-" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
+  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|4|b%-$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
+  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|4|b-" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
   t.check(R.Dim == nil and R.Grow == nil and R.NUMBERS.zoomDim == nil and R.Set("scale", 1.5) == 1.5 and R.Key() == R.Key(), "the lines are not dimmed or widened for a zoom")
   t.check(R.Detail() == "balanced" and R.SetDetail("FULL") == "full" and R.Detail() == "full" and R.SetDetail("light") == "light" and R.SetDetail("balanced") == "balanced" and R.SetDetail("x") == false and R.SetDetail(nil) == false and R.SetDetail(5) == false and R.SetDetail({}) == false and R.Detail() == "balanced" and (R.SetDetail("light") or true) and (R.Defaults() or true) and R.Detail() == "balanced", "the detail is balanced by default, full and light can be chosen, rubbish changes nothing")
   t.check(select("#", R.OnScreen()) == 2 and type((R.OnScreen())) == "number" and select(2, R.OnScreen()) >= 0, "the cells drawn and their pieces can be counted")
   t.check(not R.MergeOn() and R.SetMerge(true) == true and R.MergeOn() and R.Key():find("|bm$") and R.SetMerge("x") == true and R.SetMerge(nil) == true and R.SetMerge(false) == false and not R.MergeOn() and (R.SetMerge(true) or true) and (R.Defaults() or true) and not R.MergeOn(), "merging wall pieces is off by default, can be turned on, is in the cells' key, rubbish changes nothing")
+  t.check(R.FillRes() == 4 and R.SetFillRes(2) == 2 and R.FillRes() == 2 and R.Key():find("|12000|2|", 1, true) and R.SetFillRes("1") == 1 and R.FillRes() == 1 and R.SetFillRes(3) == false and R.SetFillRes("x") == false and R.SetFillRes(nil) == false
+    and R.SetFillRes({}) == false and R.SetFillRes(0 / 0) == false and R.SetFillRes(false) == false and R.SetFillRes(4.5) == false and R.FillRes() == 1 and R.SetFillRes("4") == 4 and R.FillRes() == 4 and GN.DB().opts.radarFillRes == nil
+    and (R.SetFillRes(1) or true) and (R.Defaults() or true) and R.FillRes() == 4, "the fill picture has 4 pixels to the yard by default, can have 2 or 1, is in the cells' key, rubbish changes nothing")
   t.check(R.CullOn() and R.SetCull(false) == false and not R.CullOn() and R.SetCull("x") == false and R.SetCull(nil) == false and R.SetCull(true) == true and R.CullOn() and (R.Defaults() or true) and R.CullOn(), "hiding the cells out of view is on by default, can be turned off, rubbish changes nothing")
   local seen = {}
   local hook = R.OnSet
@@ -3951,13 +3959,18 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table", "a cell also carries the walls of other floors and the street lines")
   local ft = lines.fill
   t.check(ft == nil or (type(ft.file) == "string" and ft[2] > ft[1] and ft[4] > ft[3]), "the fill of a cell is nil or a file with the part of it that is the cell")
-  local solid
+  local solid, solidAt
   for _, probe in ipairs({ { -8830, 800 }, { -8600, 700 }, { -9000, 500 } }) do
     local _, _, px, py = R.CellOf(probe[1], probe[2])
     local got = GN.RunSync(S.Lines, 0, px, py, R.CELL)
-    solid = solid or got.fill
+    if got.fill and not solid then solid, solidAt = got.fill, { px, py } end
   end
   t.check(solid ~= nil, "some cell near the Trade District has unwalkable ground to fill")
+  local r4 = GN.RunSync(S.Lines, 0, solidAt[1], solidAt[2], R.CELL, "balanced", false, 4).fill
+  local r2 = GN.RunSync(S.Lines, 0, solidAt[1], solidAt[2], R.CELL, "balanced", false, 2).fill
+  local r1 = GN.RunSync(S.Lines, 0, solidAt[1], solidAt[2], R.CELL, "balanced", false, 1).fill
+  local r3 = GN.RunSync(S.Lines, 0, solidAt[1], solidAt[2], R.CELL, "balanced", false, 3).fill
+  t.check(r4 and r2 and r1 and r3 == nil and r4.file:find("\\fill\\f", 1, true) and r2.file:find("\\fill2\\f", 1, true) and r1.file:find("\\fill1\\f", 1, true) and r2[1] == r4[1] and r1[4] == r4[4], "the source gives the fill picture of the resolution asked for, the same part of it, and none for a resolution that does not exist")
   local none = GN.RunSync(S.Lines, 0, 20000, 20000, R.CELL)
   t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0 and none.fill == nil, "where there is no atlas nothing is drawn")
   for _, call in ipairs({ { 0, 0 / 0, my, R.CELL }, { 0, mx, my, 32 }, { 99, mx, my, R.CELL }, { "x", mx, my, R.CELL }, { 0, "y", my, R.CELL } }) do
@@ -3975,7 +3988,7 @@ def("options", "radar settings window: every slider, switch and cycle button of 
   local errors = GN.errorCount or 0
   local shown = P.Toggle()
   local f = P.Frame()
-  t.check(shown and f and f:IsShown() and #f.boxes >= 14 and f.style and f.detail, "the window opens with its boxes and its two cycle buttons")
+  t.check(shown and f and f:IsShown() and #f.boxes >= 14 and f.style and f.detail and f.fill, "the window opens with its boxes and its cycle buttons")
   local missing = {}
   for _, name in ipairs(R.ORDER) do if not (f.sliders and f.sliders[name]) then missing[#missing + 1] = name end end
   t.check(#missing == 0, "every slider of the radar is in the window", table.concat(missing, ", "))
@@ -4008,6 +4021,12 @@ def("options", "radar settings window: every slider, switch and cycle button of 
   f.style.onClick(f.style)
   f.detail.onClick(f.detail)
   t.check(R.ArrowStyle() ~= style and R.Detail() ~= detail, "the cycle buttons change your arrow and the detail")
+  local res = R.FillRes()
+  f.fill.onClick(f.fill)
+  local second = R.FillRes()
+  f.fill.onClick(f.fill)
+  f.fill.onClick(f.fill)
+  t.check(res == 4 and second == 2 and R.FillRes() == 4, "the fill picture button goes through 4, 2 and 1 pixels to the yard and round again", res .. " " .. second .. " " .. R.FillRes())
   R.Defaults(); R.SetOn(false); P.Refresh()
   t.check((GN.errorCount or 0) == errors, "no error came of any of it")
   local entries = GN.Menu.Entries("arrow")
