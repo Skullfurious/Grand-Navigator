@@ -131,18 +131,18 @@ end
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
 -- How much of a frame the jobs take. A search that takes longer is better than a game that stutters, so the share follows what the frame costs without us.
--- With the frame guard on (the default) the jobs together take GN.JobShare() of the frame as the player's own game runs it (25%: about 4 ms at 60 fps, 2 ms at
+-- With the frame guard on (the default) the jobs together take GN.JobShare() of the frame as the player's own game runs it (40%: 5 ms at 60 fps, 4 ms at 100 fps, 3 ms at
 -- 144 fps), between GN.minBudget and GN.budget ms (a frame that is already long still gives the job a little, or it would never finish). After a hitch (a frame
--- much longer than the game and the jobs together explain) the next budgets shrink to half and come back over about a second. With the guard off the older
+-- much longer than the game and the jobs together explain) the next budgets shrink to half (never lower) and come back in about a third of a second. With the guard off the older
 -- rule holds: the jobs top the frame up to GN.targetFrame ms (20 = 50 fps), or take GN.shareOfFrame of a longer frame. The base is measured every frame from the
 -- length of the frame minus what the jobs used.
 GN.budget = 5
 GN.minBudget = 2
 GN.targetFrame = 20
 GN.shareOfFrame = 0.2
-GN.JOB_SHARE, GN.JOB_SHARE_MIN, GN.JOB_SHARE_MAX = 0.25, 0.05, 1   -- the share of a frame the jobs may take: default, lowest and highest the setting accepts
-GN.hitchMin = 0.35        -- the lowest the budget scale falls to after hitches
-GN.hitchRecover = 0.01    -- how much of the scale comes back each frame (about a second from half to whole at 60 fps)
+GN.JOB_SHARE, GN.JOB_SHARE_MIN, GN.JOB_SHARE_MAX = 0.4, 0.05, 1   -- the share of a frame the jobs may take: default, lowest and highest the setting accepts
+GN.hitchMin = 0.5         -- the lowest the budget scale falls to after hitches
+GN.hitchRecover = 0.03    -- how much of the scale comes back each frame (a third of a second from half to whole at 60 fps)
 GN.hitchSlack = 6         -- ms a frame must run over what the game and the jobs explain to count as a hitch
 GN.hitchFloor = 0.5       -- ms: the least a job gets while the scale is cut (below GN.minBudget, so a hitch can ease off the jobs completely for a moment)
 GN.strainedFrame = 33     -- ms: a game that runs slower than this (30 fps) is under strain whatever the jobs do
@@ -158,7 +158,7 @@ function GN.SetGuard(on)
   hitchScale = 1
   return GN.GuardOn()
 end
--- The share of a frame the jobs may take, as a fraction (0.25 by default, saved as opts.jobShare). Returns a number.
+-- The share of a frame the jobs may take, as a fraction (0.4 by default, saved as opts.jobShare). Returns a number.
 function GN.JobShare()
   local v = GN.DB().opts.jobShare
   if GN.GoodNumber(v) and v >= GN.JOB_SHARE_MIN and v <= GN.JOB_SHARE_MAX then return v end
