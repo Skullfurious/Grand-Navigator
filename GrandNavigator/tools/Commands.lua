@@ -133,7 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|render baked|lines|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
+  P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|render lines|baked|detail balanced|full|light|cull on|off|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
@@ -405,7 +405,16 @@ function C.radar(args)
       local now, why = R.SetRender(rest)
       if not now then return P("radar: %s (baked, lines)", why) end
     end
-    return P("radar: the lines are drawn as %s (/gn radar render baked|lines; baked: pictures made offline, lines: a texture for each piece)", R.Render() == "baked" and "pictures" or "pieces")
+    return P("radar: the lines are drawn as %s (/gn radar render lines|baked; lines: a texture for each piece, baked: pictures made offline, Stormwind only)", R.Render() == "baked" and "pictures" or "pieces")
+  elseif v == "detail" then
+    if rest ~= "" then
+      local now, why = R.SetDetail(rest)
+      if not now then return P("radar: %s (balanced, full, light)", why) end
+    end
+    return P("radar: detail of the faint layers is %s (/gn radar detail balanced|full|light; full: everything; balanced: every second plain contour line and no walls of other floors under 2 yards; light: index lines only and none under 4 yards; the walls on the main level are always whole)", R.Detail())
+  elseif v == "cull" then
+    if rest == "on" or rest == "off" then R.SetCull(rest == "on") end
+    return P("radar: cells out of view are hidden (laid out but not drawn) is %s (/gn radar cull on|off)", R.CullOn() and "on" or "off")
   elseif v == "style" then
     if rest ~= "" then
       local now, why = R.SetArrowStyle(rest)

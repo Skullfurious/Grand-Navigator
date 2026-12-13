@@ -1,5 +1,5 @@
 -- Grand Navigator radar settings window ("Radar Settings"): a slider for each number the radar has (Radar.NUMBERS), a check box for each switch (showing the radar, the edge fade, dragging the
--- view, the pictures waiting to load, the shatter, the drawn X, the marks, placing the radar, the recorder), a button that cycles each choice (your arrow, how the lines are drawn) and the
+-- view, the pictures waiting to load, hiding the cells out of view, the shatter, the drawn X, the marks, placing the radar, the recorder), a button that cycles each choice (your arrow, how the lines are drawn, how much of the faint layers) and the
 -- buttons for the diagnostics, a rebuild, putting the radar back in the middle and the defaults. Every change is applied while the slider is dragged: the opacities and the zoom at once,
 -- the size after the short wait in Radar.SETTLE, so the radar can be watched while it is tuned. Open it with /gn radar config or from the menu. It reads and writes the radar's settings only.
 
@@ -60,6 +60,7 @@ local function toggles()
     { "Fade out toward the edge", function() return Radar.FadeOn() end, function(on) Radar.SetFade(on) end },
     { "Radar key + left button drags the view", function() return Radar.DragOn() end, function(on) Radar.SetDrag(on) end },
     { "Wait for pictures to load (no black squares)", function() return Radar.WaitOn() end, function(on) Radar.SetWait(on) end },
+    { "Hide cells out of view (faster)", function() return Radar.CullOn() end, function(on) Radar.SetCull(on) end },
     { "Shatter apart when it hides", function() return Radar.ShatterOn() end, function(on) Radar.SetShatter(on) end },
     { "Drawn X at the end of a route", function() return Radar.MarkStyle() == "pirate" end, function(on) Radar.SetMarkStyle(on and "pirate" or "classic") end },
     { "Show it now, to place it (drag it)", function() return Radar.Unlocked() end, function(on) Radar.Unlock(on) end },
@@ -74,7 +75,7 @@ end
 
 -- The text of the buttons that cycle a choice.
 local function cycleTexts()
-  return "Your arrow: " .. Radar.ArrowStyle(), "Lines: " .. (Radar.Render() == "baked" and "pictures" or "pieces")
+  return "Your arrow: " .. Radar.ArrowStyle(), "Lines: " .. (Radar.Render() == "baked" and "pictures" or "pieces"), "Detail: " .. Radar.Detail()
 end
 
 -- Shows the radar's settings on the sliders and the boxes (without writing them back).
@@ -90,6 +91,7 @@ function Panel.Refresh()
   for _, box in ipairs(frame.boxes) do box:SetChecked(box.entry[2]() and true or false) end
   frame.style:SetText((cycleTexts()))
   frame.render:SetText(select(2, cycleTexts()))
+  frame.detail:SetText(select(3, cycleTexts()))
 end
 
 -- A check box with its text at (x, y) from the window's top left.
@@ -125,7 +127,7 @@ local function build()
   local boxRows = math.ceil(#list / 3)
   local width = Panel.COLUMN * 2 + 20
   local top = 34 + perColumn * Panel.ROW + 8        -- where the switches begin
-  local height = top + boxRows * 26 + 14 + 2 * 28 + 16
+  local height = top + boxRows * 26 + 14 + 3 * 28 + 16
   frame:SetSize(width, height)
   -- a tall window is shrunk to fit the screen
   local screen = UIParent.GetHeight and UIParent:GetHeight() or height
@@ -171,10 +173,17 @@ local function build()
     Radar.SetRender(Radar.Render() == "baked" and "lines" or "baked")
     Panel.Refresh()
   end)
-  button(frame, "Put it back in the middle", 14 + 2 * (bw + 6), by, bw, function() Radar.Reset() end)
-  button(frame, "Diagnostics", 14, by - 28, bw, function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end)
-  button(frame, "Rebuild the radar", 14 + bw + 6, by - 28, bw, function() Radar.Rebuild() end)
-  button(frame, "Defaults", 14 + 2 * (bw + 6), by - 28, bw, function() Radar.Defaults(); Panel.Refresh() end)
+  frame.detail = button(frame, "", 14 + 2 * (bw + 6), by, bw, function()
+    local names = Radar.DETAILS
+    local at = 1
+    for i, name in ipairs(names) do if name == Radar.Detail() then at = i end end
+    Radar.SetDetail(names[at % #names + 1])
+    Panel.Refresh()
+  end)
+  button(frame, "Put it back in the middle", 14, by - 28, bw, function() Radar.Reset() end)
+  button(frame, "Diagnostics", 14 + bw + 6, by - 28, bw, function() GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", Radar.Diagnose()) end)
+  button(frame, "Rebuild the radar", 14 + 2 * (bw + 6), by - 28, bw, function() Radar.Rebuild() end)
+  button(frame, "Defaults", 14, by - 56, bw, function() Radar.Defaults(); Panel.Refresh() end)
   frame:SetScript("OnShow", function() Panel.Refresh() end)
   frame:Hide()
 end

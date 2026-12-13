@@ -33,8 +33,11 @@ function Source.Facing() return GN.Facing() end
 -- the street surface and `sindex` every fifth of them, `fill` the picture of the unwalkable ground: { file, left, right, top, bottom } (a texture and the part of it
 -- that is this square), or nil when there is none. Empty lists where the atlas has no block. With `pictures` the lines are not cut into pieces when the atlas has line images: the result
 -- then has `images` instead, { w, o, c, s } (walls and ground edges, other floors, terrain contours, street contours), each { file, left, right, top, bottom } like `fill` or nil
--- where the group has no lines of that layer, and the lists stay empty. Yields through GN.Slice inside a job.
-function Source.Lines(map, cx, cy, size, pictures)
+-- where the group has no lines of that layer, and the lists stay empty. `detail` thins what is drawn faintly (never the walls on the main level or the edges of the ground, nor the index
+-- lines): "full" gives everything; "balanced" leaves out the odd levels of the plain contour and street lines and the walls of other floors under FLOOR_MIN.balanced yards;
+-- "light" leaves out all plain contour and street lines and the walls of other floors under FLOOR_MIN.light yards. Anything else is "full". Yields through GN.Slice inside a job.
+Source.FLOOR_MIN = { balanced = 2, light = 4 }
+function Source.Lines(map, cx, cy, size, pictures, detail)
   local out = { walls = {}, floors = {}, edges = {}, contours = {}, index = {}, streets = {}, sindex = {} }
   if not (GN.GoodNumber(map) and GN.GoodXY(cx, cy) and size == Atlas.BLOCK) then return out end
   local b = Atlas.Block(map, floor(cx / size), floor(cy / size))
@@ -56,15 +59,18 @@ function Source.Lines(map, cx, cy, size, pictures)
       return out
     end
   end
-  local function flat(src, n, dst)
+  -- copies the walls of a packed list (four numbers each) into dst, leaving out those shorter than `shortest` yards; each wall of the list is kept when that is 0
+  local function flat(src, n, dst, shortest)
+    local at, least = 0, (shortest or 0) ^ 2
     for i = 1, n do
       local k = i * 4
-      dst[i] = { src[k - 3], src[k - 2], src[k - 1], src[k] }
+      local dx, dy = src[k - 1] - src[k - 3], src[k] - src[k - 2]
+      if dx * dx + dy * dy >= least then at = at + 1; dst[at] = { src[k - 3], src[k - 2], src[k - 1], src[k] } end
       if i % 512 == 0 then GN.Slice() end
     end
   end
   flat(b.w, b.nw, out.walls)
-  flat(b.w2, b.nw2, out.floors)
+  flat(b.w2, b.nw2, out.floors, Source.FLOOR_MIN[detail])
   if b.fill == 1 then
     local file, l, r, t, bt = Atlas.FillImage(map, floor(cx / size), floor(cy / size))
     if file then out.fill = { file = file, l, r, t, bt } end
@@ -73,9 +79,15 @@ function Source.Lines(map, cx, cy, size, pictures)
     local n, m = #plain, marked and #marked or 0
     for _, line in ipairs(lines) do
       local list, at = plain, n
-      if marked and line.level % Atlas.INDEX_EVERY == 0 then list, at = marked, m end
-      for k = 1, line.n - 1 do at = at + 1; list[at] = { line[2 * k - 1], line[2 * k], line[2 * k + 1], line[2 * k + 2] } end
-      if list == plain then n = at else m = at end
+      local drawn = true
+      if marked then
+        if line.level % Atlas.INDEX_EVERY == 0 then list, at = marked, m
+        elseif detail == "light" or (detail == "balanced" and line.level % 2 ~= 0) then drawn = false end
+      end
+      if drawn then
+        for k = 1, line.n - 1 do at = at + 1; list[at] = { line[2 * k - 1], line[2 * k], line[2 * k + 1], line[2 * k + 2] } end
+        if list == plain then n = at else m = at end
+      end
     end
     GN.Slice()
   end

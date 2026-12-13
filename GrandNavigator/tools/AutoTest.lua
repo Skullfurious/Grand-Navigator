@@ -3739,14 +3739,17 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "650|wcfos|2|2|12000|b" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|b" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|b" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|b" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|b" and R.SetRender("lines") == "lines" and R.Key() == "650|-cfos|2|2|12000|l" and R.SetRender("baked") == "baked", "the cells' key follows what changes them, and not the zoom")
+  t.check(R.Key() == "650|wcfos|2|2|12000|lb" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|lb" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|lb" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|lb" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|lb" and R.SetRender("baked") == "baked" and R.Key() == "650|-cfos|2|2|12000|bb" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|bf" and R.SetRender("lines") == "lines", "the cells' key follows what changes them, and not the zoom")
   R.Defaults()
-  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|b", "the fill, the other floors, the street lines and the line widths are in the key")
+  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|lb", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
-  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|b$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
-  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|b" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
+  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|lb$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
+  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|lb" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
   t.check(R.Dim == nil and R.Grow == nil and R.NUMBERS.zoomDim == nil and R.Set("scale", 1.5) == 1.5 and R.Key() == R.Key(), "the lines are not dimmed or widened for a zoom")
-  t.check(R.Render() == "baked" and R.Baked() and R.SetRender("LINES") == "lines" and not R.Baked() and R.SetRender("baked") == "baked" and R.SetRender("x") == false and R.SetRender(nil) == false and R.SetRender(5) == false and R.SetRender({}) == false and R.Render() == "baked" and (R.Defaults() or true), "the lines are drawn as pictures by default, 'lines' draws pieces, rubbish changes nothing")
+  t.check(R.Render() == "lines" and not R.Baked() and R.SetRender("BAKED") == "baked" and R.Baked() and R.SetRender("lines") == "lines" and R.SetRender("x") == false and R.SetRender(nil) == false and R.SetRender(5) == false and R.SetRender({}) == false and R.Render() == "lines" and (R.Defaults() or true), "the lines are drawn as pieces by default, 'baked' draws pictures, rubbish changes nothing")
+  t.check(R.Detail() == "balanced" and R.SetDetail("FULL") == "full" and R.Detail() == "full" and R.SetDetail("light") == "light" and R.SetDetail("balanced") == "balanced" and R.SetDetail("x") == false and R.SetDetail(nil) == false and R.SetDetail(5) == false and R.SetDetail({}) == false and R.Detail() == "balanced" and (R.SetDetail("light") or true) and (R.Defaults() or true) and R.Detail() == "balanced", "the detail is balanced by default, full and light can be chosen, rubbish changes nothing")
+  t.check(select("#", R.OnScreen()) == 2 and type((R.OnScreen())) == "number" and select(2, R.OnScreen()) >= 0, "the cells drawn and their pieces can be counted")
+  t.check(R.CullOn() and R.SetCull(false) == false and not R.CullOn() and R.SetCull("x") == false and R.SetCull(nil) == false and R.SetCull(true) == true and R.CullOn() and (R.Defaults() or true) and R.CullOn(), "hiding the cells out of view is on by default, can be turned off, rubbish changes nothing")
   local seen = {}
   local hook = R.OnSet
   R.OnSet = function(name) seen[#seen + 1] = name end
@@ -3854,6 +3857,17 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   local plain = GN.RunSync(S.Lines, 0, mx, my, R.CELL, true)
   GN.Atlas.RegisterLines(0, { files = registered })
   t.check(plain.images == nil and #plain.walls == #lines.walls, "with no line pictures in the data the cell comes back as pieces, as when pieces are asked for")
+  local full = GN.RunSync(S.Lines, 0, mx, my, R.CELL, false, "full")
+  local bal = GN.RunSync(S.Lines, 0, mx, my, R.CELL, false, "balanced")
+  local light = GN.RunSync(S.Lines, 0, mx, my, R.CELL, false, "light")
+  local function shortest(list) local m = math.huge; for _, w in ipairs(list) do m = math.min(m, math.sqrt((w[3] - w[1]) ^ 2 + (w[4] - w[2]) ^ 2)) end; return m end
+  t.check(#full.contours == #lines.contours and #bal.contours <= #full.contours and #light.contours == 0 and #light.streets == 0 and #bal.index == #full.index and #light.index == #full.index
+    and #bal.sindex == #full.sindex and #light.sindex == #full.sindex and #bal.walls == #full.walls and #light.walls == #full.walls and #bal.edges == #full.edges and #light.edges == #full.edges,
+    "the detail thins the plain contour and street lines only: the index lines, the walls and the edges stay whole", string.format("%d/%d/%d contours, %d/%d/%d streets", #full.contours, #bal.contours, #light.contours, #full.streets, #bal.streets, #light.streets))
+  t.check(#full.floors == #lines.floors and #bal.floors <= #full.floors and #light.floors <= #bal.floors and shortest(bal.floors) >= S.FLOOR_MIN.balanced - 1e-6 and shortest(light.floors) >= S.FLOOR_MIN.light - 1e-6 and #full.floors > #light.floors,
+    "the walls of other floors under 2 yards (balanced) or 4 yards (light) are left out", string.format("%d/%d/%d", #full.floors, #bal.floors, #light.floors))
+  local odd = GN.RunSync(S.Lines, 0, mx, my, R.CELL, false, "rubbish")
+  t.check(#odd.contours == #full.contours and #odd.streets == #full.streets and #odd.floors == #full.floors, "a detail that is not a name gives everything")
   t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table", "a cell also carries the walls of other floors and the street lines")
   local ft = lines.fill
   t.check(ft == nil or (type(ft.file) == "string" and ft[2] > ft[1] and ft[4] > ft[3]), "the fill of a cell is nil or a file with the part of it that is the cell")
@@ -3881,24 +3895,25 @@ def("options", "radar settings window: every slider, switch and cycle button of 
   local errors = GN.errorCount or 0
   local shown = P.Toggle()
   local f = P.Frame()
-  t.check(shown and f and f:IsShown() and #f.boxes >= 12 and f.style and f.render, "the window opens with its boxes and its two cycle buttons")
+  t.check(shown and f and f:IsShown() and #f.boxes >= 13 and f.style and f.render and f.detail, "the window opens with its boxes and its three cycle buttons")
   local names = {}
   for _, b in ipairs(f.boxes) do names[#names + 1] = b.entry[1] end
   local text = table.concat(names, "|")
   t.check(text:find("Show the radar", 1, true) and text:find("Fade out", 1, true) and text:find("drags the view", 1, true) and text:find("pictures to load", 1, true) and text:find("Shatter", 1, true) and text:find("Drawn X", 1, true) and text:find("place it", 1, true) and text:find("Record", 1, true) and text:find("Quest givers", 1, true) and text:find("Vendors", 1, true), "the switches the menu used to hold are in the window", text)
-  local before = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording() }
+  local before = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn() }
   -- the stub's boxes do not keep a tick: each answers as the client's would after the click
   local function click(b) local want = not b.entry[2](); b.GetChecked = function() return want end; b.onClick(b) end
   for _, b in ipairs(f.boxes) do click(b) end
-  local after = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording() }
+  local after = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn() }
   local flipped = 0
   for i = 1, #before do if before[i] ~= after[i] then flipped = flipped + 1 end end
   t.check(flipped == #before, "clicking a box flips its setting", flipped .. " of " .. #before)
   for _, b in ipairs(f.boxes) do click(b) end
-  local render, style = R.Render(), R.ArrowStyle()
+  local render, style, detail = R.Render(), R.ArrowStyle(), R.Detail()
   f.render.onClick(f.render)
   f.style.onClick(f.style)
-  t.check(R.Render() ~= render and R.ArrowStyle() ~= style , "the cycle buttons change how the lines are drawn and your arrow")
+  f.detail.onClick(f.detail)
+  t.check(R.Render() ~= render and R.ArrowStyle() ~= style and R.Detail() ~= detail, "the cycle buttons change how the lines are drawn, your arrow and the detail")
   R.Defaults(); R.SetOn(false); P.Refresh()
   t.check((GN.errorCount or 0) == errors, "no error came of any of it")
   local entries = GN.Menu.Entries("arrow")
