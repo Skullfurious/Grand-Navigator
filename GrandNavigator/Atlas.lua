@@ -20,7 +20,6 @@ local T = 1600 / 3
 local WQ, LQ = 8, 4   -- walls are stored in eighths of a yard, lines in quarters
 Atlas.FORMAT = 5       -- the tile format this file reads
 Atlas.FILL_SUPER = 4   -- the fill images hold this many blocks along each side
-Atlas.FILL_FOLDERS = { [4] = "fill", [2] = "fill2", [1] = "fill1" }   -- the data addon's folder of the fill images for each resolution, in pixels to the yard
 local maps = {}          -- map -> { tiles = { ["r_c"] = base64 text }, build, recipe }
 local loadTried = {}     -- map -> true once its addon has been asked for
 local tiles, tileTick = {}, 0   -- "map:r_c" -> { s = binary text, idx = { ["bx:by"] = { offset, length } }, used } or false
@@ -236,16 +235,15 @@ end
 
 -- Where the picture of the unwalkable ground of block (bx, by) lies: the file (a texture path, in the data addon's fill folder) and the part of it that is the block, as texture
 -- coordinates left, right, top, bottom. A file holds Atlas.FILL_SUPER blocks along each side with north up and west at the left, named after the group it holds (f<x + 100>_<y + 100>.tga
--- with the group's block numbers divided by Atlas.FILL_SUPER, rounded down). `res` (4, 2 or 1; 4 when nil) is how many pixels to the yard the picture has: the file is in the folder
--- Atlas.FILL_FOLDERS gives for it, and the texture coordinates are the same for every resolution. Returns nil for a map without data, numbers that are not whole or a resolution that is not one of those.
-function Atlas.FillImage(map, bx, by, res)
+-- with the group's block numbers divided by Atlas.FILL_SUPER, rounded down). The pictures have 1 pixel to the yard, 256 pixels along a side.
+-- Returns nil for a map without data or numbers that are not whole.
+function Atlas.FillImage(map, bx, by)
   local region = GN.GoodNumber(map) and Atlas.regions[map]
-  local folder = Atlas.FILL_FOLDERS[res == nil and 4 or res]
-  if not (region and folder and GN.GoodXY(bx, by) and bx == floor(bx) and by == floor(by)) then return nil end
+  if not (region and GN.GoodXY(bx, by) and bx == floor(bx) and by == floor(by)) then return nil end
   local n = Atlas.FILL_SUPER
   local sx, sy = floor(bx / n), floor(by / n)
   local row, col = n - 1 - (bx - sx * n), n - 1 - (by - sy * n)
-  return "Interface\\AddOns\\" .. region.addon .. "\\" .. folder .. "\\f" .. (sx + 100) .. "_" .. (sy + 100) .. ".tga", col / n, (col + 1) / n, row / n, (row + 1) / n
+  return "Interface\\AddOns\\" .. region.addon .. "\\fill\\f" .. (sx + 100) .. "_" .. (sy + 100) .. ".tga", col / n, (col + 1) / n, row / n, (row + 1) / n
 end
 
 -- Whether the atlas has a block under the world point (x, y).

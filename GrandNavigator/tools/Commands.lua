@@ -133,7 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|detail balanced|full|light|fillres 4|2|1|seam on|off|merge on|off|cull on|off|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
+  P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|detail balanced|full|light|seam on|off|merge on|off|cull on|off|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
   P("  guard [on|off|share N]   the frame guard: how much of a frame searches and the radar's layout may take (25% by default) and easing off after a hitch")
   P("  options   open this addon's page in the game's Options (the arrow, the radar, trips, performance and tools in one place)")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
@@ -428,12 +428,6 @@ function C.radar(args)
   elseif v == "seam" then
     if rest == "on" or rest == "off" then R.SetSeam(rest == "on") end
     return P("radar: keeping the client from leaving a pixel-wide seam between the fill pictures of neighbouring squares is %s (/gn radar seam on|off)", R.SeamOn() and "on" or "off")
-  elseif v == "fillres" then
-    if rest ~= "" then
-      local now, why = R.SetFillRes(rest)
-      if not now then return P("radar: %s (4, 2, 1)", why) end
-    end
-    return P("radar: the fill picture has %d pixels to the yard (/gn radar fillres 4|2|1; 1 is the default and the lightest, 2 and 4 are sharper and need 4 and 16 times the texture memory)", R.FillRes())
   elseif v == "merge" then
     if rest == "on" or rest == "off" then R.SetMerge(rest == "on") end
     return P("radar: wall pieces on one line that touch or overlap are merged into one is %s (/gn radar merge on|off)", R.MergeOn() and "on" or "off")

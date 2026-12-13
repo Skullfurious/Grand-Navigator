@@ -112,9 +112,9 @@ end
 -- that is this square), or nil when there is none. Empty lists where the atlas has no block. `detail` thins what is drawn faintly (never the walls on the main level or the edges of the ground, nor the index
 -- lines): "full" gives everything; "balanced" leaves out the odd levels of the plain contour and street lines and the walls of other floors under FLOOR_MIN.balanced yards;
 -- "light" leaves out all plain contour and street lines and the walls of other floors under FLOOR_MIN.light yards. Anything else is "full". With `merge` the walls and the walls of other floors
--- go through Source.Merge first (before the short ones are left out). `fillRes` (4, 2 or 1 pixels to the yard) chooses the resolution of the fill picture (see Atlas.FillImage). Yields through GN.Slice inside a job.
+-- go through Source.Merge first (before the short ones are left out). Yields through GN.Slice inside a job.
 Source.FLOOR_MIN = { balanced = 2, light = 4 }
-function Source.Lines(map, cx, cy, size, detail, merge, fillRes)
+function Source.Lines(map, cx, cy, size, detail, merge)
   local out = { walls = {}, floors = {}, edges = {}, contours = {}, index = {}, streets = {}, sindex = {} }
   if not (GN.GoodNumber(map) and GN.GoodXY(cx, cy) and size == Atlas.BLOCK) then return out end
   local b = Atlas.Block(map, floor(cx / size), floor(cy / size))
@@ -139,7 +139,7 @@ function Source.Lines(map, cx, cy, size, detail, merge, fillRes)
   out.walls = flat(b.w, b.nw)
   out.floors = flat(b.w2, b.nw2, Source.FLOOR_MIN[detail])
   if b.fill == 1 then
-    local file, l, r, t, bt = Atlas.FillImage(map, floor(cx / size), floor(cy / size), fillRes)
+    local file, l, r, t, bt = Atlas.FillImage(map, floor(cx / size), floor(cy / size))
     if file then out.fill = { file = file, l, r, t, bt } end
   end
   local function chains(lines, plain, marked)

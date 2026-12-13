@@ -85,7 +85,7 @@ end
 local function build()
   if frame or not CreateFrame then return end
   local list = toggles()
-  local boxRows = math.ceil((#list + 1) / 3) -- the switches and, in the next place, the fill picture button
+  local boxRows = math.ceil(#list / 3)
   local perColumn = 0
   for _, col in ipairs(COLUMNS) do perColumn = math.max(perColumn, #col[2]) end
   local width = COLUMN * 3 + 28
@@ -146,11 +146,6 @@ local function build()
     box.entry = entry -- kept on the box so a test can read its text and setting
     frame.boxes[i] = box
   end
-
-  local n = #list
-  frame.fill = page:Cycle(frame, 14 + (n % 3) * cw, -top - math.floor(n / 3) * 24, cw - 36, Radar.FILL_RES, function() return tostring(Radar.FillRes()) end, function(name) Radar.SetFillRes(name) end,
-    function(name) return "Fill Picture: " .. name .. " px/yd" end, "Fill Picture",
-    "How sharp the picture of the unwalkable ground is, in pixels to the yard. 1 is the default and the lightest; 2 and 4 are sharper and need 4 and 16 times the texture memory. The map is laid out again when you change it.")
 
   local by = -(top + boxRows * 24 + 8)
   local bw = math.floor((width - 28 - 5 * 6) / 6)
