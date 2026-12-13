@@ -231,14 +231,14 @@ def("data", "atlas: walls, ground edges and contour lines come out of the baked 
   t.check(not A.Has(0, 30000, 30000) and not A.Has(5, -8830, 630) and not A.Has(0, 0 / 0, 1), "no atlas where none was baked, on another map or for a bad point")
   local bx, by = math.floor(-8830 / 64), math.floor(630 / 64)
   local b = A.Block(0, bx, by)
-  if not t.check(b and b.nw > 20 and #b.w == b.nw * 6, "the block has walls, six numbers each", b and tostring(b.nw) or "none") then return end
+  if not t.check(b and b.nw > 20 and #b.w == b.nw * 4, "the block has walls, four numbers each", b and tostring(b.nw) or "none") then return end
   local x0, y0, bad = bx * 64, by * 64, 0
   for i = 1, b.nw do
-    local k = i * 6
+    local k = i * 4
     local w = b.w
-    if w[k - 5] < x0 - 0.01 or w[k - 5] > x0 + 64.01 or w[k - 3] < x0 - 0.01 or w[k - 3] > x0 + 64.01 or w[k - 4] < y0 - 0.01 or w[k - 4] > y0 + 64.01 or w[k - 2] < y0 - 0.01 or w[k - 2] > y0 + 64.01 or w[k] <= w[k - 1] then bad = bad + 1 end
+    if w[k - 3] < x0 - 0.01 or w[k - 3] > x0 + 64.01 or w[k - 1] < x0 - 0.01 or w[k - 1] > x0 + 64.01 or w[k - 2] < y0 - 0.01 or w[k - 2] > y0 + 64.01 or w[k] < y0 - 0.01 or w[k] > y0 + 64.01 then bad = bad + 1 end
   end
-  t.check(bad == 0, "every wall lies inside its block and stands some height", bad .. " of " .. b.nw)
+  t.check(bad == 0, "every wall lies inside its block", bad .. " of " .. b.nw)
   local lineBad = 0
   for _, list in ipairs({ b.contours, b.edges }) do
     for _, line in ipairs(list) do
@@ -253,7 +253,8 @@ def("data", "atlas: walls, ground edges and contour lines come out of the baked 
   A.Clear()
   local again = A.Block(0, bx, by)
   t.check(again and again.nw == b.nw and A.stats.blocks == n0 + 1, "a block is decoded again after the cache is cleared, the same")
-  t.check(A.Register(0, { tiles = {} }) == true and A.Register("x", {}) == false and A.Register(0, 5) == false and A.Register(0, { tiles = 5 }) == false, "registering takes a map and a table of tiles")
+  t.check(A.Register(0, { format = A.FORMAT, tiles = {} }) == true and A.Register("x", {}) == false and A.Register(0, 5) == false and A.Register(0, { format = A.FORMAT, tiles = 5 }) == false, "registering takes a map and a table of tiles")
+  t.check(A.Register(0, { format = A.FORMAT + 1, tiles = {} }) == false and A.Register(0, { tiles = {} }) == false, "data of another format is refused")
   local saved = A.regions[0].tiles["48_30"]
   A.regions[0].tiles["99_99"] = true
   t.check(A.Block(0, math.floor((-31 * 1600 / 3 - 800) / 64), 0) == nil, "a block outside the tiles has no data")
@@ -3744,8 +3745,8 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   -- the lines of a cell come from the atlas: Stormwind, the Trade District
   local S = GN.RadarSource
   local _, _, mx, my = R.CellOf(-8830, 630)
-  local lines = GN.RunSync(S.Lines, 0, mx, my, R.CELL, 94.6)
-  t.check(type(lines) == "table" and #lines.walls > 20 and #lines.walls <= R.CELL_WALLS and #lines.edges <= R.CELL_WALLS and #lines.contours <= R.CELL_LINES and #lines.index <= R.CELL_LINES and lines.dep == true, "a cell of the Trade District has walls within the radar's line budget", #lines.walls .. " walls, " .. #lines.edges .. " edges, " .. #lines.contours .. " + " .. #lines.index .. " contour lines")
+  local lines = GN.RunSync(S.Lines, 0, mx, my, R.CELL)
+  t.check(type(lines) == "table" and #lines.walls > 20 and #lines.walls <= R.CELL_WALLS and #lines.edges <= R.CELL_WALLS and #lines.contours <= R.CELL_LINES and #lines.index <= R.CELL_LINES, "a cell of the Trade District has walls within the radar's line budget", #lines.walls .. " walls, " .. #lines.edges .. " edges, " .. #lines.contours .. " + " .. #lines.index .. " contour lines")
   local inside = true
   for _, list in ipairs({ lines.walls, lines.edges, lines.contours, lines.index }) do
     for _, e in ipairs(list) do
@@ -3753,19 +3754,15 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
     end
   end
   t.check(inside, "every line of the cell lies inside the cell")
-  local upper = GN.RunSync(S.Lines, 0, mx, my, R.CELL, 140)
-  t.check(#upper.walls ~= #lines.walls, "walls that stand at another height are other walls", #lines.walls .. " at 94.6, " .. #upper.walls .. " at 140")
-  local unknown = GN.RunSync(S.Lines, 0, mx, my, R.CELL, nil)
-  t.check(#unknown.walls == 0 and #unknown.edges == #lines.edges and #unknown.contours == #lines.contours, "without a height no wall is drawn: the ground's own lines are")
-  local none = GN.RunSync(S.Lines, 0, 20000, 20000, R.CELL, 94.6)
-  t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0 and none.dep == false, "where there is no atlas nothing is drawn")
-  for _, call in ipairs({ { 0, 0 / 0, my, R.CELL, 94.6 }, { 0, mx, my, 32, 94.6 }, { 99, mx, my, R.CELL, 94.6 }, { 0, mx, my, R.CELL, 0 / 0 }, { "x", mx, my, R.CELL, 1 } }) do
+  local none = GN.RunSync(S.Lines, 0, 20000, 20000, R.CELL)
+  t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0, "where there is no atlas nothing is drawn")
+  for _, call in ipairs({ { 0, 0 / 0, my, R.CELL }, { 0, mx, my, 32 }, { 99, mx, my, R.CELL }, { "x", mx, my, R.CELL }, { 0, "y", my, R.CELL } }) do
     local ok, got = pcall(GN.RunSync, S.Lines, unpack(call))
     t.check(ok and type(got) == "table" and type(got.walls) == "table", "bad input to the source's lines gives empty lists, not an error", tostring(got))
   end
   -- a hill in Elwynn Forest has contour lines and no walls
   local _, _, hx, hy = R.CellOf(-9500, 100)
-  local hill = GN.RunSync(S.Lines, 0, hx, hy, R.CELL, 80)
+  local hill = GN.RunSync(S.Lines, 0, hx, hy, R.CELL)
   t.check(type(hill) == "table", "a cell outside the baked tiles answers")
 end)
 
@@ -4140,28 +4137,6 @@ def("options", "waypoints: placing, undoing, saving and re-routing under each sw
   t.check(db.paths["auto test path"] and #db.paths["auto test path"].points == n - 1, "and is stored in the saved variables")
   Test.Load("a path that was never saved")
   t.check(#Test.wps == n - 1, "loading a name that does not exist changes nothing")
-end)
-
-def("options", "the radar takes the street, not the terrain under it, as its height while the floor is unsure", function(t)
-  local S, F = GN.RadarSource, GN.Floor
-  local x, y = -8830, 630 -- the Stormwind Trade District: a city floor over open terrain, two layers under every point
-  local cands = GN.Mesh.Candidates(0, x, y, nil, 1.5, true)
-  local layers = GN.Mesh.Layers(cands)
-  if #layers < 2 then return t.skip("no stacked layers here in this data") end
-  local st = F.state
-  local keep = { hyp = st.hyp, known = st.known, map = st.map, x = st.x, y = st.y, how = st.how, layers = st.layers, z = st.z }
-  t.cleanup(function() for k, v in pairs(keep) do st[k] = v end; st.hyp = keep.hyp end)
-  st.map, st.x, st.y, st.known, st.how = 0, x, y, false, "test"
-  st.hyp = {}
-  for _, c in ipairs(cands) do st.hyp[#st.hyp + 1] = { gid = c.gid, z = c.z } end
-  local z = S.Guess()
-  t.check(z and abs(z - layers[#layers].z) < 1.5, "with two layers left the radar takes the highest real surface", z and format("z %.1f of %.1f and %.1f", z, layers[1].z, layers[#layers].z) or "nil")
-  st.hyp = { st.hyp[1] }
-  t.check(S.Guess() == nil, "one hypothesis left: nothing to guess")
-  st.hyp, st.known = { { gid = cands[1].gid, z = cands[1].z }, { gid = cands[#cands].gid, z = cands[#cands].z } }, true
-  t.check(S.Guess() == nil, "a known floor is not guessed")
-  st.map, st.x = nil, 0 / 0
-  t.check(S.Guess() == nil, "no place, no guess")
 end)
 
 def("options", "the bar's switches toggle and put everything back", function(t)

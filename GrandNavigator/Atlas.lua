@@ -1,5 +1,5 @@
--- Grand Navigator atlas: the vector map the radar draws. It is baked offline from the terrain and the buildings into walls (straight pieces with the heights they stand
--- at, so a doorway is a gap and a wall of another floor is not drawn), contour lines of the ground and the edge of the ground that cannot be walked (steep or water). Every piece
+-- Grand Navigator atlas: the vector map the radar draws. It is baked offline from the terrain and the buildings into walls (straight lines on the main walkable level, so a
+-- doorway is a gap and the upper floors of a building are not drawn), contour lines of the ground and the edge of the ground that cannot be walked (steep or water). Every piece
 -- is cut at the edges of 64 yard blocks at multiples of 64 on the world's grid (the radar's cells). A data addon holds the tiles of a map as Base64 texts (format in
 -- docs/ARCHITECTURE.md section 4); AtlasRegions.lua says which tiles exist. A block is decoded when the radar asks for it and kept in a small cache.
 
@@ -17,7 +17,8 @@ Atlas.regions = Atlas.regions or {} -- map -> { addon, build, recipe, tiles = { 
 Atlas.stats = { blocks = 0, ms = 0, tiles = 0, loads = 0, bad = 0 } -- blocks decoded, the milliseconds they took, tiles unpacked, data addons asked for, blocks that would not decode
 
 local T = 1600 / 3
-local WQ, LQ, DZ = 8, 4, 0.5   -- walls are stored in eighths of a yard, lines in quarters, heights in halves
+local WQ, LQ = 8, 4   -- walls are stored in eighths of a yard, lines in quarters
+Atlas.FORMAT = 2       -- the tile format this file reads
 local maps = {}          -- map -> { tiles = { ["r_c"] = base64 text }, build, recipe }
 local loadTried = {}     -- map -> true once its addon has been asked for
 local tiles, tileTick = {}, 0   -- "map:r_c" -> { s = binary text, idx = { ["bx:by"] = { offset, length } }, used } or false
@@ -27,6 +28,7 @@ local held, misses = 0, 0
 -- Registers the tiles of a map (called by the data addon). Anything that is not a map number and a table of Base64 texts is ignored. Returns true when something was registered.
 function Atlas.Register(map, data)
   if not GN.GoodNumber(map) or type(data) ~= "table" or type(data.tiles) ~= "table" then return false end
+  if data.format ~= Atlas.FORMAT then Atlas.stats.bad = Atlas.stats.bad + 1; GN.Fail("atlas", "the data is format " .. tostring(data.format) .. ", this version reads " .. Atlas.FORMAT); return false end
   local m = maps[map]
   if not m then maps[map] = { tiles = data.tiles, build = data.build, recipe = data.recipe }; return true end
   for k, v in pairs(data.tiles) do m.tiles[k] = v end
@@ -136,7 +138,7 @@ local function readLines(raw, pos, x0, y0, levels)
   return out, pos
 end
 
--- Decodes one block (bx, by) of a tile (entry e = { offset, length }). Returns { nw = walls, w = flat list of six numbers a wall (x1, y1, x2, y2, bottom, top), contours = lines
+-- Decodes one block (bx, by) of a tile (entry e = { offset, length }). Returns { nw = walls, w = flat list of four numbers a wall (x1, y1, x2, y2), contours = lines
 -- with a level, edges = lines } in world yards, or nil for damaged data. Yields through GN.Slice inside a job.
 local function decodeBlock(tile, e, bx, by)
   local ok, raw = pcall(C_EncodingUtil.DecompressString, sub(tile.s, e[1], e[1] + e[2] - 1), Enum.CompressionMethod.Zlib)
@@ -145,21 +147,14 @@ local function decodeBlock(tile, e, bx, by)
   local x0, y0 = bx * Atlas.BLOCK, by * Atlas.BLOCK
   local n, pos = rd(raw, 1)
   if not n or n > 200000 then return nil end
-  local w, z = {}, 0
+  local w = {}
   for i = 1, n do
-    local dz, h, x, y, a, b
-    if i == 1 then
-      local v
-      v, pos = rd(raw, pos)
-      if not v then return nil end
-      z = unzig(v)
-    end
-    dz, pos = rd(raw, pos); h, pos = rd(raw, pos); x, pos = rd(raw, pos); y, pos = rd(raw, pos); a, pos = rd(raw, pos); b, pos = rd(raw, pos)
-    if not (dz and h and x and y and a and b) then return nil end
-    z = z + dz
+    local x, y, a, b
+    x, pos = rd(raw, pos); y, pos = rd(raw, pos); a, pos = rd(raw, pos); b, pos = rd(raw, pos)
+    if not (x and y and a and b) then return nil end
     a, b = unzig(a), unzig(b)
-    local k = i * 6
-    w[k - 5], w[k - 4], w[k - 3], w[k - 2], w[k - 1], w[k] = x0 + x / WQ, y0 + y / WQ, x0 + (x + a) / WQ, y0 + (y + b) / WQ, z * DZ, (z + h) * DZ
+    local k = i * 4
+    w[k - 3], w[k - 2], w[k - 1], w[k] = x0 + x / WQ, y0 + y / WQ, x0 + (x + a) / WQ, y0 + (y + b) / WQ
     if i % 256 == 0 then GN.Slice() end
   end
   local contours, edges
