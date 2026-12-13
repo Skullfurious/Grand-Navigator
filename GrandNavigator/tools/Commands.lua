@@ -372,6 +372,7 @@ function C.radar(args)
   local R = GN.Radar
   local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
   if v == "on" or v == "off" then R.SetOn(v == "on")
+  elseif v == "recenter" and rest == "" then R.Recenter(); return P("radar: the view is back on you (/gn radar recenter N sets the seconds before a dragged view comes back by itself)")
   elseif R.NumberName(v) then
     v = R.NumberName(v)
     local spec = R.NUMBERS[v]
@@ -388,7 +389,7 @@ function C.radar(args)
     return P("radar: the edge %s (/gn radar fade on|off)", R.FadeOn() and "fades out softly" or "is hard")
   elseif v == "drag" then
     if rest == "on" or rest == "off" then R.SetDrag(rest == "on") end
-    return P("radar: dragging the view with the radar key held and the left button (it snaps back when you let go) is %s (/gn radar drag on|off)", R.DragOn() and "on" or "off")
+    return P("radar: dragging the view with the radar key held and the left button (a dragged view comes back by itself after a few seconds) is %s (/gn radar drag on|off)", R.DragOn() and "on" or "off")
   elseif v == "wait" then
     if rest == "on" or rest == "off" then R.SetWait(rest == "on") end
     return P("radar: a cell waits for its fill picture to load before it is shown (no black square while zooming) is %s (/gn radar wait on|off)", R.WaitOn() and "on" or "off")
@@ -405,7 +406,6 @@ function C.radar(args)
       if not now then return P("radar: %s (%s)", why, table.concat(R.ARROW_NAMES, ", ")) end
     end
     return P("radar: your arrow is the %s one (/gn radar style %s)", R.ArrowStyle(), table.concat(R.ARROW_NAMES, "|"))
-  elseif v == "recenter" then R.Recenter(); return P("radar: the view is back on you")
   elseif v == "shatter" then
     if rest == "on" or rest == "off" then R.SetShatter(rest == "on") end
     return P("radar: when it hides it %s over %g s (/gn radar shatter on|off, /gn radar decay N)", R.ShatterOn() and "breaks apart" or "fades away whole", R.Decay())

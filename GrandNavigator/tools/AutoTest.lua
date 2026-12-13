@@ -3732,8 +3732,8 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   R.Defaults()
   t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
   t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "3.11|650|wcfos|2|2|12000" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
-  t.check(R.Set("scale", 2) == 2 and R.Dim() == 1 and R.Grow(2) == 1 and R.Set("scale", 1.5) == 1.5 and R.Dim() < 1 and R.Dim() > 0.4 and R.Grow(1.5) == 1 and R.Grow(6) > 1 and R.Grow(6) <= R.GROW_MAX and R.Grow(1e9) == 1 and R.Grow("x") == 1 and R.Grow(0 / 0) == 1, "zoomed out the lines are dimmed, zoomed in they are widened, at the default zoom neither, rubbish changes nothing")
-  t.check(R.Set("zoomDim", 0) == 0 and R.Dim() == 1 and R.Grow(6) == 1 and (R.Defaults() or true), "a zoomDim of 0 switches the dimming and the widening off")
+  t.check(R.Set("scale", 2) == 2 and R.Dim() == 1 and R.Set("scale", 1.5) == 1.5 and R.Dim() < 1 and R.Dim() > 0.4 and R.Grow == nil, "zoomed out the lines are dimmed, their width never follows the zoom")
+  t.check(R.Set("zoomDim", 0) == 0 and R.Dim() == 1 and (R.Defaults() or true), "a zoomDim of 0 switches the dimming off")
   local seen = {}
   local hook = R.OnSet
   R.OnSet = function(name) seen[#seen + 1] = name end
@@ -3857,7 +3857,7 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(type(hill) == "table", "a cell outside the baked tiles answers")
 end)
 
-def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, letting go puts it back, and rubbish does nothing", function(t)
+def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, letting go leaves it where it is (it comes back by itself), and rubbish does nothing", function(t)
   quiet(t)
   local G, R = GN.Goals, GN.Radar
   R.Defaults(); R.Recenter()
@@ -3868,9 +3868,32 @@ def("options", "radar drag: the key frame pans the view only while the key is he
   G.RadarKey("down")
   t.check(G.RadarDragStart(100, 100) == true and G.RadarDragMove(160, 70) == true and (R.GetPan() ~= 0 or select(2, R.GetPan()) ~= 0), "with the key held a drag moves the view")
   G.RadarDragStop()
-  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "letting go of the drag puts the view back on the player")
+  local e0, n0 = R.GetPan()
+  t.check((e0 ~= 0 or n0 ~= 0) and G.RadarDragMove(300, 300) == false, "letting go of the drag leaves the view where it is, and the drag is over")
+  local e1, n1 = R.GetPan()
+  t.check(R.EaseBack(1, 0) == true and select(1, R.GetPan()) == e1 and select(2, R.GetPan()) == n1, "a view dragged a moment ago does not move yet")
+  local seen, steps, last = 0, 0, math.huge
+  local panAt = GetTime()
+  local still = true
+  while still and steps < 400 do
+    still = R.EaseBack(1 / 30, panAt + 6)
+    local a, b = R.GetPan()
+    local d = math.sqrt(a * a + b * b)
+    if d > last + 1e-9 then seen = seen + 1 end
+    last = d
+    steps = steps + 1
+  end
+  t.check(not still and seen == 0 and R.GetPan() == 0 and select(2, R.GetPan()) == 0 and steps > 10 and steps < 400, "after the wait the view comes back smoothly, never away from you again, and lands on you within a yard instead of creeping for ever", steps .. " steps")
+  t.check(R.EaseBack(1, 0) == false and R.EaseBack("x") == false and R.EaseBack(nil, nil) == false, "a view that is on you has nothing to ease")
+  R.Pan(50, 50)
+  t.check(R.Set("recenter", 0) == 0 and R.EaseBack(1, GetTime() + 100) == true and R.Set("recenter", 99) == 30 and R.Set("recenter", 5) == 5, "a recenter time of 0 leaves the view where it is")
+  R.Recenter()
   G.RadarDragStart(100, 100); G.RadarDragMove(130, 90); G.RadarKey("up")
-  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0 and G.RadarDragMove(10, 10) == false, "letting go of the radar key in the middle of a drag puts the view back too")
+  t.check(G.RadarDragMove(10, 10) == false, "letting go of the radar key in the middle of a drag ends the drag")
+  R.Pan(30, 30); R.SetOn(true)
+  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "switching the radar on puts the view on you")
+  R.Pan(30, 30); R.SetOn(false); R.SetOn(true)
+  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "and so does switching it off")
   R.SetDrag(false); G.RadarKey("down")
   t.check(G.RadarDragStart(100, 100) == false, "with dragging off the left button does nothing")
   G.RadarKey("up"); R.Defaults(); R.SetOn(wasOn)

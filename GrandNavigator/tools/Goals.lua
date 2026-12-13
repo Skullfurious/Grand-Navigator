@@ -353,7 +353,7 @@ BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
 BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
 BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
 BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
-BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold it: the mouse wheel zooms, the left button drags the view, which snaps back when you let go)"
+BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold it: the mouse wheel zooms, the left button drags the view, which comes back by itself after a few seconds)"
 BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMIN = "Grand Navigator: zoom the radar in"
 BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMOUT = "Grand Navigator: zoom the radar out"
 Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
@@ -404,11 +404,9 @@ function Goals.RadarDragMove(cx, cy)
   local scale = GN.Radar.Scale()
   return GN.Radar.Pan(radarDrag[3] - (cx - radarDrag[1]) / scale, radarDrag[4] - (cy - radarDrag[2]) / scale) and true or false
 end
--- Ends a drag (the button or the radar key was let go): the view goes back on you. Does nothing when no drag is going.
+-- Ends a drag (the button or the radar key was let go): the view stays where it is and the radar brings it back after `recenter` seconds. Does nothing when no drag is going.
 function Goals.RadarDragStop()
-  if not radarDrag then return end
   radarDrag = nil
-  if GN.Radar then GN.Radar.Recenter() end
 end
 -- The cursor in interface pixels, or nil.
 local function cursor()

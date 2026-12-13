@@ -25,7 +25,7 @@
 -- The idea follows Path of Exile's overlay map; the code is written for this add-on.
 
 local GN = GrandNavigator
-local sqrt, floor, ceil, abs, min, max = math.sqrt, math.floor, math.ceil, math.abs, math.min, math.max
+local sqrt, floor, ceil, abs, min, max, exp = math.sqrt, math.floor, math.ceil, math.abs, math.min, math.max, math.exp
 local atan2 = math.atan2 or function(y, x) return math.atan(y / x) + ((x < 0) and (y >= 0 and math.pi or -math.pi) or 0) end
 
 local Radar = {}
@@ -43,7 +43,7 @@ Radar.LOST_SECONDS = 2           -- the picture is kept this long when the clien
 Radar.RETRY_SECONDS = 5          -- a failed job is not started again for this long
 Radar.MAX_ROUTE = 400            -- route segments drawn
 Radar.PLACE_EVERY = 25           -- segments placed between two checks of the frame budget
-Radar.ROUTE_YARDS, Radar.ROUTE_SECONDS = 3, 0.5   -- the route is placed again after this much walking, or this long (it slides with the map in between)
+Radar.ROUTE_YARDS, Radar.ROUTE_SECONDS = 8, 0.5   -- the route is placed again after this much walking, or this long (it slides with the map in between)
 Radar.LEAD_YARDS = 60            -- a route whose first point is this near you starts at you
 Radar.MAX_LEAD = 6               -- live first legs (from you to the route) drawn
 Radar.MAX_BEADS = 600            -- dots of a route drawn at once (the dotted look)
@@ -56,11 +56,11 @@ Radar.WALL_COLOR = { 0.55, 0.82, 0.95 } -- walls and the edge of the ground: pal
 Radar.CONTOUR_COLOR = { 0.5, 0.78, 0.62 } -- contour lines: a soft green, so they read apart from the walls
 Radar.ROUTE_COLOR = { 1, 0.82, 0.22 } -- a route with no colour of its own
 Radar.BACKDROP_COLOR = { 0.02, 0.05, 0.13 } -- the backdrop: a dark blue the lines read well over
-Radar.GROW_MAX = 3                 -- the most the lines are widened when zoomed in (see Radar.Grow)
 Radar.LOAD_FRAMES = 30               -- frames a cell waits for its fill picture to load before it is shown without it
 Radar.DIM_SCALE = 2                -- pixels a yard: zoomed out past this the lines are dimmed (see Radar.Dim)
 Radar.FILL_COLOR = { 0.16, 0.24, 0.32 } -- the unwalkable ground: a dark blue-grey, so the lines read over it
 Radar.ROUTE_PIXELS = 3                         -- the width of a route in screen pixels; the width of the lines is a setting (wallWidth, lineWidth: a crisp core of about half of it)
+Radar.RECENTER_TAU = 0.5                          -- seconds: a dragged view that is let go of comes back like exp(-t / this), and is put on you for the last yard
 Radar.MAX_PAN = 400                            -- yards the view can be dragged away from you
 Radar.WALL_EXTEND = 1.5                        -- pixels a line runs past each end, so the corners of a chain of lines are closed
 Radar.LINE = "Interface\\AddOns\\GrandNavigator\\media\\radar_line"
@@ -80,7 +80,7 @@ Radar.NUMBERS = {
   streets = { "radarStreets", 0, 1, 0.25, 2, 0.05, "Street contour lines (0 = off)" },
   wallWidth = { "radarWallWidth", 1, 12, 2, 0, 1, "Wall line width (pixels)" },
   lineWidth = { "radarLineWidth", 1, 10, 2, 0, 1, "Contour line width (pixels)" },
-  zoomDim = { "radarZoomDim", 0, 1, 1, 2, 0.05, "Even lines across zooms: dim out, widen in (0 = off)" },
+  zoomDim = { "radarZoomDim", 0, 1, 1, 2, 0.05, "Even lines across zooms: dim out (0 = off)" },
   icons = { "radarIcons", 0, 1, 0.8, 2, 0.05, "Quest and service icons (0 = off)" },
   labels = { "radarLabels", 0, 1, 0.55, 2, 0.05, "Names beside the icons (0 = off)" },
   player = { "radarPlayer", 0, 1, 0.5, 2, 0.05, "Your arrow" },
@@ -89,8 +89,9 @@ Radar.NUMBERS = {
   coneSize = { "radarConeSize", 40, 800, 240, 0, 10, "Cone of vision size (pixels)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
   budget = { "radarBudget", 2000, 40000, 12000, 0, 500, "Most line pieces drawn at once" },
+  recenter = { "radarRecenter", 0, 30, 5, 1, 0.5, "Recentre a dragged view after (seconds, 0 = never)" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "zoomDim", "icons", "labels", "player", "arrow", "cone", "coneSize", "decay", "budget" }
+Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "zoomDim", "icons", "labels", "player", "arrow", "cone", "coneSize", "decay", "budget", "recenter" }
 -- The pictures your arrow can be: name -> { texture (in media, 512 x 512, pointing up and turned about its middle with your facing), the black outline behind it is this much larger }.
 -- Every one is drawn `arrow` pixels across, whatever is in the picture.
 Radar.ARROWS = {
@@ -103,6 +104,7 @@ Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
 local function opts() return GN.DB().opts end
 
 local pan = { 0, 0 }   -- yards east and north the view is dragged from you
+local panAt = 0          -- when the view was last dragged
 
 -- The recorder (the "Record the last 20 seconds" setting): the state of the engine twice a second and what happened (zooms, setting changes, swaps, jobs), kept for the last
 -- RECORD_SECONDS and RECORD_EVENTS lines, so a radar that stopped drawing can be inspected afterwards. Off by default; it costs a string a half second.
@@ -133,6 +135,7 @@ end
 function Radar.On() return opts().radar == true end
 function Radar.SetOn(on)
   opts().radar = on and true or nil
+  pan[1], pan[2] = 0, 0 -- shown or hidden, the view is on you
   if GN.Overlay and GN.Overlay.Refresh then GN.Overlay.Refresh() end
   if Radar.Apply then Radar.Apply() end
   return Radar.On()
@@ -184,13 +187,6 @@ function Radar.Dim()
   local s = Radar.Scale()
   if not (GN.GoodNumber(s) and s > 0 and s < Radar.DIM_SCALE) then return 1 end
   return (s / Radar.DIM_SCALE) ^ (2 * Radar.Get("zoomDim"))
-end
--- How much wider the lines are drawn at a zoom: from Radar.DIM_SCALE pixels a yard up they grow with the zoom (to the power of the `zoomDim` setting, at most Radar.GROW_MAX
--- times), so a zoomed-in line stays as heavy as a zoomed-out one instead of thinning to a hair next to the buildings it outlines. 1 at and below DIM_SCALE. `scale` is
--- the zoom the cells are laid out at.
-function Radar.Grow(scale)
-  if not (GN.GoodNumber(scale) and scale > Radar.DIM_SCALE) then return 1 end
-  return min(Radar.GROW_MAX, (scale / Radar.DIM_SCALE) ^ Radar.Get("zoomDim"))
 end
 function Radar.Fill() return Radar.Get("fill") end
 function Radar.Floors() return Radar.Get("floors") end
@@ -539,8 +535,8 @@ local function release(cell)
   free[#free + 1] = cell
 end
 -- Gives every cell back and forgets what they were laid out for.
-local function reset()
-  Radar.Note("reset")
+local function reset(why)
+  Radar.Note("reset: %s", why or "no reason given")
   cancelJob()
   for key, cell in pairs(cells) do release(cell); cells[key] = nil end
   if old then
@@ -696,8 +692,7 @@ local function buildCell(src, cell, map)
   local lines = (want.walls or want.contours or want.fill or want.floors or want.streets) and src.Lines(map, cx, cy, C) or {}
   if type(lines) ~= "table" then lines = {} end
   local none = {}
-  local grow = Radar.Grow(scale)
-  local ww, lw = Radar.WallWidth() * grow, Radar.LineWidth() * grow
+  local ww, lw = Radar.WallWidth(), Radar.LineWidth()
   layFill(cell.fill, want.fill and lines.fill or nil, cx, cy, scale, u)
   trim(cell.fill, cell.fill.n)
   awaitLoaded(cell, want.fill and lines.fill or nil)
@@ -817,7 +812,7 @@ local function finishLeave()
   frame.cone:SetAlpha(Radar.Cone())
   frame.backdrop:SetAlpha(Radar.Backdrop())
   hide()
-  reset()
+  reset("the radar was hidden (the shatter ended)")
   visible = false
   frame:SetShown(Radar.On() or unlocked)
 end
@@ -914,7 +909,7 @@ function Radar.ApplyLive()
     trim(leadBeads, 0)
     hideTargets()
     routeAt = nil
-    reset()
+    reset("the radar is off")
   end
 end
 -- The radar's frame, for the tests.
@@ -941,7 +936,21 @@ function Radar.Pan(east, north)
   if not GN.GoodXY(east, north) then return false, "not numbers" end
   local m = Radar.MAX_PAN
   pan[1], pan[2] = max(-m, min(m, east)), max(-m, min(m, north))
+  panAt = GetTime()
   return pan[1], pan[2]
+end
+-- Brings a view that has not been dragged for `recenter` seconds back toward you: each step takes it the part exp(-step / RECENTER_TAU) of the way it is left from you (an exponential
+-- approach, quick at first and slower near you), and within a yard it lands on you, which ends the movement. `now` is the time (the clock when left out). Returns whether the view is
+-- still away from you.
+function Radar.EaseBack(step, now)
+  if pan[1] == 0 and pan[2] == 0 then return false end
+  local after = Radar.Get("recenter")
+  if after <= 0 or type(step) ~= "number" or not GN.Finite(step) or step <= 0 then return true end
+  if (now or GetTime()) - panAt < after then return true end
+  local k = exp(-step / Radar.RECENTER_TAU)
+  pan[1], pan[2] = pan[1] * k, pan[2] * k
+  if pan[1] * pan[1] + pan[2] * pan[2] < 1 then pan[1], pan[2] = 0, 0 return false end
+  return true
 end
 -- The pan now: yards east and north.
 function Radar.GetPan() return pan[1], pan[2] end
@@ -1286,7 +1295,7 @@ local function update(dt)
   if src.Hidden() then
     beat.exit = "hidden by the source"
     lost = 0
-    if visible then visible = false; startLeave() end
+    if visible then Radar.Note("hidden by the source: instance, taxi or the world map"); visible = false; startLeave() end
     if not leaving then hide() end
     return
   end
@@ -1295,7 +1304,7 @@ local function update(dt)
     lost = lost + step
     beat.exit = "no position"
     if lost >= Radar.LOST_SECONDS then
-      if visible then visible = false; startLeave() end
+      if visible then Radar.Note("no position for %.1f s: hidden", lost); visible = false; startLeave() end
       if not leaving then hide() end
     end
     return
@@ -1325,11 +1334,12 @@ local function update(dt)
     relay = pending.since >= Radar.SETTLE
   end
   if over or not state.key then
-    reset()
+    reset(over and string.format("the map is %s, was %s", tostring(map), tostring(state.map)) or "no layout yet")
   elseif relay then
     beginSwap()
   end
-  -- the centre of the view: you, or where the view has been dragged to
+  -- the centre of the view: you, or where the view has been dragged to (a view let go of comes back by itself)
+  Radar.EaseBack(step)
   local ex, ey = wx + pan[2], wy - pan[1]
   local panned = pan[1] ~= 0 or pan[2] ~= 0
   -- your arrow and the cone lie where you are, which is not the middle of a dragged view
@@ -1356,8 +1366,9 @@ local function update(dt)
     wanted = Radar.Wanted(ex, ey, Radar.Size(), state.scale)
     wantedSet = {}
     for _, w in ipairs(wanted) do wantedSet[w.key] = true end
+    local room = Radar.Budget() - drawnTextures(nil)
     for k, cell in pairs(cells) do
-      if (not wantedSet[k] or cell.starved) and not cell.building then release(cell); cells[k] = nil end -- a cell laid out short of room gets another try, nearest first, when you move on
+      if not cell.building and (not wantedSet[k] or (cell.starved and room > 300 and (cell.cx - ex) ^ 2 + (cell.cy - ey) ^ 2 < (Radar.CELL * 1.5) ^ 2)) then release(cell); cells[k] = nil end -- a cell laid out short of room gets another try once it is near the middle and there is room
     end
   end
   -- more cells to lay out: a job does them, a few rectangles a frame
@@ -1443,7 +1454,7 @@ function Radar.Dump()
     for _, name in ipairs(names) do L("  %s = %s", name, tostring(Radar.Get(name))) end
     L("  on %s  unlocked %s  fade %s  shatter %s  drag %s  arrow %s  recording %s", tostring(Radar.On()), tostring(unlocked), tostring(Radar.FadeOn()), tostring(Radar.ShatterOn()),
       tostring(Radar.DragOn()), Radar.ArrowStyle(), tostring(Radar.Recording()))
-    L("  key %s  scale %.3f  dim %.3f  grow %.3f  pan %.1f, %.1f", Radar.Key(), Radar.Scale(), Radar.Dim(), Radar.Grow(Radar.Scale()), pan[1], pan[2])
+    L("  key %s  scale %.3f  dim %.3f  pan %.1f, %.1f", Radar.Key(), Radar.Scale(), Radar.Dim(), pan[1], pan[2])
     local saved = {}
     for name, v in pairs(opts()) do if type(name) == "string" and name:find("^radar") then saved[#saved + 1] = name .. "=" .. tostring(v) end end
     table.sort(saved)
@@ -1516,7 +1527,7 @@ function Radar.Rebuild()
   if not frame then return false end
   Radar.Note("rebuilt by hand")
   if leaving then finishLeave() end
-  reset()
+  reset("rebuilt by hand")
   failedAt = nil
   visible = false
   Radar.ApplyLive()
