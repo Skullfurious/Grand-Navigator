@@ -3699,19 +3699,19 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
   for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
   opts.radar, opts.radarFade, opts.radarShatter, opts.radarMark = nil, nil, nil, nil
-  t.check(not R.On() and R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Walls() == 0.9 and R.Contours() == 0.35 and R.Arrow() == 46 and R.Cone() == 0.55 and R.Decay() == 0.8, "the defaults: off, 2 pixels a yard, 1, 650, walls 0.9, contours 0.35, arrow 46, cone 0.55")
+  t.check(not R.On() and R.Scale() == 3.11 and R.Alpha() == 1 and R.Size() == 650 and R.Walls() == 0.5 and R.Contours() == 0.15 and R.Arrow() == 18 and R.Cone() == 0.25 and R.ConeSize() == 240 and R.Decay() == 0.8 and R.Budget() == 12000, "the defaults: off, 3.11 pixels a yard, 1, 650, walls 0.5, contours 0.15, arrow 18, cone 0.25 of 240 pixels")
   t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
-  t.check(R.Set("scale", 2) == 2 and opts.radarScale == nil, "the default is not saved")
+  t.check(R.Set("scale", 3.11) == 3.11 and opts.radarScale == nil, "the default is not saved")
   t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("contours", 0.126) == 0.13, "a number is rounded to the decimals its setting has")
   t.check(not R.Set("scale", "big") and not R.Set("alpha", 0 / 0) and not R.Set("size", {}) and not R.Set("style", 1) and not R.Set(5, 5) and not R.Set(nil, nil), "a bad value or name is refused")
   opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarContours = "x", 5, 3, -1
-  t.check(R.Scale() == 2 and R.Alpha() == 1 and R.Size() == 650 and R.Contours() == 0.35, "a damaged saved value gives the default")
+  t.check(R.Scale() == 3.11 and R.Alpha() == 1 and R.Size() == 650 and R.Contours() == 0.15, "a damaged saved value gives the default")
   R.Set("contours", 0.8)
   R.Defaults()
-  t.check(opts.radarContours == nil and opts.radarScale == nil and R.Contours() == 0.35, "the defaults button puts every number back")
+  t.check(opts.radarContours == nil and opts.radarScale == nil and R.Contours() == 0.15, "the defaults button puts every number back")
   t.check(R.RouteAlpha() == 0.6 and R.RouteSize() == 0.7 and R.Set("route", 5) == 1 and R.Set("routeSize", 0) == 0.4 and R.Set("route", "x") == false, "the route has its own opacity and thickness, clamped")
   R.Defaults()
-  t.check(R.IconAlpha() == 0.8 and R.LabelAlpha() == 0.55 and R.PlayerAlpha() == 0.7, "icons, names and your arrow each have an opacity of their own")
+  t.check(R.IconAlpha() == 0.8 and R.LabelAlpha() == 0.55 and R.PlayerAlpha() == 0.5, "icons, names and your arrow each have an opacity of their own")
   t.check(R.Set("labels", 2) == 1 and R.Set("player", -1) == 0 and R.Set("icons", "0.4") == 0.4 and R.Set("icons", "x") == false, "their opacities are clamped, and text that is no number is refused")
   t.check(opts.radarLabels == 1 and opts.radarPlayer == 0 and opts.radarIcons == 0.4, "and saved under their own keys, a default not at all")
   R.Defaults()
@@ -3726,11 +3726,12 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
   GN.Print, GN.Debug.on = realPrint, wasOn
   R.Defaults()
-  t.check(R.Key() == "2|650|wcf-s|5|3" and R.Set("contours", 0) == 0 and R.Key() == "2|650|w-f-s|5|3" and R.Set("walls", 0) == 0 and R.Key() == "2|650|--f-s|5|3" and R.Set("contours", 0.2) == 0.2 and R.Key() == "2|650|-cf-s|5|3" and R.Set("scale", 3) == 3 and R.Key() == "3|650|-cf-s|5|3", "the cells' key follows what changes them")
+  t.check(R.Key() == "3.11|650|wcfos|2|2|12000" and R.Set("contours", 0) == 0 and R.Key() == "3.11|650|w-fos|2|2|12000" and R.Set("walls", 0) == 0 and R.Key() == "3.11|650|--fos|2|2|12000" and R.Set("contours", 0.2) == 0.2 and R.Key() == "3.11|650|-cfos|2|2|12000" and R.Set("scale", 3) == 3 and R.Key() == "3|650|-cfos|2|2|12000", "the cells' key follows what changes them")
   R.Defaults()
-  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "2|650|wc-o-|8|1", "the fill, the other floors, the street lines and the line widths are in the key")
+  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "3.11|650|wc-o-|8|1|12000", "the fill, the other floors, the street lines and the line widths are in the key")
   R.Defaults()
-  t.check(R.Backdrop() == 0 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "2|650|wcf-s|5|3" and (R.Defaults() or true) and R.Backdrop() == 0, "the backdrop is off by default, clamped to 1, and does not change the cells' key")
+  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
+  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "3.11|650|wcfos|2|2|12000" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
   t.check(R.Set("scale", 2) == 2 and R.Dim() == 1 and R.Grow(2) == 1 and R.Set("scale", 1.5) == 1.5 and R.Dim() < 1 and R.Dim() > 0.4 and R.Grow(1.5) == 1 and R.Grow(6) > 1 and R.Grow(6) <= R.GROW_MAX and R.Grow(1e9) == 1 and R.Grow("x") == 1 and R.Grow(0 / 0) == 1, "zoomed out the lines are dimmed, zoomed in they are widened, at the default zoom neither, rubbish changes nothing")
   t.check(R.Set("zoomDim", 0) == 0 and R.Dim() == 1 and R.Grow(6) == 1 and (R.Defaults() or true), "a zoomDim of 0 switches the dimming and the widening off")
   local seen = {}
@@ -3740,22 +3741,25 @@ def("options", "radar: settings are clamped and saved, the maths is the minimap'
   R.OnSet = hook
   R.Defaults()
   t.check(#seen == 2 and seen[1] == "scale" and seen[2] == "fill", "every change of a setting tells the settings window (a zoom by the wheel too), a refused one does not", table.concat(seen, ","))
-  t.check(R.ArrowStyle() == "compass" and R.SetArrowStyle("star") == "star" and R.ArrowStyle() == "star" and R.SetArrowStyle("BLADE") == "blade" and R.SetArrowStyle("classic") == "classic" and R.SetArrowStyle("compass") == "compass" and GN.DB().opts.radarArrowStyle == nil, "your arrow is the compass by default, can be any of the four, and the default is not saved")
+  t.check(R.ArrowStyle() == "classic" and R.SetArrowStyle("MINIMAP") == "minimap" and R.ArrowStyle() == "minimap" and GN.DB().opts.radarArrowStyle == "minimap" and R.SetArrowStyle("classic") == "classic" and GN.DB().opts.radarArrowStyle == nil, "your arrow is the golden classic one by default, can be the minimap one, and the default is not saved")
   local bad = true
   for _, junk in ipairs({ "nothing", "", 5, {}, false, print, 0 / 0 }) do
     local ok, got = pcall(R.SetArrowStyle, junk)
-    if not ok or got ~= false or R.ArrowStyle() ~= "compass" then bad = false end
+    if not ok or got ~= false or R.ArrowStyle() ~= "classic" then bad = false end
   end
   t.check(bad, "an arrow that is not one is refused with a reason, never an error, and changes nothing")
   local files = true
-  for _, name in ipairs(R.ARROW_NAMES) do if not (R.ARROWS[name] and type(R.ARROWS[name][1]) == "string" and R.ARROWS[name][1]:find("media\\marker_" .. name, 1, true) and R.ARROWS[name][2] >= 1) then files = false end end
-  t.check(files and #R.ARROW_NAMES == 4, "every arrow has its texture in media and an outline size")
+  for _, name in ipairs(R.ARROW_NAMES) do if not (R.ARROWS[name] and type(R.ARROWS[name][1]) == "string" and R.ARROWS[name][2] >= 1) then files = false end end
+  t.check(files and #R.ARROW_NAMES == 2 and R.ARROWS.classic[1]:find("media\\marker_classic", 1, true), "every arrow has its texture and an outline size, and the golden one is in media")
   local before = R.ConeSize()
   R.Set("arrow", 100); R.Set("scale", 6)
   t.check(R.ConeSize() == before and R.Set("coneSize", 300) == 300 and R.ConeSize() == 300 and R.Arrow() == 100 and R.Set("coneSize", 5000) == 800 and R.ConeSize() == math.min(R.Size(), 800), "the cone's size is its own setting: the arrow's size and the zoom do not change it, and the arrow's size does not follow it")
   R.Defaults()
   t.check(R.Loaded({ IsObjectLoaded = function() return false end }) == false and R.Loaded({ IsObjectLoaded = function() return true end }) == true and R.Loaded({}) == true and R.Loaded(nil) == true and R.Loaded("x") == true and R.Loaded({ IsObjectLoaded = function() error("no") end }) == true and R.Loaded({ IsObjectLoaded = function() return nil end }) == true, "a texture counts as loaded when the client says so, and when it cannot be asked: only a plain false makes a cell wait")
   do
+    local wasWait = R.WaitOn()
+    t.check(R.SetWait(false) == false and R.SetWait("x") == false and R.SetWait({}) == false and R.SetWait(nil) == false and R.SetWait(0 / 0) == false and R.SetWait(true) == true and R.WaitOn() == true, "the load gate is a setting that refuses things that are not true or false")
+    R.SetWait(wasWait)
     local was = R.Recording()
     R.SetRecord(false)
     R.Note("not recorded %d", 1)

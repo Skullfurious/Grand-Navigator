@@ -57,7 +57,7 @@ Radar.CONTOUR_COLOR = { 0.5, 0.78, 0.62 } -- contour lines: a soft green, so the
 Radar.ROUTE_COLOR = { 1, 0.82, 0.22 } -- a route with no colour of its own
 Radar.BACKDROP_COLOR = { 0.02, 0.05, 0.13 } -- the backdrop: a dark blue the lines read well over
 Radar.GROW_MAX = 3                 -- the most the lines are widened when zoomed in (see Radar.Grow)
-Radar.LOAD_FRAMES = 90               -- frames a cell waits for its fill picture to load before it is shown without it
+Radar.LOAD_FRAMES = 30               -- frames a cell waits for its fill picture to load before it is shown without it
 Radar.DIM_SCALE = 2                -- pixels a yard: zoomed out past this the lines are dimmed (see Radar.Dim)
 Radar.FILL_COLOR = { 0.16, 0.24, 0.32 } -- the unwalkable ground: a dark blue-grey, so the lines read over it
 Radar.ROUTE_PIXELS = 3                         -- the width of a route in screen pixels; the width of the lines is a setting (wallWidth, lineWidth: a crisp core of about half of it)
@@ -67,38 +67,37 @@ Radar.LINE = "Interface\\AddOns\\GrandNavigator\\media\\radar_line"
 Radar.MASK = "Interface\\AddOns\\GrandNavigator\\media\\radar_mask"
 -- The numbers a user can change: name -> { saved key, lowest, highest, default, decimals, step, label }. The settings window and the slash command read this.
 Radar.NUMBERS = {
-  scale = { "radarScale", 1.5, 12, 2, 2, 0.5, "Zoom (pixels a yard)" },
+  scale = { "radarScale", 1.5, 12, 3.11, 2, 0.5, "Zoom (pixels a yard)" },
   size = { "radarSize", 200, 1400, 650, 0, 50, "Size (pixels)" },
   alpha = { "radarAlpha", 0.1, 1, 1, 2, 0.05, "Terrain and route (all of it)" },
   route = { "radarRoute", 0.1, 1, 0.6, 2, 0.05, "Route and target" },
   routeSize = { "radarRouteSize", 0.4, 2, 0.7, 2, 0.05, "Route thickness and dots" },
-  backdrop = { "radarBackdrop", 0, 1, 0, 2, 0.05, "Dark blue backdrop behind everything (0 = off)" },
+  backdrop = { "radarBackdrop", 0, 1, 0.2, 2, 0.05, "Dark blue backdrop behind everything (0 = off)" },
   fill = { "radarFill", 0, 1, 0.5, 2, 0.05, "Unwalkable ground and solid buildings (0 = off)" },
-  walls = { "radarWalls", 0, 1, 0.9, 2, 0.05, "Walls and ground edges (0 = off)" },
-  floors = { "radarFloors", 0, 1, 0, 2, 0.05, "Walls of other floors (0 = off)" },
-  contours = { "radarContours", 0, 1, 0.35, 2, 0.05, "Terrain contour lines (0 = off)" },
-  streets = { "radarStreets", 0, 1, 0.35, 2, 0.05, "Street contour lines (0 = off)" },
-  wallWidth = { "radarWallWidth", 1, 12, 5, 0, 1, "Wall line width (pixels)" },
-  lineWidth = { "radarLineWidth", 1, 10, 3, 0, 1, "Contour line width (pixels)" },
-  zoomDim = { "radarZoomDim", 0, 1, 0.75, 2, 0.05, "Even lines across zooms: dim out, widen in (0 = off)" },
+  walls = { "radarWalls", 0, 1, 0.5, 2, 0.05, "Walls and ground edges (0 = off)" },
+  floors = { "radarFloors", 0, 1, 0.1, 2, 0.05, "Walls of other floors (0 = off)" },
+  contours = { "radarContours", 0, 1, 0.15, 2, 0.05, "Terrain contour lines (0 = off)" },
+  streets = { "radarStreets", 0, 1, 0.25, 2, 0.05, "Street contour lines (0 = off)" },
+  wallWidth = { "radarWallWidth", 1, 12, 2, 0, 1, "Wall line width (pixels)" },
+  lineWidth = { "radarLineWidth", 1, 10, 2, 0, 1, "Contour line width (pixels)" },
+  zoomDim = { "radarZoomDim", 0, 1, 1, 2, 0.05, "Even lines across zooms: dim out, widen in (0 = off)" },
   icons = { "radarIcons", 0, 1, 0.8, 2, 0.05, "Quest and service icons (0 = off)" },
   labels = { "radarLabels", 0, 1, 0.55, 2, 0.05, "Names beside the icons (0 = off)" },
-  player = { "radarPlayer", 0, 1, 0.7, 2, 0.05, "Your arrow" },
-  arrow = { "radarArrow", 16, 120, 46, 0, 2, "Your arrow (pixels)" },
-  cone = { "radarCone", 0, 1, 0.55, 2, 0.05, "Cone of vision (0 = off)" },
-  coneSize = { "radarConeSize", 40, 800, 140, 0, 10, "Cone of vision size (pixels)" },
+  player = { "radarPlayer", 0, 1, 0.5, 2, 0.05, "Your arrow" },
+  arrow = { "radarArrow", 16, 120, 18, 0, 2, "Your arrow (pixels)" },
+  cone = { "radarCone", 0, 1, 0.25, 2, 0.05, "Cone of vision (0 = off)" },
+  coneSize = { "radarConeSize", 40, 800, 240, 0, 10, "Cone of vision size (pixels)" },
   decay = { "radarDecay", 0, 2, 0.8, 1, 0.1, "Shatter when it hides (seconds, 0 = off)" },
+  budget = { "radarBudget", 2000, 40000, 12000, 0, 500, "Most line pieces drawn at once" },
 }
-Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "zoomDim", "icons", "labels", "player", "arrow", "cone", "coneSize", "decay" }
+Radar.ORDER = { "scale", "size", "alpha", "route", "routeSize", "backdrop", "fill", "walls", "floors", "contours", "streets", "wallWidth", "lineWidth", "zoomDim", "icons", "labels", "player", "arrow", "cone", "coneSize", "decay", "budget" }
 -- The pictures your arrow can be: name -> { texture (in media, 512 x 512, pointing up and turned about its middle with your facing), the black outline behind it is this much larger }.
 -- Every one is drawn `arrow` pixels across, whatever is in the picture.
 Radar.ARROWS = {
-  compass = { "Interface\\AddOns\\GrandNavigator\\media\\marker_compass", 1.08 },   -- a metal arrowhead in a ring with the points of a compass
-  star = { "Interface\\AddOns\\GrandNavigator\\media\\marker_star", 1.08 },         -- the same without the ring
-  blade = { "Interface\\AddOns\\GrandNavigator\\media\\marker_blade", 1.08 },       -- the arrowhead alone
-  classic = { "Interface\\AddOns\\GrandNavigator\\media\\marker_classic", 1.3 },    -- a plain arrowhead, like the minimap's
+  classic = { "Interface\\AddOns\\GrandNavigator\\media\\marker_classic", 1.3 },   -- a plain golden arrowhead, drawn at 512 x 512
+  minimap = { "Interface\\Minimap\\MinimapArrow", 1.3 },                              -- the client's own arrow from the minimap
 }
-Radar.ARROW_NAMES = { "compass", "star", "blade", "classic" }   -- in the order the menu and the settings window list them
+Radar.ARROW_NAMES = { "classic", "minimap" }   -- in the order the menu and the settings window list them
 Radar.CONE = "Interface\\AddOns\\GrandNavigator\\media\\radar_cone"
 
 local function opts() return GN.DB().opts end
@@ -214,7 +213,7 @@ end
 -- Puts every number setting back to its default.
 function Radar.Defaults()
   for _, spec in pairs(Radar.NUMBERS) do opts()[spec[1]] = nil end
-  opts().radarFade, opts().radarShatter, opts().radarMark, opts().radarDrag, opts().radarArrowStyle = nil, nil, nil, nil, nil
+  opts().radarFade, opts().radarShatter, opts().radarMark, opts().radarDrag, opts().radarArrowStyle, opts().radarWait = nil, nil, nil, nil, nil, nil
   opts().radarGivers, opts().radarObjectives, opts().radarServices, opts().radarNames = nil, nil, nil, nil
   pan[1], pan[2] = 0, 0
   if Radar.ApplyLive then Radar.ApplyLive() end
@@ -227,6 +226,13 @@ function Radar.SetDrag(on)
   if on == true then opts().radarDrag = nil elseif on == false then opts().radarDrag = false end
   return Radar.DragOn()
 end
+-- Whether a cell waits for its fill picture to load before it is shown (on by default): no black square while zooming, at the cost of a frame or more of delay.
+function Radar.WaitOn() return opts().radarWait ~= false end
+-- Turns the waiting on or off (true or false; anything else changes nothing). Returns whether it is on.
+function Radar.SetWait(on)
+  if on == true then opts().radarWait = nil elseif on == false then opts().radarWait = false end
+  return Radar.WaitOn()
+end
 -- Whether everything fades out toward the edge of the square (on by default); off leaves a hard edge.
 function Radar.FadeOn() return opts().radarFade ~= false end
 -- Whether the radar breaks apart and drifts away when it goes (on by default); off lets it fade away whole. How long either takes is `decay`.
@@ -236,16 +242,16 @@ function Radar.SetShatter(on)
   return Radar.ShatterOn()
 end
 -- The mark where a route ends: "pirate" (a drawn red X, the default) or "classic" (two crossed bars).
--- The picture of your arrow in use: a name of Radar.ARROWS (compass unless another was chosen).
+-- The picture of your arrow in use: a name of Radar.ARROWS (classic unless another was chosen).
 function Radar.ArrowStyle()
   local name = opts().radarArrowStyle
-  return Radar.ARROWS[name] and name or "compass"
+  return Radar.ARROWS[name] and name or "classic"
 end
 -- Chooses the picture of your arrow by name. Returns the one in force, or false and a reason for a name that is not one.
 function Radar.SetArrowStyle(name)
   if type(name) ~= "string" or not Radar.ARROWS[name:lower()] then return false, "no such arrow" end
   name = name:lower()
-  opts().radarArrowStyle = name ~= "compass" and name or nil
+  opts().radarArrowStyle = name ~= "classic" and name or nil
   if Radar.ApplyLive then Radar.ApplyLive() end
   if Radar.OnSet then Radar.OnSet("arrowStyle") end
   return Radar.ArrowStyle()
@@ -585,7 +591,7 @@ end
 -- The key the cells are valid for: what they were laid out with.
 function Radar.Key()
   return Radar.Scale() .. "|" .. Radar.Size() .. "|" .. (Radar.Walls() > 0 and "w" or "-") .. (Radar.Contours() > 0 and "c" or "-") .. (Radar.Fill() > 0 and "f" or "-")
-    .. (Radar.Floors() > 0 and "o" or "-") .. (Radar.Streets() > 0 and "s" or "-") .. "|" .. Radar.WallWidth() .. "|" .. Radar.LineWidth()
+    .. (Radar.Floors() > 0 and "o" or "-") .. (Radar.Streets() > 0 and "s" or "-") .. "|" .. Radar.WallWidth() .. "|" .. Radar.LineWidth() .. "|" .. Radar.Budget()
 end
 
 -- Lays the segments of a list out in a pool, in pixels from the cell's middle; with `keep` after what the pool holds already. Yields through GN.Slice.
@@ -626,12 +632,18 @@ function Radar.Loaded(tex)
   local ok, loaded = pcall(tex.IsObjectLoaded, tex)
   return not ok or loaded ~= false
 end
--- Inside a job: gives the frame back until the texture of `pool` has loaded (at most Radar.LOAD_FRAMES frames), so a cell is never shown with a black square where its
--- fill should be. The cell's frame is shown at no opacity meanwhile, so the client does load the file. Does nothing for a pool without a texture, outside a job or when loaded.
-local function awaitLoaded(cell)
+-- What the load gate has done (the dump shows it): frames waited, cells that waited, timeouts, and whether it gave up; and the files seen loaded.
+local gate = { frames = 0, cells = 0, timeouts = 0, off = false }
+local seenLoaded = {}
+-- Inside a job: gives the frame back until the fill picture of a cell has loaded, so a cell is never shown with a black square where its fill should be. The cell is put in its
+-- place and shown nearly clear meanwhile, so the client loads the file. A file that was seen loaded, a picture the client says is loaded, a setting that is off and a gate that has
+-- given up (two cells waited the whole Radar.LOAD_FRAMES: the client does not report this picture as loaded, so waiting would only slow the radar down) all end it at once.
+local function awaitLoaded(cell, fill)
   local t = cell.fill.tex[1]
-  if cell.fill.n == 0 or not t or not GN.InJob() then return end
-  cell.field:SetAlpha(0)
+  if not Radar.WaitOn() or gate.off or not fill or cell.fill.n == 0 or not t or not GN.InJob() or seenLoaded[fill.file] then return end
+  if Radar.Loaded(t) then seenLoaded[fill.file] = true return end
+  anchorCell(cell)
+  cell.field:SetAlpha(0.02)
   cell.field:Show()
   local waited = 0
   while not Radar.Loaded(t) and waited < Radar.LOAD_FRAMES do
@@ -639,7 +651,41 @@ local function awaitLoaded(cell)
     waited = waited + 1
   end
   cell.field:Hide()
-  if waited > 0 then GN.Trace("radar", "a fill picture took %d frames to load", waited); Radar.Note("a fill picture took %d frames to load", waited) end
+  gate.frames, gate.cells = gate.frames + waited, gate.cells + 1
+  if waited >= Radar.LOAD_FRAMES then
+    gate.timeouts = gate.timeouts + 1
+    if gate.timeouts >= 2 then gate.off = true end
+    Radar.Note("a fill picture was not loaded after %d frames%s", waited, gate.off and ": the gate gives up for this session" or "")
+  else
+    seenLoaded[fill.file] = true
+    Radar.Note("a fill picture took %d frames to load", waited)
+  end
+  GN.Trace("radar", "a fill picture took %d frames to load%s", waited, gate.off and " (the gate gave up)" or "")
+end
+
+-- The most line pieces and pictures the radar puts on the screen at once (`budget`). The client stops drawing a frame that holds too many pieces (about 16,000 are drawn at
+-- size 650 and the radar is gone at 850 with 17,800), so the cells nearest to you are laid out in full and the farther ones with what is left.
+function Radar.Budget() return floor(Radar.Get("budget") + 0.5) end
+-- How many textures a cell uses. Returns a number.
+local function cellTextures(cell)
+  local n = 0
+  for _, pool in ipairs(cell.pools) do n = n + pool.n end
+  return n
+end
+-- How many textures are on the screen apart from the cell with this key: the ready cells, and the cells of the layout being replaced that no ready cell has taken the place of. Returns a number.
+local function drawnTextures(key)
+  local n = 0
+  for k, c in pairs(cells) do if c.ready and k ~= key then n = n + cellTextures(c) end end
+  if old then for k, c in pairs(old.cells) do if c.ready and k ~= key and not (cells[k] and cells[k].ready) then n = n + cellTextures(c) end end end
+  return n
+end
+-- Lays a layer out in a pool with at most `room` pieces (the pool's own limit if smaller); notes in the cell when pieces were left out for lack of room. Returns what is left of the room.
+local function layRoom(cell, pool, room, list, cx, cy, scale, px, u, keep)
+  pool.cap = pool.cap or pool.max
+  pool.max = max(0, min(pool.cap, room))
+  lay(pool, list, cx, cy, scale, px, u, keep)
+  if pool.max < pool.cap and pool.n >= pool.max then cell.starved = true end
+  return room - pool.n
 end
 
 -- Job step: lays out one cell from the source, a few segments at a time. A layer whose setting is 0 is not laid out at all.
@@ -654,20 +700,23 @@ local function buildCell(src, cell, map)
   local ww, lw = Radar.WallWidth() * grow, Radar.LineWidth() * grow
   layFill(cell.fill, want.fill and lines.fill or nil, cx, cy, scale, u)
   trim(cell.fill, cell.fill.n)
-  awaitLoaded(cell)
-  lay(cell.walls, want.walls and lines.walls or none, cx, cy, scale, ww, u)
-  lay(cell.walls, want.walls and lines.edges or none, cx, cy, scale, ww, u, true)
+  awaitLoaded(cell, want.fill and lines.fill or nil)
+  -- the layers in the order they matter, each with what the budget leaves
+  cell.starved = false
+  local room = Radar.Budget() - drawnTextures(cell.ix .. ":" .. cell.iy) - cell.fill.n
+  room = layRoom(cell, cell.walls, room, want.walls and lines.walls or none, cx, cy, scale, ww, u)
+  room = layRoom(cell, cell.walls, room + cell.walls.n, want.walls and lines.edges or none, cx, cy, scale, ww, u, true)
   trim(cell.walls, cell.walls.n)
-  lay(cell.w2, want.floors and lines.floors or none, cx, cy, scale, ww, u)
-  trim(cell.w2, cell.w2.n)
-  lay(cell.cons, want.contours and lines.contours or none, cx, cy, scale, lw, u)
-  trim(cell.cons, cell.cons.n)
-  lay(cell.idx, want.contours and lines.index or none, cx, cy, scale, lw + 1, u)
-  trim(cell.idx, cell.idx.n)
-  lay(cell.scons, want.streets and lines.streets or none, cx, cy, scale, lw, u)
+  room = layRoom(cell, cell.scons, room, want.streets and lines.streets or none, cx, cy, scale, lw, u)
   trim(cell.scons, cell.scons.n)
-  lay(cell.sidx, want.streets and lines.sindex or none, cx, cy, scale, lw + 1, u)
+  room = layRoom(cell, cell.sidx, room, want.streets and lines.sindex or none, cx, cy, scale, lw + 1, u)
   trim(cell.sidx, cell.sidx.n)
+  room = layRoom(cell, cell.cons, room, want.contours and lines.contours or none, cx, cy, scale, lw, u)
+  trim(cell.cons, cell.cons.n)
+  room = layRoom(cell, cell.idx, room, want.contours and lines.index or none, cx, cy, scale, lw + 1, u)
+  trim(cell.idx, cell.idx.n)
+  layRoom(cell, cell.w2, room, want.floors and lines.floors or none, cx, cy, scale, ww, u)
+  trim(cell.w2, cell.w2.n)
 end
 
 -- Puts a world frame where the player's position puts it and scales it to the zoom now; `memo` is what it was last given. Returns the new memo.
@@ -1308,7 +1357,7 @@ local function update(dt)
     wantedSet = {}
     for _, w in ipairs(wanted) do wantedSet[w.key] = true end
     for k, cell in pairs(cells) do
-      if not wantedSet[k] and not cell.building then release(cell); cells[k] = nil end
+      if (not wantedSet[k] or cell.starved) and not cell.building then release(cell); cells[k] = nil end -- a cell laid out short of room gets another try, nearest first, when you move on
     end
   end
   -- more cells to lay out: a job does them, a few rectangles a frame
@@ -1403,10 +1452,14 @@ function Radar.Dump()
   part("engine", function()
     L("  %s", Radar.StateLine())
     L("  a swap to new settings is in progress: %s", tostring(Radar.Swapping()))
+    local starved = 0
+    for _, cell in pairs(cells) do if cell.starved then starved = starved + 1 end end
+    L("  pieces on the screen: %d of the budget of %d (%d cells laid out short of room)", drawnTextures(nil), Radar.Budget(), starved)
+    L("  load gate: %s; %d cells waited %d frames in all, %d timeouts%s", Radar.WaitOn() and "on" or "off", gate.cells, gate.frames, gate.timeouts, gate.off and " (gave up for this session)" or "")
     L("  frame shown %s visible %s alpha %s size %s | world 1 shown %s, world 2 shown %s | current world is %s, the old one %s", tostring(frame:IsShown()), tostring(frame:IsVisible()), tostring(frame:GetAlpha()),
       tostring(frame:GetWidth()), tostring(worlds[1]:IsShown()), tostring(worlds[2]:IsShown()), world == worlds[1] and "1" or (world == worlds[2] and "2" or "NEITHER"), old and (old.world == worlds[1] and "1" or "2") or "none")
     local hiddenOk, hidden = pcall(Radar.source.Hidden)
-    L("  source hides the radar: %s  (restricted: %s, on a taxi: %s)", tostring(hiddenOk and hidden or "error"), tostring(GN.Restricted and select(2, GN.Restricted())), tostring(GN.Env.onTaxi()))
+    L("  source hides the radar: %s  (restricted: %s, on a taxi: %s)", hiddenOk and tostring(hidden) or "ERROR", tostring(GN.Restricted and select(2, GN.Restricted())), tostring(GN.Env.onTaxi()))
     local map, px, py = Radar.source.Player()
     L("  player: map %s  %.1f, %.1f  (cell %s)  speed %.1f, %.1f yd/s", tostring(map), px or 0, py or 0, tostring(Radar.CellOf(px or 0, py or 0)), vx, vy)
     L("  state: map %s key %s scale %s origin %s, %s | pending %s | wanted at %s", tostring(state.map), tostring(state.key), tostring(state.scale), tostring(state.ox), tostring(state.oy),

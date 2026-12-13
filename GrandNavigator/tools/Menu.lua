@@ -65,6 +65,7 @@ local function radarItems()
     layer("contours", "Terrain contour lines"),
     layer("streets", "Street contour lines"),
     { kind = "check", text = "Hold the radar key and drag the view (it snaps back when you let go)", get = function() return R.DragOn() end, set = function() R.SetDrag(not R.DragOn()) end },
+    { kind = "check", text = "Wait for pictures to load before swapping (no black squares)", get = function() return R.WaitOn() end, set = function() R.SetWait(not R.WaitOn()) end },
     { kind = "check", text = "Fade away when it hides", get = function() return R.Decay() > 0 end, set = function() R.Set("decay", R.Decay() > 0 and 0 or 0.8) end },
     { kind = "check", text = "Shatter apart while it fades", get = function() return R.ShatterOn() end, set = function() R.SetShatter(not R.ShatterOn()) end },
     { kind = "check", text = "Drawn X at the end of a route", get = function() return R.MarkStyle() == "pirate" end, set = function() R.SetMarkStyle(R.MarkStyle() == "pirate" and "classic" or "pirate") end },
