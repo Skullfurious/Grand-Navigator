@@ -116,7 +116,7 @@ function Mesh.Buckets(t)
         if not list then bk[key] = { p } else list[#list + 1] = p end
       end
     end
-    if p % 512 == 0 then GN.Slice() end
+    if p % 64 == 0 then GN.Slice() end
   end
   t.bk = bk
   GN.Mark(markPrev)
@@ -185,7 +185,7 @@ local function decode(map, r, c, raw)
     if b < 128 then pos = pos + 1; v = b else v = rd() end
     if v % 2 == 1 then iz = iz - (v + 1) / 2 else iz = iz + v / 2 end
     vx[i], vy[i], vz[i] = xmin + ix * CS, ymin + iy * CS, zoff + iz * CH
-    if i % 1024 == 0 then GN.Slice() end
+    if i % 256 == 0 then GN.Slice() end
   end
   local pa, ps, pi = {}, {}, {}
   for p = 1, P do pa[p] = byte(s, pos + p - 1) end
@@ -200,7 +200,7 @@ local function decode(map, r, c, raw)
       if code == 0 then count = count + 1; pi[at] = count else pi[at] = count - code + 1 end
       at = at + 1
     end
-    if p % 512 == 0 then GN.Slice() end
+    if p % 128 == 0 then GN.Slice() end
   end
   ps[P + 1] = at
   -- Portal of poly a: edge code 0-5 is one of a's own edges (stored as the two vertex ids), 7 is two explicit points relative to a's first vertex (stored
@@ -235,10 +235,11 @@ local function decode(map, r, c, raw)
     la[i], lb[i], le1[i], le2[i] = a, b, e1, e2
     if ex then lex = lex or {}; lex[i] = ex end
     deg[a] = deg[a] + 1; deg[b] = deg[b] + 1
-    if i % 512 == 0 then GN.Slice() end
+    if i % 128 == 0 then GN.Slice() end
   end
   prev = 0
   for i = L + 1, L + X do
+    if i % 128 == 0 then GN.Slice() end
     local a = prev + rd(); prev = a
     local tc = rd(); local b = rd()
     local e1, e2, ex = portal(a + 1)
@@ -307,13 +308,14 @@ local function decode(map, r, c, raw)
   end
   local ls = {}
   local acc = 1
-  for p = 1, P do ls[p] = acc; acc = acc + deg[p] end
+  for p = 1, P do ls[p] = acc; acc = acc + deg[p]; if p % 512 == 0 then GN.Slice() end end
   ls[P + 1] = acc
   local fill = {}
-  for p = 1, P do fill[p] = ls[p] end
+  for p = 1, P do fill[p] = ls[p]; if p % 512 == 0 then GN.Slice() end end
   local nb, ea, eb, xp = {}, {}, {}, {}
   local base = myIdx * GID
   for i = 1, L do
+    if i % 256 == 0 then GN.Slice() end
     local a, b = la[i], lb[i]
     local e1, e2 = le1[i], le2[i]
     local k = fill[a]; fill[a] = k + 1
@@ -325,6 +327,7 @@ local function decode(map, r, c, raw)
     if ex then xp[k] = ex end
   end
   for i = L + 1, L + X do
+    if i % 256 == 0 then GN.Slice() end
     local a = la[i]
     local k = fill[a]; fill[a] = k + 1
     nb[k], ea[k], eb[k] = lb[i], le1[i], le2[i]
@@ -657,10 +660,12 @@ function Mesh.Gid(t, p) return t.idx * GID + p end
 function Mesh.Candidates(map, x, y, z, snap, all)
   if not GN.GoodXY(x, y) then return {} end -- NaN, infinity or text would make the tile loop below endless
   snap = snap or 0
+  GN.Slice() -- callers sample a line point by point: the frame goes back between lookups
   local out, seen = {}, {}
   local r0, c0 = Mesh.TileOf(x - snap, y - snap)
   local r1, c1 = Mesh.TileOf(x + snap, y + snap)
   local near = {}
+  local looked = 0
   for r = min(r0, r1), max(r0, r1) do
     for c = min(c0, c1), max(c0, c1) do
       local t = Mesh.Tile(map, r, c)
@@ -672,6 +677,8 @@ function Mesh.Candidates(map, x, y, z, snap, all)
             local list = Mesh.Buckets(t)[bx * 64 + by]
             if list then
               for _, p in ipairs(list) do
+                looked = looked + 1
+                if looked % 16 == 0 then GN.Slice() end -- a wide snap looks at thousands of polygons
                 local gid = t.idx * GID + p
                 if not seen[gid] then
                   seen[gid] = true
@@ -744,7 +751,7 @@ function Mesh.IsPocket(map, gid)
         end
       end
     end
-    if head % 64 == 0 then GN.Slice() end
+    if head % 16 == 0 then GN.Slice() end
   end
   local pocket = head > #queue
   if pocket then for g in pairs(seen) do pm[g] = true end else for g in pairs(seen) do pm[g] = false end end
@@ -782,7 +789,7 @@ function Mesh.Enclosed(map, gid)
       local w = t.nb[k]
       if not seen[w] then seen[w] = true; queue[#queue + 1] = w end
     end
-    if head % 64 == 0 then GN.Slice() end
+    if head % 16 == 0 then GN.Slice() end
   end
   if not open then
     -- drops land in a polygon from its own tile or from a tile next to it: look at the tiles of the patch, and their neighbours when the patch is near an edge

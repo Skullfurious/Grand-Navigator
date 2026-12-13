@@ -131,13 +131,14 @@ end
 -- Long work (decoding a tile, a search) runs in a coroutine and gives the frame back every BUDGET milliseconds.
 -- Run(fn, done) calls done(ok, ...) with fn's results; GN.Slice() is the yield point (no-op outside a job).
 -- How much of a frame the jobs take. A search that takes longer is better than a game that stutters, so the share follows what the frame costs without us.
--- With the frame guard on (the default) the jobs together take GN.JobShare() of the frame as the player's own game runs it (40%: 5 ms at 60 fps, 4 ms at 100 fps, 3 ms at
--- 144 fps), between GN.minBudget and GN.budget ms (a frame that is already long still gives the job a little, or it would never finish). After a hitch (a frame
+-- With the frame guard on (the default) the jobs together take GN.JobShare() of the frame as the player's own game runs it (40%), between GN.minBudget and GN.budget
+-- ms: 2.5 ms at any rate from 150 fps down (a frame that is already long still gives the job that much, or it would never finish). Every loop of a job
+-- calls GN.Slice often enough that the work between two calls stays well under a millisecond, so a frame runs over the budget by little. After a hitch (a frame
 -- much longer than the game and the jobs together explain) the next budgets shrink to half (never lower) and come back in about a third of a second. With the guard off the older
--- rule holds: the jobs top the frame up to GN.targetFrame ms (20 = 50 fps), or take GN.shareOfFrame of a longer frame. The base is measured every frame from the
+-- rule holds: the jobs top the frame up to GN.targetFrame ms (20 = 50 fps), or take GN.shareOfFrame of a longer frame, and are held to GN.budget all the same. The base is measured every frame from the
 -- length of the frame minus what the jobs used.
-GN.budget = 5
-GN.minBudget = 2
+GN.budget = 2.5
+GN.minBudget = 1
 GN.targetFrame = 20
 GN.shareOfFrame = 0.2
 GN.JOB_SHARE, GN.JOB_SHARE_MIN, GN.JOB_SHARE_MAX = 0.4, 0.05, 1   -- the share of a frame the jobs may take: default, lowest and highest the setting accepts

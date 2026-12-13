@@ -86,6 +86,7 @@ local function funnel(start, goal, portals)
   while i <= n + 1 do
     guard = guard + 1
     if guard > 8 * (n + 2) + 100 then break end
+    if guard % 256 == 0 then GN.Slice() end
     local pr = P[i]
     local plx, ply, plz, prx, pry, prz = pr[1], pr[2], pr[3], pr[4], pr[5], pr[6]
     local restart = false
@@ -309,7 +310,7 @@ local function findOnce(map, from, to, opts)
     if f >= bestTotal then break end
     if gv <= g[key] then
       expansions = expansions + 1
-      if expansions % 32 == 0 then GN.Slice() end -- a step is about 20 us in game: 32 of them are well under a millisecond
+      if expansions % 8 == 0 then GN.Slice() end -- a step is about 20 us in game but a crowded spot costs several times that: eight of them are a fraction of a millisecond
       if expansions % 256 == 0 then
         if expansions > limit then if opts.nearest and nearKey then limitHit = true break end return fail("limit", { expansions = expansions }) end
         -- wall clock: a search that has run this long is not going to be useful; in game it is 3 to 5 times slower than the step count suggests
@@ -481,15 +482,20 @@ local function findOnce(map, from, to, opts)
   while key do
     chain[#chain + 1] = key
     key = parent[key]
+    if #chain % 512 == 0 then GN.Slice() end
   end
   for i = 1, floor(#chain / 2) do chain[i], chain[#chain + 1 - i] = chain[#chain + 1 - i], chain[i] end
   local climbs = 0
-  for i = 2, #chain do if climbedTo[chain[i]] then climbs = climbs + 1 end end
+  for i = 2, #chain do
+    if climbedTo[chain[i]] then climbs = climbs + 1 end
+    if i % 512 == 0 then GN.Slice() end
+  end
   -- Runs of consecutive steep polygons on the route: which polygons, and how far the run rises or falls in all (Search.Find bans runs that are too long)
   local climbRuns = {}
   do
     local i = 1
     while i <= #chain do
+      if i % 64 == 0 then GN.Slice() end
       local ti, pi = Mesh.Of(map, sgid[chain[i]])
       if ti and Mesh.Steep(ti, pi) then
         local j = i
@@ -530,6 +536,7 @@ local function findOnce(map, from, to, opts)
   end
   for i = 1, #chain do corridor[i] = sgid[chain[i]] end
   for i = 1, #chain - 1 do
+    if i % 32 == 0 then GN.Slice() end
     local u, w = chain[i], chain[i + 1]
     local drop = via[w]
     if drop then
@@ -620,7 +627,7 @@ local function findOnce(map, from, to, opts)
     local tests = 0
     local function ground(x, y, pz)
       tests = tests + 1
-      if tests % 400 == 0 then GN.Slice() end
+      GN.Slice() -- a sample that falls outside the corridor looks up the polygons around it, which can cost a millisecond or more
       local best, bestD
       local list = near(x, y)
       for j = 1, #list do
@@ -702,6 +709,7 @@ local function findOnce(map, from, to, opts)
         a.wet = state
         local lastX, lastY, lastZ = a.x, a.y, a.z
         for k = 1, n do
+          if k % 64 == 0 then GN.Slice() end
           local u = k / (n + 1)
           local x, y = a.x + dx * u, a.y + dy * u
           local w = wetAt(x, y, a.z + dz * u)

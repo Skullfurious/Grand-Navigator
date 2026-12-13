@@ -696,15 +696,15 @@ def("jobs", "the share of a frame a job takes follows what the frame costs witho
   GN.SetGuard(true); GN.SetJobShare(GN.JOB_SHARE)
   t.check(GN.ramp == nil, "a job does not take more of each frame as it ages")
   t.check(GN.GuardOn() and abs(GN.JobShare() - 0.4) < 1e-9, "the guard is on and takes two fifths of a frame by default", format("%.2f", GN.JobShare()))
-  t.check(abs(B(10) - 0.4 * 10) < 0.01 and abs(B(16.7) - GN.budget) < 1e-9, "a 100 fps game gives two fifths of its frame, a 60 fps game the budget", format("%.2f and %.2f ms", B(10), B(16.7)))
+  t.check(abs(B(5) - 2) < 1e-9 and abs(B(10) - GN.budget) < 1e-9 and abs(B(16.7) - GN.budget) < 1e-9, "a 200 fps game gives two fifths of its frame, a 100 fps or 60 fps game the budget", format("%.2f, %.2f and %.2f ms", B(5), B(10), B(16.7)))
   t.check(abs(B(33) - GN.budget) < 1e-9, "a 30 fps game gives the budget", format("%.1f ms", B(33)))
-  t.check(abs(B(4) - GN.minBudget) < 1e-9, "a very fast game gives the least a job needs (two fifths of 4 ms is under it)", format("%.2f ms", B(4)))
+  t.check(abs(B(2) - GN.minBudget) < 1e-9, "a very fast game gives the least a job needs (two fifths of 2 ms is under it)", format("%.2f ms", B(2)))
   t.check(B(200) <= GN.budget and B(0) >= GN.minBudget, "it stays between the minimum and the budget", format("%.1f and %.1f ms", B(0), B(200)))
-  t.check(GN.budget >= 3 and GN.budget <= 6 and GN.minBudget >= 1 and GN.minBudget < GN.budget, "the budget is a few milliseconds", format("%.1f to %.1f ms", GN.minBudget, GN.budget))
+  t.check(GN.budget == 2.5 and GN.minBudget >= 0.5 and GN.minBudget < GN.budget, "the budget is two and a half milliseconds", format("%.1f to %.1f ms", GN.minBudget, GN.budget))
   GN.SetJobShare(0.5)
-  t.check(abs(B(8) - 4) < 1e-9 and abs(B(12) - GN.budget) < 1e-9, "a larger share gives more, up to the budget", format("%.2f and %.2f ms", B(8), B(12)))
+  t.check(abs(B(4) - 2) < 1e-9 and abs(B(8) - GN.budget) < 1e-9, "a larger share gives more, up to the budget", format("%.2f and %.2f ms", B(4), B(8)))
   GN.SetGuard(false)
-  t.check(abs(B(5) - GN.budget) < 1e-9 and abs(B(16.7) - (GN.targetFrame - 16.7)) < 0.05 and abs(B(33) - GN.budget) < 1e-9, "with the guard off the older rule holds: top up to 20 ms, or a fifth of a longer frame",
+  t.check(abs(B(5) - GN.budget) < 1e-9 and abs(B(16.7) - GN.budget) < 1e-9 and abs(B(33) - GN.budget) < 1e-9, "with the guard off the older rule (top up to 20 ms, or a fifth of a longer frame) is never under the budget",
     format("%.1f, %.1f and %.1f ms", B(5), B(16.7), B(33)))
   GN.DB().opts.frameGuard, GN.DB().opts.jobShare = savedOpts.frameGuard, savedOpts.jobShare
 end)

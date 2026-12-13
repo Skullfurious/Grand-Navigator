@@ -88,7 +88,7 @@ A setting equal to its default is removed from the file.
 | `corpseAuto` | `/gn corpse auto` | `false` when the automatic corpse route is off. |
 | `radarKeyDone` | the first login after the radar binding was added | `true` once the ` key was offered to the radar (bound when it had no action); it is not set again, so the key stays the player's to change in Key Bindings. |
 | `tracker` | `/gn tracker` | `false` when the tracker line is hidden. |
-| `frameGuard`, `jobShare` | `/gn guard`, the options page | `false` when the frame guard is off; the share of a frame the jobs may take, as a fraction, when it is not 0.25. |
+| `frameGuard`, `jobShare` | `/gn guard`, the options page | `false` when the frame guard is off; the share of a frame the jobs may take, as a fraction, when it is not 0.4. |
 | `quest`, `questSource` | `/gn quest` | `false` when quest following is off; `native` or `questie` when forced. |
 | `draft`, `test` | test mode | The waypoint draft and test-mode switches (cliffs, drops, noWater). |
 

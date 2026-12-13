@@ -24,16 +24,16 @@ function Coarse.Comps(t)
   local M = GN.Mesh
   local P = t.np
   local ok, par, zs, cx, cy = {}, {}, {}, {}, {}
-  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
+  for p = 1, P do if p % 128 == 0 then GN.Slice() end
     ok[p] = not M.Cliff(t, p)
     cx[p], cy[p] = M.Centre(t, p)
   end
   local function find(a) while par[a] ~= a do par[a] = par[par[a]]; a = par[a] end return a end
   -- clusters of steep polygons that rise or fall more than STEEP_SPAN: hillsides and walls
   local sp = {}
-  for p = 1, P do if p % 1024 == 0 then GN.Slice() end if ok[p] and M.Steep(t, p) then sp[p] = p; zs[p] = M.Height(t, p, cx[p], cy[p]) end end
+  for p = 1, P do if p % 128 == 0 then GN.Slice() end if ok[p] and M.Steep(t, p) then sp[p] = p; zs[p] = M.Height(t, p, cx[p], cy[p]) end end
   local function sfind(a) while sp[a] ~= a do sp[a] = sp[sp[a]]; a = sp[a] end return a end
-  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
+  for p = 1, P do if p % 128 == 0 then GN.Slice() end
     if sp[p] then
       for k = t.ls[p], t.ls[p + 1] - 1 do
         local q = t.nb[k]
@@ -44,15 +44,22 @@ function Coarse.Comps(t)
       end
     end
   end
-  local lo, hi = {}, {}
+  local lo, hi, spN = {}, {}, 0
   for p in pairs(sp) do
+    spN = spN + 1
+    if spN % 256 == 0 then GN.Slice() end
     local r = sfind(p)
     if not lo[r] or zs[p] < lo[r] then lo[r] = zs[p] end
     if not hi[r] or zs[p] > hi[r] then hi[r] = zs[p] end
   end
-  for p in pairs(sp) do local r = sfind(p); if hi[r] - lo[r] > STEEP_SPAN then ok[p] = false end end
-  for p = 1, P do if p % 1024 == 0 then GN.Slice() end par[p] = p end
-  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
+  for p in pairs(sp) do
+    spN = spN + 1
+    if spN % 256 == 0 then GN.Slice() end
+    local r = sfind(p)
+    if hi[r] - lo[r] > STEEP_SPAN then ok[p] = false end
+  end
+  for p = 1, P do if p % 128 == 0 then GN.Slice() end par[p] = p end
+  for p = 1, P do if p % 128 == 0 then GN.Slice() end
     if ok[p] then
       for k = t.ls[p], t.ls[p + 1] - 1 do
         local q = t.nb[k]
@@ -64,7 +71,7 @@ function Coarse.Comps(t)
     end
   end
   local size, first = {}, {}
-  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
+  for p = 1, P do if p % 128 == 0 then GN.Slice() end
     if ok[p] then
       local r = find(p)
       size[r] = (size[r] or 0) + 1
@@ -77,7 +84,7 @@ function Coarse.Comps(t)
   local label, list = {}, {}
   for i = 1, math.min(#roots, MAX_COMPS) do label[roots[i]] = i; list[i] = { 0, 0, 0 } end
   local of = {}
-  for p = 1, P do if p % 1024 == 0 then GN.Slice() end
+  for p = 1, P do if p % 128 == 0 then GN.Slice() end
     local k = ok[p] and label[find(p)] or 0
     of[p] = k
     if k > 0 then local e = list[k]; e[1], e[2], e[3] = e[1] + cx[p], e[2] + cy[p], e[3] + 1 end

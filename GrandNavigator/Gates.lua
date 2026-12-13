@@ -72,7 +72,10 @@ function Gates.Plan(map, from, to, ban)
     open[#open + 1] = id
   end end
   local bestTotal, bestGate = huge, nil
+  local pops = 0
   while #open > 0 do
+    pops = pops + 1
+    if pops % 4 == 0 then GN.Slice() end -- each step scans the whole open list
     local bi, bf = 1, f[open[1]]
     for i = 2, #open do local v = f[open[i]]; if v < bf then bi, bf = i, v end end
     if bf >= bestTotal then break end

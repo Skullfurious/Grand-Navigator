@@ -413,6 +413,7 @@ function T.Plan(from, to, opts)
     for i = 1, #all do
       local v = all[i]
       if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] then
+        GN.Slice() -- each pair asks the walk estimate and the tile chain: a long loop of them is many milliseconds
         local sec = walkSeconds(u, v, speed)
         local C = GN.Coarse
         -- the tile chain says whether the two are joined on foot
