@@ -638,6 +638,29 @@ function Mesh.Distance(t, p, x, y)
   return best, bx, by
 end
 
+-- Whether (x, y) lies inside polygon p or within eps of it in the plane: the answer of Mesh.Distance(t, p, x, y) < eps without finding the nearest point (a
+-- route's smoothing asks it for every sample of every line it tries).
+function Mesh.Within(t, p, x, y, eps)
+  if Mesh.Inside(t, p, x, y) then return true end
+  local e2 = eps * eps
+  local ps, pi, vx, vy = t.ps, t.pi, t.vx, t.vy
+  local a, b = ps[p], ps[p + 1] - 1
+  local j = pi[b]
+  local x1, y1 = vx[j], vy[j]
+  for k = a, b do
+    local i = pi[k]
+    local x2, y2 = vx[i], vy[i]
+    local dx, dy = x2 - x1, y2 - y1
+    local l2 = dx * dx + dy * dy
+    local u = l2 > 0 and ((x - x1) * dx + (y - y1) * dy) / l2 or 0
+    if u < 0 then u = 0 elseif u > 1 then u = 1 end
+    local ex, ey = x - (x1 + dx * u), y - (y1 + dy * u)
+    if ex * ex + ey * ey < e2 then return true end
+    x1, y1 = x2, y2
+  end
+  return false
+end
+
 -- Candidates ----------------------------------------------------------------------------------------------------------
 -- The polygons a point stands on. Each is { gid, x, y, z, d, water, steep }: (x, y, z) is the point on the polygon (the point itself
 -- when inside, otherwise the nearest edge point), d the horizontal distance to it. A point with no polygon under it takes the

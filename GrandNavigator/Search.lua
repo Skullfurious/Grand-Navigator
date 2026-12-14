@@ -632,7 +632,7 @@ local function findOnce(map, from, to, opts)
       local list = near(x, y)
       for j = 1, #list do
         local c = cp[list[j]]
-        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and (Mesh.Inside(c[1], c[2], x, y) or Mesh.Distance(c[1], c[2], x, y) < 0.05) then -- (a sample on a seam between two polygons)
+        if (x - c[3]) ^ 2 + (y - c[4]) ^ 2 <= c[5] and Mesh.Within(c[1], c[2], x, y, 0.05) then -- (a sample on a seam between two polygons)
           local z = Mesh.Height(c[1], c[2], x, y)
           local d = abs(z - pz)
           if d <= Search.STEP_DZ and (not bestD or d < bestD) then best, bestD = z, d end

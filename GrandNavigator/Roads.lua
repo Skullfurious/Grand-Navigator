@@ -15,6 +15,9 @@ do
 end
 
 local decoded = { RoadData = {}, TrailData = {} } -- [table name][map][key] = string of 16384 bytes, or false
+local decodedRoads, decodedTrails = decoded.RoadData, decoded.TrailData -- (the two caches, read directly on the hot path of Roads.At)
+
+local KEYS = {} -- (row + 512) * 1024 + column + 512 -> "row_column", the key the data tables use (built once a tile: a lookup runs for every step of a search)
 
 local function decode(runs)
   local parts, n = {}, 0
@@ -50,7 +53,14 @@ function Roads.At(map, x, y)
   if not (roads or trails) then return nil end
   local fx, fy = x / T, y / T
   local r, c = 31 - floor(fx), 31 - floor(fy)
-  local key = r .. "_" .. c
+  local key
+  if r >= -512 and r < 512 and c >= -512 and c < 512 then
+    local ki = (r + 512) * 1024 + c + 512
+    key = KEYS[ki]
+    if not key then key = r .. "_" .. c; KEYS[ki] = key end
+  else
+    key = r .. "_" .. c
+  end
   local a = floor((1 - (fx - floor(fx))) * 128)
   local b = floor((1 - (fy - floor(fy))) * 128)
   if a > 127 then a = 127 end
@@ -58,11 +68,15 @@ function Roads.At(map, x, y)
   local at = a * 128 + b + 1
   local cov = 0
   if roads then
-    local cells = tileCells("RoadData", map, key)
+    local m = decodedRoads[map]
+    local cells = m and m[key]
+    if cells == nil then cells = tileCells("RoadData", map, key) end
     if cells then cov = byte(cells, at) end
   end
   if trails then
-    local cells = tileCells("TrailData", map, key)
+    local m = decodedTrails[map]
+    local cells = m and m[key]
+    if cells == nil then cells = tileCells("TrailData", map, key) end
     if cells then
       local w = byte(cells, at)
       if w > cov then cov = w end
