@@ -35,7 +35,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | Command | What it does |
 |---|---|
 | `test [on\|off]`, `a`, `b`, `draw add\|undo\|clear\|route\|check\|save N\|load N\|list` | Test mode and the hand-made waypoint path. |
-| `auto [full\|group\|list]` | Automatic tests (groups: data, engine, jobs, nav, api, trip, edge, options, report, env). |
+| `auto [full\|group\|list]` | Automatic tests (groups: data, engine, jobs, nav, api, trip, edge, options, report, env, game). |
 | `suite`, `quick` | The Suite window; the five-route printout. |
 | `diag` (`/diag`) | Runs every check and opens the report (saved in `GrandNavigatorDB.diag`). |
 | `debug` (`/debug`) | Starts recording; again to stop and open the log (saved in `GrandNavigatorDB.debug`). |

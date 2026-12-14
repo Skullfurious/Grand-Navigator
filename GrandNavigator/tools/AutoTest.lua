@@ -6,7 +6,7 @@
 --   /gn auto            the focused list (Auto.focus below: the tests the current work needs, with in-game timings); left-click on the bar button
 --   /gn auto full       every test, the slow routes and the watchdog test too; right-click on the bar button
 --   /gn auto quick      everything but the slow tests (a minute or two)
---   /gn auto <group>    only data, engine, jobs, nav, api, trip, edge, options, report or env
+--   /gn auto <group>    only data, engine, jobs, nav, api, trip, edge, options, report, env or game
 --   /gn auto <words>    every test whose group or name contains the words (for example /gn auto gnomeregan)
 --   /gn auto list       the tests
 --
@@ -14,14 +14,15 @@
 -- errors), nav (the autopath's helpers and a simulated walk: following a line, repair, being carried, cancel, watchdog), trip (the trip planner),
 -- edge (broken points and options, garbage into every public call, pins in the sea or on another map, pins set in a rush, odd trip questions: nothing may
 -- throw, hang or leave a route behind), options (every route option, the ride switches in every combination, known flight masters, waypoint mode and the
--- bar's switches), report (status lines and the bad-route report), env (memory, tiles, frame rate).
+-- bar's switches), report (status lines and the bad-route report), env (memory, tiles, frame rate),
+-- game (what only the client shows: the addon list, the preload, a long search against the frame budget, memory; run it right after /reload).
 --
 -- The nav group moves a simulated player: GN.PlayerWorld and the speed functions are replaced while it runs and put back afterwards, so stand still and do
 -- not set a pin while it runs. Your own destination is paused and restored. Baselines (lengths and steps) were recorded on 2026-12-04 by the offline
 -- outside the game; when the engine changes on purpose, rerun the tests and update CASES.
 
 local GN = GrandNavigator
-local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "api", "trip", "edge", "options", "report", "env" } }
+local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "api", "trip", "edge", "options", "report", "env", "game" } }
 GN.Auto = Auto
 local format, floor, sqrt, abs, min, max = string.format, math.floor, math.sqrt, math.abs, math.min, math.max
 local clock = GN.clock
@@ -4811,6 +4812,134 @@ def("env", "memory, tiles and frame rate", function(t)
   t.info("tiles decoded so far this session: %d in %.1f s", st.decodes, st.ms / 1000)
   t.check(n <= 24, "the tile cache is bounded", n .. " tiles")
   if GetFramerate then t.info("frame rate: %.0f fps", GetFramerate()) end
+end)
+
+-- game ---------------------------------------------------------------------------------------------------------------------------
+-- What only the client can show: how the addon list groups the data addons, what the preload loaded and how long each load held a frame, how long the
+-- slices of a long search are against the frame budget and how long the frames around them are, and what memory the addons hold. Run /gn auto game
+-- right after /reload, standing on the continent to be judged (the first test asks whether the preload loaded its data before anything else did).
+-- The frame times and the add-on list come from the client; the offline harness runs the slice and route checks and skips the rest.
+local DATA_ADDONS = { "GrandNavigator_Data_EK", "GrandNavigator_Data_KA", "GrandNavigator_Data_Gates", "GrandNavigator_Data_Atlas" }
+local function inClient() return GN.Global("GetFramerate") ~= nil end -- only the client has a frame rate; the harness steps frames by hand
+
+def("game", "the addon list: the data addons sit inside the Grand Navigator group and load on demand", function(t)
+  local ca = GN.Global("C_AddOns")
+  local get = (ca and ca.GetAddOnMetadata) or GN.Global("GetAddOnMetadata")
+  if not get then return t.skip("this client gives no add-on metadata") end
+  for _, name in ipairs(DATA_ADDONS) do
+    local ok, group = pcall(get, name, "Group") -- an add-on the client does not know may raise an error instead of answering nil
+    local _, lod = pcall(get, name, "LoadOnDemand")
+    local _, deps = pcall(get, name, "Dependencies")
+    t.check(ok and group == "GrandNavigator", name .. " is in the group GrandNavigator", tostring(group))
+    t.check(tostring(lod) == "1" and tostring(deps) == "GrandNavigator", name .. " loads on demand and needs the main addon", tostring(lod) .. ", " .. tostring(deps))
+  end
+  local _, mainGroup = pcall(get, "GrandNavigator", "Group")
+  local _, cat = pcall(get, "GrandNavigator", "Category")
+  t.check(mainGroup == nil and cat == "Grand Navigator", "the main addon is the head of the group (no group of its own, same category)", tostring(mainGroup) .. ", " .. tostring(cat))
+  t.info("The addon list itself (one Grand Navigator entry that folds out) is judged by eye: open the AddOns list at the character screen.")
+end)
+
+def("game", "the preload: the continent's data was loaded before a route asked for it, and no load held a frame for long", function(t)
+  local map = GN.PlayerWorld()
+  if not (map and GN.Mesh.Has(map)) then return t.skip("stand on Eastern Kingdoms or Kalimdor to check this") end
+  local PL = GN.Preload
+  local tried = GN.Mesh.MapTried(map)
+  if not PL.On() then
+    t.info("the preload is off: the data loads when the first route needs it")
+  elseif tried then
+    t.pass("the data of this continent was asked for before this test, by the preload")
+  elseif not inClient() then
+    t.info("the preload runs on entering the world, which the harness does not do")
+  else
+    t.warn("the data of this continent had not been loaded when the test began: the preload did not run, was cut short, or the run did not start right after a /reload")
+  end
+  local names = PL.Now(map)
+  if #names > 0 then t.info("loaded just now by this test (so it was missing): %s", table.concat(names, ", ")) end
+  local loads, worst, total = GN.prof.loads, 0, 0
+  local parts = {}
+  for _, l in ipairs(loads) do
+    total = total + l.ms
+    if l.ms > worst then worst = l.ms end
+    parts[#parts + 1] = format("%s %.0f ms", (l.name:gsub("^GrandNavigator_?", "")), l.ms)
+  end
+  if #loads == 0 then t.info("no data addon has loaded since the profile was reset by this run (the loads before it are in /gn status)") else
+    t.info("data addon loads in this run: %s (%.0f ms in all)", table.concat(parts, ", "), total)
+    if worst > 1500 then t.warn("one load held a frame for %.0f ms: that is a hitch (the loading screen hides it only when the preload does the loading)", worst) else t.pass("the longest data load held a frame for %.0f ms", worst) end
+  end
+  local n, polys = GN.Mesh.Loaded(map)
+  t.info("tiles in memory for this map: %d (%d polygons)", n, polys)
+  t.check(GN.Gates.Has(map), "the shortcut table has this continent")
+end)
+
+def("game", "a long search: the slices stay inside the frame budget and the frames around it stay near the idle frame", function(t)
+  local map = GN.PlayerWorld()
+  local c = map == 0 and CASES[9] or map == 1 and CASES[8] -- Chillwind Camp, or Orgrimmar to the Crossroads: the two longest recorded routes that are not walled in
+  if not c then return t.skip("stand on Eastern Kingdoms or Kalimdor: the route is chosen for the continent you are on") end
+  local frames = inClient()
+  local function sample(seconds, deltas, stop)
+    local last = GetTime()
+    local limit = last + seconds
+    t.wait(function()
+      local now = GetTime()
+      deltas[#deltas + 1] = (now - last) * 1000
+      last = now
+      return stop and stop() or (not stop and now >= limit)
+    end, seconds + 240)
+  end
+  local function stats(d)
+    if #d == 0 then return 0, 0, 0 end
+    local s, sum = {}, 0
+    for i, v in ipairs(d) do s[i] = v; sum = sum + v end
+    table.sort(s)
+    return sum / #s, s[max(1, floor(#s * 0.95))], s[#s]
+  end
+  GN.Preload.Now(map)
+  GN.Gates.Has(map)
+  local idle = {}
+  if frames then sample(2, idle) end
+  local res
+  local job = GN.API.Route({ map = map, x = c[3], y = c[4] }, { map = map, x = c[5], y = c[6] }, { log = false, audit = false }, function(r) res = r end)
+  local busy = {}
+  local t0 = clock()
+  if frames then sample(300, busy, function() return res ~= nil end) elseif not t.wait(function() return res ~= nil end, 600) then GN.Cancel(job) end
+  if not (res and res.ok) then return t.check(false, "the route is found", res and tostring(res.reason) or "no answer") end
+  local ms = clock() - t0
+  t.pass("the route %s is found: %.0f yd, %d steps, %.1f s of wall time", c[1], res.length, res.expansions or 0, ms / 1000)
+  t.near(res.length, c[7], 0.03, "length (yd)")
+  local cpu, nf, longest = job.cpu or 0, job.frames or 0, job.maxSlice or 0
+  t.info("the job ran %.0f ms of work in %d frames: %.2f ms a frame on average, the longest slice %.1f ms (budget %.1f ms)", cpu, nf, cpu / max(1, nf), longest, GN.budget)
+  local st = GN.Mesh.stats
+  if st.decodes > 0 then t.info("tiles decoded this session: %d, %.1f ms each on average (a decode is one slice and cannot be split)", st.decodes, st.ms / st.decodes) end
+  local worst = {}
+  for _, w in ipairs(GN.prof.worst) do if w.label ~= "test" and #worst < 4 then worst[#worst + 1] = format("%.1f ms in %s", w.ms, w.label) end end
+  if #worst > 0 then t.info("the longest slices since this run began, by phase (the test's own code left out): %s", table.concat(worst, "; ")) end
+  if longest <= 2 * GN.budget then t.pass("no slice of this search ran over twice the budget (%.1f ms)", longest)
+  elseif longest <= 33 then t.warn("a slice of this search ran %.1f ms, over twice the budget of %.1f ms (a frame that long is a visible hitch from about 33 ms)", longest, GN.budget)
+  else t.fail("a slice of this search ran %.1f ms: a visible hitch", longest) end
+  if nf > 0 then
+    local mean = cpu / nf
+    if mean <= GN.budget + 0.5 then t.pass("the average slice is %.2f ms", mean) else t.warn("the average slice is %.2f ms against a budget of %.1f ms", mean, GN.budget) end
+  end
+  if not frames then return t.info("frame times of the frames around the search are measured in the client") end
+  local im, ip95, imax = stats(idle)
+  local bm, bp95, bmax = stats(busy)
+  t.info("idle frames: %d, average %.1f ms, 95th percentile %.1f ms, longest %.1f ms", #idle, im, ip95, imax)
+  t.info("frames while the route was searched: %d, average %.1f ms, 95th percentile %.1f ms, longest %.1f ms", #busy, bm, bp95, bmax)
+  if bm <= im + GN.budget + 1 then t.pass("a frame with the search in it costs %.1f ms more than an idle one (allowed: the budget plus 1 ms)", max(0, bm - im))
+  else t.warn("a frame with the search in it costs %.1f ms more than an idle one (the budget is %.1f ms)", bm - im, GN.budget) end
+  if bmax >= 50 and bmax > imax + 30 then t.warn("one frame took %.0f ms while the route was searched (an idle frame took at most %.0f ms)", bmax, imax) else t.pass("no frame during the search took 50 ms or more beyond what an idle frame did") end
+end)
+
+def("game", "memory: Grand Navigator's addons together, after a full collect", function(t)
+  if not GN.AddonMemory then return t.skip("no memory function here") end
+  collectgarbage("collect")
+  local mb, list = GN.AddonMemory()
+  if not mb then return t.skip("the client gives no per-addon memory") end
+  local parts = {}
+  for i = 1, min(#list, 6) do parts[#parts + 1] = format("%s %.0f", (list[i][1]:gsub("^GrandNavigator_?", "")):gsub("^Data_", "D_"), list[i][2]) end
+  t.info("Grand Navigator's addons hold %.0f MB (MB by addon: %s)", mb, table.concat(parts, ", "))
+  t.info("the preload keeps the compressed tiles of the continent in memory; both continents loaded is the most there should be")
+  if mb > 200 then t.warn("%.0f MB is more than both continents and every table together should need (about 200 MB)", mb) else t.pass("%.0f MB is under 200 MB, the most both continents and every table should need", mb) end
 end)
 
 -- Running ------------------------------------------------------------------------------------------------------------------------
