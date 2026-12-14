@@ -274,6 +274,8 @@ local function findOnce(map, from, to, opts)
   local hf = opts.hfun
   local function H(x, y) if hf then return hf(x, y) end return sqrt((x - gx) ^ 2 + (y - gy) ^ 2) * hw end
   local allow = opts.allow -- optional set of tile indices the search may enter (Coarse.Corridor)
+  local optBan, optCliffs, optNoWater, optStrict = opts.ban, opts.cliffs, opts.noWater, opts.strictSteep -- (read once: the neighbour loop asks for them at every edge)
+  local midEdge = opts.midEdge or Search.midEdge
   local ceil = opts.ceil -- optional: a state whose cost so far plus the straight way on to the goal is over this is not entered (see findImpl's ceilFor)
   local Roads = GN.Roads
   local style = STYLES[Search.StyleName(opts.style)]
@@ -324,12 +326,15 @@ local function findOnce(map, from, to, opts)
       touch(t)
       local kx, ky = ax[key], ay[key]
       if opts.nearest then local dn = (kx - gx) ^ 2 + (ky - gy) ^ 2; if dn < nearD then nearD, nearKey = dn, key end end
-      local water = Mesh.Water(t, p)
+      local pa = t.pa -- (the polygon's flags: 4 is steep, 8 and over is water; Mesh.Steep and Mesh.Water read them the same way)
+      local flags = pa[p]
+      local water = flags >= 8
+      local steepU = flags % 8 >= 4
       local wf = water and swim or 1
-      if not water and Mesh.Hard(t, p) then wf = wf * hardCost end
+      if not water and (steepU or Mesh.Hard(t, p)) then wf = wf * hardCost end
       local goal = goalSet[gid]
       -- a goal on a steep polygon is only reachable from above: walking up inside it is the slope the client refuses
-      if goal and Mesh.Steep(t, p) then
+      if goal and steepU then
         if not climb then
           if Mesh.Height(t, p, goal.x, goal.y) > az[key] + 0.01 then goal = nil end
         else
@@ -341,10 +346,10 @@ local function findOnce(map, from, to, opts)
         local total = gv + sqrt((kx - goal.x) ^ 2 + (ky - goal.y) ^ 2) * wf + (goal.pen or 0)
         if total < bestTotal then bestTotal, bestKey, bestGoal = total, key, goal end
       end
-      local steepU = Mesh.Steep(t, p)
       -- on a steep polygon, going down only: an edge point can only be refused when the polygon reaches above the state's height
       local reachesUp = steepU and not climb and Mesh.Plane(t, p)[7] > az[key] + 0.01
       local curRun -- the height where the run of hard polygons this state is in began (found once, when a neighbour needs it)
+      local hK -- the height of the state's own point on its polygon (found once, when a neighbour needs it)
       local ls, nb, ea, eb, xpt, vx, vy, vz = t.ls, t.nb, t.ea, t.eb, t.xp, t.vx, t.vy, t.vz
       local tIdx = t.idx
       for k = ls[p], ls[p + 1] - 1 do
@@ -365,7 +370,7 @@ local function findOnce(map, from, to, opts)
         local dx, dy = gx - kx, gy - ky
         local den = dx * ey - dy * ex
         local u = 0.5
-        if abs(den) > 1e-9 and not (opts.midEdge or Search.midEdge) then
+        if abs(den) > 1e-9 and not midEdge then
           u = ((x1 - kx) * dy - (y1 - ky) * dx) / den
           if u < 0.1 then u = 0.1 elseif u > 0.9 then u = 0.9 end
         end
@@ -373,25 +378,35 @@ local function findOnce(map, from, to, opts)
         -- height at that point: along the edge the polygons agree, so it is the interpolation of the end heights (nil when the ends are not vertices)
         local zEdge = z1 and ex * ex + ey * ey > 1 and (z1 + (z2 - z1) * u) or nil -- (a sliver edge under a yard long: the polygon's own height decides)
         local blocked = false
-        if reachesUp and (zEdge or Mesh.Height(t, p, mx, my)) > az[key] + 0.01 then blocked = true end
+        local zM = zEdge -- the height at the cost point: the edge's own, else the polygon's there (found once)
+        if not zM and (reachesUp or (steepU and climb)) then zM = Mesh.Height(t, p, mx, my) end
+        if reachesUp and zM > az[key] + 0.01 then blocked = true end
         if steepU and climb then
-          local rise = (zEdge or Mesh.Height(t, p, mx, my)) - Mesh.Height(t, p, kx, ky)
+          if not hK then hK = Mesh.Height(t, p, kx, ky) end
+          local rise = zM - hK
           if rise > 0.05 and rise > sqrt((mx - kx) ^ 2 + (my - ky) ^ 2) * MAX_CLIMB_SLOPE then blocked = true end
         end
         if not blocked then
           local tw, pw
           local widx = floor(w / 65536)
-          if (not allow or allow[widx]) and not (opts.ban and opts.ban[w]) then tw, pw = Mesh.Of(map, w) end
+          if (not allow or allow[widx]) and not (optBan and optBan[w]) then tw, pw = Mesh.Of(map, w) end
           if tw then
-            touch(tw)
+            if not pinnedSet[tw.idx] then touch(tw) end
+            local flagsW = tw.pa[pw]
+            local steepNb = flagsW % 8 >= 4
             -- the same edge point seen from the neighbour: the same height inside this tile (across a tile border the two tiles' own vertices decide)
             local zW = widx == tIdx and zEdge or nil
             -- A run of steep polygons (50 degrees and more; ground of 40 to 50 degrees is walkable and only costs HARD_COST) may rise or fall steepLimit in all. The height of the neighbour is only worked out when its vertices do not already
             -- lie within that distance of the run's start (the height at the shared edge cannot be outside them); a run's start height is found when
             -- the next state needs it, not when the run is entered.
             local runZ, tooLong
-            if steepU and Mesh.Steep(tw, pw) then
-              if not curRun then curRun = rz[key] or Mesh.Height(t, p, kx, ky) end
+            if steepU and steepNb then
+              if not curRun then
+                if rz[key] then curRun = rz[key] else
+                  if not hK then hK = Mesh.Height(t, p, kx, ky) end
+                  curRun = hK
+                end
+              end
               runZ = curRun
               local plw = Mesh.Plane(tw, pw)
               if plw[6] < runZ - steepLimit or plw[7] > runZ + steepLimit then
@@ -400,16 +415,16 @@ local function findOnce(map, from, to, opts)
             end
             -- A steep polygon that itself spans more height than the limit is no ramp whatever the height of the edge it is entered by (the run check above only
             -- sees the heights of the edges, so one big steep polygon was a free climb of any height: Stranglethorn Cape, 7 yd up a 45 to 50 degree face that cannot be walked)
-            if climb and opts.strictSteep and not tooLong and Mesh.Steep(tw, pw) then
+            if climb and optStrict and not tooLong and steepNb then
               local plw = Mesh.Plane(tw, pw)
               if plw[7] - plw[6] > steepLimit then tooLong = true end
             end
-            if not tooLong and not (opts.noWater and Mesh.Water(tw, pw)) and (opts.cliffs or not Mesh.Cliff(tw, pw)) then
-              local steepW = Mesh.Steep(tw, pw) and not climb
+            if not tooLong and not (optNoWater and flagsW >= 8) and (optCliffs or not Mesh.Cliff(tw, pw)) then
+              local steepW = steepNb and not climb
               local z = steepW and (zW or Mesh.Height(tw, pw, mx, my)) or nil
               local wl = wf
               local climbing = false -- a climb of steep ground (not the road premium, which also changes the cost of a yard)
-              if climb and steepU and (zEdge or Mesh.Height(t, p, mx, my)) > Mesh.Height(t, p, kx, ky) + 0.05 then wl, climbing = wf * climb, true end
+              if climb and steepU and zM > hK + 0.05 then wl, climbing = wf * climb, true end
               if roadOn and not water then wl = wl * Roads.Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5, detour) end
               local nd = gv + sqrt((kx - mx) ^ 2 + (ky - my) ^ 2) * wl
               local wk = stateKey(w, z, steepW)

@@ -479,11 +479,11 @@ end
 
 -- Geometry ------------------------------------------------------------------------------------------------------------
 
-function Mesh.Steep(t, p) return floor(t.pa[p] / 4) % 2 == 1 end
+function Mesh.Steep(t, p) return t.pa[p] % 8 >= 4 end
 -- Hard ground: steep polygons and anything of 40 degrees or more. A hillside of it that rises or falls more than a few yards is not a way anyone walks.
 Mesh.HARD_SLOPE = 0.84
 function Mesh.Hard(t, p)
-  if floor(t.pa[p] / 4) % 2 == 1 then return true end
+  if t.pa[p] % 8 >= 4 then return true end
   local pl = Mesh.Plane(t, p)
   return pl[4] * pl[4] + pl[5] * pl[5] >= Mesh.HARD_SLOPE ^ 2
 end

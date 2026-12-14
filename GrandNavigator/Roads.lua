@@ -49,10 +49,12 @@ end
 function Roads.Has(map) return (GN.RoadData ~= nil and GN.RoadData[map] ~= nil) or (GN.TrailData ~= nil and GN.TrailData[map] ~= nil) end
 
 function Roads.At(map, x, y)
-  local roads, trails = GN.RoadData and GN.RoadData[map], GN.TrailData and GN.TrailData[map]
+  local rd, td = GN.RoadData, GN.TrailData
+  local roads, trails = rd and rd[map], td and td[map]
   if not (roads or trails) then return nil end
   local fx, fy = x / T, y / T
-  local r, c = 31 - floor(fx), 31 - floor(fy)
+  local fxi, fyi = floor(fx), floor(fy)
+  local r, c = 31 - fxi, 31 - fyi
   local key
   if r >= -512 and r < 512 and c >= -512 and c < 512 then
     local ki = (r + 512) * 1024 + c + 512
@@ -61,8 +63,8 @@ function Roads.At(map, x, y)
   else
     key = r .. "_" .. c
   end
-  local a = floor((1 - (fx - floor(fx))) * 128)
-  local b = floor((1 - (fy - floor(fy))) * 128)
+  local a = floor((1 - (fx - fxi)) * 128)
+  local b = floor((1 - (fy - fyi)) * 128)
   if a > 127 then a = 127 end
   if b > 127 then b = 127 end
   local at = a * 128 + b + 1
