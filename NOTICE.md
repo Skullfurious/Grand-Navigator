@@ -28,7 +28,7 @@ The `GrandNavigator_Data_*` addons and three data files in `GrandNavigator` are 
 | Shortest Path Forever | Navigation data recipe, transport timetables, the list of road textures | GPL-3.0-or-later |
 | Polestar | The walked-trail layer behind `TrailData.lua`, the reviewed list of road textures | GPL-3.0-only |
 | InFlight | Flight durations | MIT |
-| CMaNGOS and classic-db | Transport timetables, creature spawn positions | GPL-2.0-or-later as published by those projects; confirm before release |
+| CMaNGOS and classic-db | Transport timetables, creature spawn positions | GPL-2.0 (CMaNGOS), GPL-3.0 (classic-db) |
 
 Because GPL-licensed sources feed the data and the generation recipe, Grand Navigator and its data are released under the GPL-3.0-or-later. Each source's copyright stays with its authors.
 
@@ -36,4 +36,4 @@ Because GPL-licensed sources feed the data and the generation recipe, Grand Navi
 
 OpenMap is an optional dependency. When present, Grand Navigator draws on OpenMap's stitched map through its public `OpenMapAPI`. No OpenMap code is included here.
 
-QuestieDB (GPL-3.0) is read at run time, when installed, through its public library `LibQuestieDB` for quest, NPC and service places. FlareUI (MIT) party tiles, when present, carry the party arrows. No code of either is included here.
+FlareUI (MIT) party tiles, when present, carry the party arrows. No FlareUI code is included here.
