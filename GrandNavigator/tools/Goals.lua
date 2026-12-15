@@ -1,10 +1,9 @@
 -- Grand Navigator goals: where a route can be asked to go besides the map pin and the bar.
---   /gn way [zone] x y [title]   a place by zone name and map coordinates, the way TomTom's /way takes them
+--   /gn way [zone] x y [title]   a place by zone name and map coordinates, in the common /way form
 --   /gn corpse                   your corpse, with an automatic route when you release as a ghost
 --   /gn arrive [yards]           how close counts as arrived (5 to 50)
 --   /gn tolerance [yards]        how far off the drawn line before the route is planned again (5 to 100)
 -- Nothing in here searches: every goal ends in Nav.GoTo, so it is planned, followed and repaired like a pin is.
--- The idea of a /way command and a corpse route follows what Shortest Path Forever and PathLab offer; the code is written for this add-on.
 
 local GN = GrandNavigator
 local Nav = GN.Nav
@@ -327,7 +326,7 @@ function Goals.DefaultRadarKey()
 end
 GN.On("PLAYER_LOGIN", function() Goals.DefaultRadarKey() end)
 
--- /way for those who have no other add-on using it (TomTom keeps its own).
+-- /way for those who have no other add-on using it (an add-on that already owns it keeps it).
 GN.On("PLAYER_LOGIN", function()
   if SlashCmdList and not SlashCmdList["GRANDNAVIGATORWAY"] then
     local taken = false

@@ -24,7 +24,7 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 
 ## Fixed rules
 
-1. Change only addons the user created. Other addons in the AddOns folder (OpenMap, Questie, ShortestPathForever, Pathlab and others) are read, never modified.
+1. Change only addons the user created. Other addons in the AddOns folder (OpenMap, Questie, ShortestPathForever and others) are read, never modified.
 2. Never write into the game folder. If a task needs files from it, copy what the task needs to a temporary folder, work there, delete the copies afterwards, and say that you did.
 3. Generated data is never edited by hand. Change the generator (the maintainer's offline tooling, kept outside this repository), regenerate, and keep the build number and recipe hash in the header.
 4. Do not push, tag or publish a release unless the user asks.

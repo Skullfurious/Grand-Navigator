@@ -1,4 +1,4 @@
--- Grand Navigator radar: a see-through map laid over the game view and kept centred on you, in the manner of Path of Exile's overlay map. It draws lines and fills: solid
+-- Grand Navigator radar: a see-through map laid over the game view and kept centred on you. It draws lines and fills: solid
 -- ground you cannot walk (the buildings, the water's edge), the walls of the buildings you can be stopped by (doorways are gaps in them), the walls of other floors, the edge of
 -- the ground you cannot walk (a cliff, the water), the contour lines of the terrain and of the street surface. Each layer is a setting with its own opacity, 0 being off.
 -- Your route is drawn over them, and an arrow marks you in the middle. North is up. Nothing in it can be clicked: the mouse goes through to the game. With the radar key held,
@@ -22,7 +22,6 @@
 -- a layer on or off, line widths) are applied after they have stopped changing for Radar.SETTLE seconds, so a slider can be dragged and watched. Nothing depends on the
 -- height of the player. Saved in GrandNavigatorDB.opts: radar, radarScale, radarAlpha, radarSize, radarFill, radarWalls, radarFloors, radarContours, radarStreets,
 -- radarWallWidth, radarLineWidth, radarDrag, radarFade, radarShatter, radarMark, radarAt; defaults are not saved.
--- The idea follows Path of Exile's overlay map; the code is written for this add-on.
 
 local GN = GrandNavigator
 local sqrt, floor, ceil, abs, min, max, exp = math.sqrt, math.floor, math.ceil, math.abs, math.min, math.max, math.exp

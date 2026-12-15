@@ -6,7 +6,6 @@
 -- Everything is read from QuestieDB (tools/QuestieData.lua) while the game runs and kept in memory only. The NPCs of the player's continent are read once, in
 -- slices over some frames, into a grid of 128 yard cells; what is near the player is then looked up in a few cells, so asking again and again costs little.
 -- Which quests count as available is worked out for the NPCs near the player only, and again when the quest log or the level changes.
--- The idea of showing these places follows Questie and Shortest Path Forever; the code is written for this add-on.
 
 local GN = GrandNavigator
 local QDB, Quest, Services = GN.QDB, GN.Quest, GN.Services

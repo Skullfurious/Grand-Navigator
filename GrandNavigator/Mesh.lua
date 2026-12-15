@@ -750,8 +750,8 @@ end
 -- Closed pockets ----------------------------------------------------------------------------------------------------------------
 -- Walking on level ground (steep and cliff polygons, which can only be gone down, are not crossed) joins most polygons into one huge network.
 -- A polygon whose walkable patch runs out below POCKET_CAP polygons is in a closed pocket: ground a player gets to only by falling or sliding
--- down, such as the flat terrain under the Stormwind city floor, or a roof nobody can climb to. The precomputed data contains these surfaces (PathLab's
--- data does too and tells them apart with its "main" and "down" ground lists); a start or goal on one is a worse guess than any open layer.
+-- down, such as the flat terrain under the Stormwind city floor, or a roof nobody can climb to. The precomputed data contains these surfaces;
+-- a start or goal on one is a worse guess than any open layer.
 Mesh.POCKET_CAP = 6000
 local pockets = {}
 local enclosed = {} -- map -> gid -> set of the enclosed patch's polygons, or false

@@ -485,8 +485,8 @@ local function DrawWorld(map)
   SetLevel(world, WorldLevel(wm, canvas))
   -- A point's canvas position, even far outside the map (a flight leg or a long route runs past the shown zone); nil only when it has
   -- no position on this map at all. Segments are clipped to a box instead of being dropped when one end is outside. On OpenMap's stitched
-  -- map the view shows far beyond the canvas rectangle (the map's own is only the host map), so the box is 1000 canvas widths each way
-  -- (the same as Pathlab's); on the client's map it is the canvas and 20% more.
+  -- map the view shows far beyond the canvas rectangle (the map's own is only the host map), so the box is 1000 canvas widths each way;
+  -- on the client's map it is the canvas and 20% more.
   local stitched = OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched() and true or false
   local over = stitched and 1000 or 0.2
   local hw, hh = cw * (0.5 + over), ch * (0.5 + over)

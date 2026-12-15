@@ -293,7 +293,7 @@ end)
 check("addons and data", function()
   local map = GN.PlayerWorld()
   local loaded = function(n) return (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(n)) or (IsAddOnLoaded and IsAddOnLoaded(n)) end
-  info("other addons", format("OpenMap %s, CHUD %s, Pathlab %s, ShortestPathForever %s", tostring(loaded("OpenMap")), tostring(loaded("CHUD")), tostring(loaded("Pathlab")), tostring(loaded("ShortestPathForever"))))
+  info("other addons", format("OpenMap %s, CHUD %s, ShortestPathForever %s", tostring(loaded("OpenMap")), tostring(loaded("CHUD")), tostring(loaded("ShortestPathForever"))))
   if Mesh.Has(0) then
     local info0 = Mesh.Info(0)
     local n = 0
@@ -708,60 +708,6 @@ function Debug.RouteInfo(note)
       rec.route = { length = route.length and r1(route.length), points = cp, audit = route.audit and { samples = route.audit.samples, off = route.audit.off } or nil }
     else
       L("no route on screen")
-    end
-    -- PathLab's line to the same goal (PathlabAPI.GetLine, read-only), compared point by point with ours
-    if PathlabAPI and PathlabAPI.GetLine then
-      local okp, pl = pcall(PathlabAPI.GetLine)
-      if okp and pl and pl.map == map then
-        local ours = GN.lastRoute and GN.lastRoute.points or {}
-        local function segDist(px, py, ax, ay, bx, by)
-          local dx, dy = bx - ax, by - ay
-          local l2 = dx * dx + dy * dy
-          local u = l2 > 0 and ((px - ax) * dx + (py - ay) * dy) / l2 or 0
-          if u < 0 then u = 0 elseif u > 1 then u = 1 end
-          local qx, qy = ax + dx * u, ay + dy * u
-          return sqrt((px - qx) ^ 2 + (py - qy) ^ 2)
-        end
-        local function toLine(px, py, xs, ys, n)
-          local best = math.huge
-          for i = 1, n - 1 do
-            local d = segDist(px, py, xs[i], ys[i], xs[i + 1], ys[i + 1])
-            if d < best then best = d end
-          end
-          return n == 1 and sqrt((px - xs[1]) ^ 2 + (py - ys[1]) ^ 2) or best
-        end
-        local ox, oy = {}, {}
-        for i, q in ipairs(ours) do ox[i], oy[i] = q.x, q.y end
-        L("PathLab line: %d points, %.0f yd to go%s%s (ours: %s yd, %d points)", pl.n, pl.length, pl.stale and ", stale" or "", "", route and route.length and format("%.0f", route.length) or "none", #ours)
-        local plmax, plsum, ourmax, oursum = 0, 0, 0, 0
-        if #ours > 0 then
-          for i = 1, pl.n do local d = toLine(pl.x[i], pl.y[i], ox, oy, #ours) plsum = plsum + d if d > plmax then plmax = d end end
-          for i = 1, #ours do local d = toLine(ox[i], oy[i], pl.x, pl.y, pl.n) oursum = oursum + d if d > ourmax then ourmax = d end end
-          L("distance of PathLab's points from our line: max %.1f yd, mean %.1f; of our points from PathLab's line: max %.1f yd, mean %.1f", plmax, plsum / pl.n, ourmax, oursum / #ours)
-        end
-        L("PathLab points (index, map coordinates | world x y | tile triangle | our polygons under it: z, W water, S steep, C cliff | off our line):")
-        local plp = {}
-        for i = 1, pl.n do
-          local flags = {}
-          if Mesh.Has(map) then
-            for _, c in ipairs(Mesh.Candidates(map, pl.x[i], pl.y[i], nil, 0.3)) do
-              local t, pp = Mesh.Of(map, c.gid)
-              flags[#flags + 1] = format("%.1f%s%s%s", c.z, t and Mesh.Water(t, pp) and "W" or "", t and Mesh.Steep(t, pp) and "S" or "", t and Mesh.Cliff(t, pp) and "C" or "")
-            end
-          end
-          local off = #ours > 0 and toLine(pl.x[i], pl.y[i], ox, oy, #ours) or 0
-          plp[i] = { r1(pl.x[i]), r1(pl.y[i]), pl.tile[i] or false, pl.triangle[i] or false }
-          L("  %d  map %s | world %.1f  %.1f | %s %s | %s | %.1f", i, GN.Zone(map, pl.x[i], pl.y[i]) or "?", pl.x[i], pl.y[i], tostring(pl.tile[i]), tostring(pl.triangle[i]), #flags > 0 and table.concat(flags, "/") or "NO MESH", off)
-          if i % 8 == 0 then GN.Slice() end
-        end
-        rec.pathlab = { length = r1(pl.length), n = pl.n, points = plp, maxFromOurs = r1(plmax), maxOursFrom = r1(ourmax) }
-      else
-        L("PathLab line: %s", okp and (pl and "for another map" or "none (PathLab has no route right now)") or "error: " .. tostring(pl))
-      end
-    elseif PathlabAPI then
-      L("PathLab line: not available (PathLab's Way.lua is the old one; /reload loads the new one)")
-    else
-      L("PathLab line: PathLab is not loaded")
     end
     rec.layerHistory = Overlay.WhyText(25)
     L("overlay layer history (what drew or removed each layer, newest last):")

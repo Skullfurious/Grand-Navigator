@@ -676,7 +676,7 @@ end)
 def("engine", "a route leaves toward its goal when the straight way is walkable (Azurelode Mine to Southshore)", function(t)
   -- Hillsbrad (-985.4, 61.5) to the Southshore quest (-845.7, -580.1): 657 yd in a line. The search put the cost point of each shared edge where the line to the goal
   -- crosses it, which leans toward a few big polygons: the route left 90 degrees off the goal (north, to the road) and then turned east, 719 yd (745 fastest),
-  -- while Polestar, SPF and PathLab walk the line in 678 to 734. A cheap search is now run with the edge's middle as well and the cheaper line stands (687 yd).
+  -- while other route engines walk the line in 678 to 734. A cheap search is now run with the edge's middle as well and the cheaper line stands (687 yd).
   local from, to = { x = -985.37, y = 61.5 }, { x = -845.65, y = -580.05 }
   local straight = sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2)
   local want = math.atan2(to.y - from.y, to.x - from.x)
@@ -702,7 +702,7 @@ end)
 
 def("engine", "a gap in the precomputed mesh that other engines walk across is bridged (Felwood corpse route)", function(t)
   -- Kalimdor (6087.6, -1288.7) to (7016.1, -2111.5): 1241 yd in a line. The mesh has no polygon across an 11 yd stretch at (6097, -1310): the route was 1923 yd
-  -- round it, PathLab's 1399. Bridges.lua lays a thin polygon across gaps like it.
+  -- round it, against 1399 straight across. Bridges.lua lays a thin polygon across gaps like it.
   local from, to = { x = 6087.6, y = -1288.7 }, { x = 7016.1, y = -2111.5 }
   local r = GN.Search.Find(1, from, to, {})
   if not t.check(r.ok, "the route comes back", (not r.ok) and tostring(r.reason) or nil) then return end
@@ -728,7 +728,7 @@ def("engine", "a route up a steep face is marked as risky, and a walkable one is
 end)
 
 def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh to the Gnomeregan quest)", function(t)
-  -- (-5151.7, -148) to (-4925.5, 827.9): 1002 yd in a line. Polestar, SPF and PathLab walk it in 1274 to 1326 yd over hills of 40 to 50 degrees that rise 15 to
+  -- (-5151.7, -148) to (-4925.5, 827.9): 1002 yd in a line. other route engines walk it in 1274 to 1326 yd over hills of 40 to 50 degrees that rise 15 to
   -- 25 yd in a run. The run limit (STEEP_LOOSE, 20 yd) was applied to every polygon of 40 degrees or more, so every way over them was banned: the route was
   -- 3250 yd round by the west coast (12 s offline) and in game the search ran out of steps and ended 250 yd short, after 450000 steps and 1 GB of tiles.
   -- The limit belongs to polygons of 50 degrees and more (the client's walkable limit); 40 to 50 degrees only costs HARD_COST.

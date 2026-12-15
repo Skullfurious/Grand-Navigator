@@ -7,7 +7,6 @@
 --   /gn quest source auto | native | questie      where the place comes from
 -- Any other goal wins: a pin, /gn way, /gn go, a corpse. When that goal ends, the focused quest takes over again. Stopping a quest route yourself, or
 -- arriving, ends it until the quest changes (an objective done, the quest complete) or you focus another.
--- The idea follows Shortest Path Forever's "route to the focused quest"; the code is written for this add-on.
 
 local GN = GrandNavigator
 local Nav, QDB = GN.Nav, GN.QDB

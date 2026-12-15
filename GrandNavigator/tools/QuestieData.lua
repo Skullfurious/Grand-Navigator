@@ -3,7 +3,6 @@
 -- QuestieDB that is missing, still starting or not the version this was written for gives nil and a reason instead of an error.
 -- Spawns are listed by area id with coordinates in percent of the area's map; the area is turned into a map the game knows with QuestieDB's own tables
 -- (areaIdToUiMapId and subZoneToParentZone, each with its override), as Shortest Path Forever reads them, and the point into the world with GN.World.
--- The way of reading follows Shortest Path Forever's NearbyQuestie; the code is written for this add-on.
 
 local GN = GrandNavigator
 local QDB = {}

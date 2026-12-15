@@ -4,7 +4,6 @@
 --   /gn near blacksmithing                                                                             a word alone looks through every service
 -- The places come from QuestieDB (tools/QuestieData.lua), so this needs QuestieDB installed; each NPC's service flags and spawns are read while the game runs
 -- and the list is kept only in memory (it is built in slices over some frames the first time, about a second of game time). Your faction decides which NPCs count.
--- The idea of finding services through QuestieDB follows Shortest Path Forever's nearby search; the code is written for this add-on.
 
 local GN = GrandNavigator
 local Nav, QDB = GN.Nav, GN.QDB
