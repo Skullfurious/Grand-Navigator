@@ -1,31 +1,24 @@
--- Grand Navigator test mode: build a path by placing waypoints, route through them, audit it, see every point on the maps.
+-- Grand Navigator waypoint path: build a path by adding waypoints where you stand or at coordinates, route through them, audit it, see every point on the maps.
 --
--- With test mode on, Ctrl+Shift+Left-click places a waypoint:
---   * on the minimap and on the world map (also OpenMap's stitched map): the point under the cursor, found by inverting exactly what
---     the overlay draws, so the dot appears under the cursor;
---   * in the 3D world: the client has no call that turns a cursor position into a terrain position, so the waypoint goes where you
---     stand (or where the mouseover unit stands, when the client reports a position for it).
 -- A waypoint is snapped onto the mesh. Where several layers stack at that spot (bridge over road, floors of a building) the layer
--- nearest the previous waypoint (or your floor) is taken; clicking the same spot again steps to the next layer.
+-- nearest the previous waypoint (or your floor) is taken; adding at the same spot again steps to the next layer.
 -- The waypoints are drawn as blue numbered dots joined by thin straight lines (what a naive router would walk). The engine's route
 -- between each pair is drawn over them in green, audited and written to the saved log, so a test path can be checked offline.
+-- The route options (cliffs, drops, noWater) set on the bar live here too, and the router reads them.
 
 local GN = GrandNavigator
 local Test, Overlay, Mesh, Floor, Audit = {}, GN.Overlay, GN.Mesh, GN.Floor, GN.Audit
 GN.Test = Test
 local sqrt, floor, abs, huge = math.sqrt, math.floor, math.abs, math.huge
 
-Test.on = false
 Test.wps = {}     -- { map, x, y, z, layer, layers, src, kind = "wp", label }
 Test.opts = { cliffs = false, drops = true, noWater = false }
-Test.stats = { mini = 0, world = 0, world3d = 0, accepted = 0, rejected = 0, ignored = 0 }
-Test.hooks = { mini = false, world = false, world3d = false, globalEvent = false }
+Test.stats = { accepted = 0, rejected = 0 }
 Test.last = nil   -- last combined route { points, length, length3d, segs }
 
-local SNAP = 2.5      -- yards a click may miss the mesh by and still be snapped onto it
-local CYCLE = 2.5     -- a second click this close to the last waypoint steps its layer
+local SNAP = 2.5      -- yards a point may miss the mesh by and still be snapped onto it
+local CYCLE = 2.5     -- a second add this close to the last waypoint steps its layer
 local ISLAND = 100    -- polygons: a layer whose connected mesh is smaller than this is an isolated patch
-local DRAG = 8        -- pixels the cursor may travel between press and release for it to count as a click
 
 local P = function(...) GN.Print(...) end
 local function dbg(tag, fmt, ...)
@@ -39,7 +32,7 @@ local function saveState()
   local pts = {}
   for i, w in ipairs(Test.wps) do pts[i] = { x = w.x, y = w.y, z = w.z, layer = w.layer, layers = w.layers, src = w.src, size = w.size } end
   db.opts.draft = { map = Test.wps[1] and Test.wps[1].map, points = pts }
-  db.opts.test = { on = Test.on, cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater, dropsOn = true }
+  db.opts.test = { cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater, dropsOn = true }
 end
 
 local function label(w, i)
@@ -214,7 +207,7 @@ local function component(map, gid, limit)
   return #q
 end
 
--- Places a waypoint at (x, y) on map. src: "mini" | "world" | "world3d" | "here" | "cmd".
+-- Places a waypoint at (x, y) on map. src: "here" | "cmd". mode: "a" (first), "b" (last) or nil (append). Returns nothing; reports in chat.
 function Test.Place(map, x, y, src, mode)
   GN.Run(function()
     if not Mesh.Has(map) then
@@ -229,7 +222,7 @@ function Test.Place(map, x, y, src, mode)
     local cands = Mesh.Candidates(map, x, y, nil, SNAP)
     if #cands == 0 then
       Test.stats.rejected = Test.stats.rejected + 1
-      dbg("click", "%s %.1f,%.1f rejected: no mesh within %.1f yd", src, x, y, SNAP)
+      dbg("wp", "%s %.1f,%.1f rejected: no mesh within %.1f yd", src, x, y, SNAP)
       return P("no walkable mesh within %.1f yd of %.1f, %.1f: not placed (is that spot covered by the data? /gn mesh shows it)", SNAP, x, y)
     end
     local layers = Mesh.Layers(cands)
@@ -298,11 +291,11 @@ function Test.Place(map, x, y, src, mode)
         local r = routes[i]
         sizes[i] = format("L%d z %.0f%s%s", i, l.z, l.size < ISLAND and " (isolated)" or "", r == false and ", no route from waypoint " .. (at - 1) or (r and format(", %.0f yd from waypoint %d", r, at - 1) or ""))
       end
-      P("waypoint %d: %.1f, %.1f z %.1f  layer %d of %d%s (%s; click the same spot again for the next layer)", at, w.x, w.y, w.z, idx, #layers, moved, table.concat(sizes, ", "))
+      P("waypoint %d: %.1f, %.1f z %.1f  layer %d of %d%s (%s; add at the same spot again for the next layer)", at, w.x, w.y, w.z, idx, #layers, moved, table.concat(sizes, ", "))
     else
       P("waypoint %d: %.1f, %.1f z %.1f%s", at, w.x, w.y, w.z, moved)
     end
-    dbg("wp", "%d %s click %.1f,%.1f -> %.1f,%.1f z %.1f layer %d/%d d %.2f component %d", at, src, x, y, w.x, w.y, w.z, idx, #layers, best.d, layer.size)
+    dbg("wp", "%d %s %.1f,%.1f -> %.1f,%.1f z %.1f layer %d/%d d %.2f component %d", at, src, x, y, w.x, w.y, w.z, idx, #layers, best.d, layer.size)
   end, function(ok, err) if not ok then P("waypoint error: %s", tostring(err)) end end)
 end
 
@@ -393,115 +386,6 @@ function Test.Load(name)
   P("loaded '%s' (%d waypoints)", name, #Test.wps)
 end
 
--- Click capture ------------------------------------------------------------------------------------------------------------------
-local lastClick, downAt = 0, nil
-
-local function mouseoverWorld()
-  if not (UnitExists and UnitExists("mouseover") and UnitPosition) then return nil end
-  local pa, pb = UnitPosition("player")
-  local ma, mb = UnitPosition("mouseover")
-  local map, wx, wy = GN.PlayerWorld()
-  if not (map and type(pa) == "number" and type(pb) == "number" and type(ma) == "number" and type(mb) == "number") then return nil end
-  -- UnitPosition's axis order is checked against the map-derived position (they have disagreed before)
-  local same = abs(pa - wx) + abs(pb - wy)
-  local swapped = abs(pb - wx) + abs(pa - wy)
-  if same > 60 and swapped > 60 then return nil end
-  if same <= swapped then return map, wx + (ma - pa), wy + (mb - pb) end
-  return map, wx + (mb - pb), wy + (ma - pa)
-end
-
-function Test.OnClick(surface, button)
-  if button ~= "LeftButton" or not (IsControlKeyDown() and IsShiftKeyDown()) or IsAltKeyDown() then return end
-  local now = GetTime()
-  if now - lastClick < 0.25 then return end
-  lastClick = now
-  if downAt then
-    local cx, cy = GetCursorPosition()
-    if abs(cx - downAt[1]) + abs(cy - downAt[2]) > DRAG * (UIParent and UIParent:GetEffectiveScale() or 1) then
-      Test.stats.ignored = Test.stats.ignored + 1
-      return dbg("click", "%s ignored: dragged", surface)
-    end
-  end
-  Test.stats[surface] = (Test.stats[surface] or 0) + 1
-  if surface == "world3d" then return P("route: click the minimap or a map to choose a destination (the 3D view cannot aim)") end
-  local map, x, y
-  if surface == "mini" then
-    map, x, y = Overlay.MiniCursor()
-  elseif surface == "world" then
-    map, x, y = Overlay.WorldCursor()
-  else
-    map, x, y = mouseoverWorld()
-    if not map then map, x, y = GN.PlayerWorld() end
-    if not map then x = "no player position" end
-  end
-  if not map then
-    Test.stats.rejected = Test.stats.rejected + 1
-    dbg("click", "%s no point: %s", surface, tostring(x))
-    return P("click not used: %s", tostring(x))
-  end
-  dbg("click", "%s -> map %s %.1f, %.1f", surface, tostring(map), x, y)
-  GN.Log("click", { surface = surface, map = map, x = floor(x), y = floor(y), uiMap = WorldMapFrame and WorldMapFrame.GetMapID and WorldMapFrame:GetMapID() or nil, zone = GN.Zone(map, x, y) })
-  -- every Ctrl+Shift+click starts a new route from where you stand (the 3D view cannot aim, so only the maps set a destination)
-  if surface == "world3d" then return P("route: click the minimap or a map to choose a destination (the 3D view cannot aim)") end
-  return GN.Nav.GoTo(map, x, y, nil, "click")
-end
-
-local function focusIsWorld()
-  local f
-  if GetMouseFoci then local t = GetMouseFoci(); f = t and t[1] elseif GetMouseFocus then f = GetMouseFocus() end
-  return f ~= nil and f == WorldFrame
-end
-
-local function surfaceUnderMouse()
-  local wm = WorldMapFrame
-  if wm and wm:IsShown() and wm.ScrollContainer and wm.ScrollContainer:IsMouseOver() then return "world" end
-  if Minimap and Minimap:IsVisible() and Minimap:IsMouseOver() then return "mini" end
-  if focusIsWorld() then return "world3d" end
-end
-
-function Test.InstallHooks()
-  local h = Test.hooks
-  if not h.mini and type(Minimap) == "table" and Minimap.HookScript then
-    h.mini = pcall(Minimap.HookScript, Minimap, "OnMouseUp", function(_, b) Test.OnClick("mini", b) end)
-    pcall(Minimap.HookScript, Minimap, "OnMouseDown", function() downAt = { GetCursorPosition() } end)
-  end
-  local sc = WorldMapFrame and WorldMapFrame.ScrollContainer
-  if not h.world and type(sc) == "table" and sc.HookScript then
-    h.world = pcall(sc.HookScript, sc, "OnMouseUp", function(_, b) Test.OnClick("world", b) end)
-    pcall(sc.HookScript, sc, "OnMouseDown", function() downAt = { GetCursorPosition() } end)
-  end
-  if not h.world3d and type(WorldFrame) == "table" and WorldFrame.HookScript then
-    h.world3d = pcall(WorldFrame.HookScript, WorldFrame, "OnMouseUp", function(_, b) Test.OnClick("world3d", b) end)
-    pcall(WorldFrame.HookScript, WorldFrame, "OnMouseDown", function() downAt = { GetCursorPosition() } end)
-  end
-  if not Test.frame and CreateFrame then
-    Test.frame = CreateFrame("Frame")
-    h.globalEvent = pcall(Test.frame.RegisterEvent, Test.frame, "GLOBAL_MOUSE_UP") and true or false
-    pcall(Test.frame.RegisterEvent, Test.frame, "GLOBAL_MOUSE_DOWN")
-    Test.frame:SetScript("OnEvent", function(_, event, button)
-      if event == "GLOBAL_MOUSE_DOWN" then downAt = { GetCursorPosition() } return end
-      local surface = surfaceUnderMouse()
-      if surface then Test.OnClick(surface, button) end
-    end)
-  end
-end
-
--- Mode ---------------------------------------------------------------------------------------------------------------------------
-function Test.Toggle(on)
-  if on == nil then on = not Test.on end
-  Test.on = on and true or false
-  Test.InstallHooks()
-  saveState()
-  if Test.on then
-    P("test mode ON: Ctrl+Shift+Left-click the minimap, the world map or OpenMap to place a waypoint; in the 3D world it places one where you stand")
-    local h = Test.hooks
-    if not (h.mini or h.world or h.globalEvent) then P("warning: no click hook could be installed (/diag shows which)") end
-  else
-    P("test mode off (waypoints stay; /gn draw clear removes them)")
-  end
-  if GN.Bar and GN.Bar.Update then GN.Bar.Update() end
-end
-
 -- Reads the saved route options. Falls were switched off in the saved options of anyone who had tried the Drops button while testing, and stayed off for
 -- every route (the pit jump, the precomputed drops): the switch is turned on once, by the `dropsOn` mark, and kept as the player sets it after that.
 function Test.LoadOpts()
@@ -512,9 +396,4 @@ function Test.LoadOpts()
     Test.opts.cliffs, Test.opts.drops, Test.opts.noWater = o.cliffs and true or false, o.drops ~= false, o.noWater and true or false
   end
 end
-GN.On("PLAYER_LOGIN", function()
-  Test.LoadOpts()
-  Test.InstallHooks()
-  -- test mode and the waypoint path are no longer restored at login; clicks always start a new route
-end)
-GN.On("PLAYER_ENTERING_WORLD", function() Test.InstallHooks() end)
+GN.On("PLAYER_LOGIN", function() Test.LoadOpts() end)

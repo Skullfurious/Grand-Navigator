@@ -1,7 +1,7 @@
 -- Grand Navigator debug tools, all in one place:
---   /debug   starts recording (everything GN prints, every audit record, your position and floor once a second, clicks, events,
+--   /debug   starts recording (everything GN prints, every audit record, your position and floor once a second, events,
 --            Lua errors that mention GrandNavigator, and a walk recording); /debug again stops and opens the log in a copy window.
---   /diag    runs every check that can be run from here (client API, data, position source, projection maths, click hooks, the
+--   /diag    runs every check that can be run from here (client API, data, position source, projection maths, the
 --            five built-in test routes, a route from where you stand) and opens the report.
 -- Both also save their text to GrandNavigatorDB.debug / .diag so the files can be read offline after /reload.
 
@@ -189,7 +189,7 @@ local function header()
     format("map %s  %s  tiles loaded %d  data %s", tostring(map), x and format("%.1f, %.1f", x, y) or "no position", (Mesh.Loaded(map or 0)), tostring(map and Mesh.Has(map))),
     format("axis frame %d (%s)  minimap radius %s  rotate %s  shape %s  OpenMap %s stitched %s", f, cal and "confirmed" or "not confirmed", tostring(rn), tostring(GetCVar and GetCVar("rotateMinimap")),
       tostring(GetMinimapShape and GetMinimapShape() or "?"), tostring(OpenMapAPI ~= nil), tostring(OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched())),
-    format("test mode %s  waypoints %d  options cliffs=%s drops=%s noWater=%s", tostring(GN.Test.on), #GN.Test.wps, tostring(GN.Test.opts.cliffs), tostring(GN.Test.opts.drops), tostring(GN.Test.opts.noWater)),
+    format("waypoints %d  options cliffs=%s drops=%s noWater=%s", #GN.Test.wps, tostring(GN.Test.opts.cliffs), tostring(GN.Test.opts.drops), tostring(GN.Test.opts.noWater)),
   }
 end
 
@@ -270,7 +270,7 @@ check("client API", function()
   local required = { "C_Map.GetBestMapForUnit", "C_Map.GetPlayerMapPosition", "C_Map.GetWorldPosFromMapPos", "C_Map.GetMapPosFromWorldPos", "C_Map.GetMapWorldSize",
     "C_EncodingUtil.DecodeBase64", "C_EncodingUtil.DecompressString", "Enum.CompressionMethod", "CreateVector2D", "GetCursorPosition", "C_Minimap.GetViewRadius" }
   local optional = { "C_AddOns.LoadAddOn", "C_AddOns.IsAddOnLoaded", "GetPlayerFacing", "GetMinimapShape", "C_Timer.After", "UnitPosition", "GetMouseFoci", "GetMouseFocus",
-    "IsControlKeyDown", "seterrorhandler", "issecretvalue", "C_Map.GetUserWaypoint", "UnitGUID" }
+    "seterrorhandler", "issecretvalue", "C_Map.GetUserWaypoint", "UnitGUID" }
   local missing = {}
   for _, n in ipairs(required) do if not has(n) then missing[#missing + 1] = n end end
   if #missing > 0 then fail("required API", "missing: " .. table.concat(missing, ", ")) else pass("required API", #required .. " functions present") end
@@ -288,27 +288,6 @@ check("client API", function()
   end
   local okT = pcall(CreateFrame, "Frame", nil, UIParent, "BasicFrameTemplateWithInset")
   if okT then pass("copy window template", "BasicFrameTemplateWithInset exists") else warn("copy window template", "BasicFrameTemplateWithInset missing: the copy window uses a plain frame") end
-end)
-
-check("cursor and camera API probe", function()
-  local hits = {}
-  local function consider(prefix, k)
-    local l = k:lower()
-    if l:find("raycast") or l:find("unproject") or l:find("screentoworld") or l:find("cursorworld") or l:find("worldcursor") or l:find("camera") or l:find("terrain") or l:find("mouseoverpos") then
-      hits[#hits + 1] = prefix .. k
-    end
-  end
-  local n = 0
-  for k, v in pairs(_G) do
-    if type(k) == "string" then
-      consider("", k)
-      if k:sub(1, 2) == "C_" and type(v) == "table" then for kk in pairs(v) do if type(kk) == "string" then consider(k .. ".", kk) end end end
-    end
-    n = n + 1
-  end
-  table.sort(hits)
-  if #hits == 0 then info("cursor/camera API", "no raycast, unproject or camera-position function found") else info("cursor/camera API", #hits .. " names: " .. table.concat(hits, ", ", 1, math.min(#hits, 60))) end
-  info("overworld click", "no cursor-to-terrain call exists in the standard API, so a 3D-world click places the waypoint where you stand")
 end)
 
 check("addons and data", function()
@@ -382,16 +361,6 @@ check("overlay", function()
   if s.failed then fail("overlay", "drawing stopped after an error (/gn overlay restarts it)") else pass("overlay", format("minimap frame %s, world frame %s; pools minimap %d dots %d lines %d labels, world %d/%d/%d", tostring(s.miniFrame), tostring(s.worldFrame), s.mini[1], s.mini[2], s.mini[3], s.world[1], s.world[2], s.world[3])) end
   local wm = WorldMapFrame
   info("world map", format("%s, map id %s, OpenMap stitched %s", wm and (wm:IsShown() and "shown" or "hidden") or "missing", tostring(wm and wm.GetMapID and wm:GetMapID()), tostring(OpenMapAPI and OpenMapAPI.IsStitched and OpenMapAPI.IsStitched())))
-end)
-
-check("click hooks", function()
-  local h, st = GN.Test.hooks, GN.Test.stats
-  info("hooks", format("minimap %s, world map %s, 3D world %s, GLOBAL_MOUSE_UP event %s", tostring(h.mini), tostring(h.world), tostring(h.world3d), tostring(h.globalEvent)))
-  info("clicks seen", format("minimap %d, world map %d, 3D world %d; accepted %d, rejected %d, ignored %d", st.mini, st.world, st.world3d, st.accepted, st.rejected, st.ignored))
-  if not (h.mini or h.globalEvent) then fail("minimap click", "no way to see a minimap click") end
-  if not (h.world or h.globalEvent) then fail("world map click", "no way to see a world map click") end
-  if h.mini and h.world and h.world3d then pass("click hooks", "all three surfaces hooked") end
-  if GN.Test.on then pass("test mode", "on") else info("test mode", "off: /gn test turns it on; clicks are only read while it is on") end
 end)
 
 check("action bar", function()
@@ -800,17 +769,6 @@ function Debug.RouteInfo(note)
     L("recent searches (newest last; ms = time until the route came back, exp = search steps, mem = KB of Lua memory the search used; Lua total now %.0f KB):", collectgarbage("count"))
     for _, p in ipairs(GN.perf or {}) do
       L("  %s %s  %d yd straight, route %s yd, %d ms, exp %s of limit %s (heuristic x%.2f), tiles %s, mem %d KB%s%s", p.at, p.ok and "ok" or tostring(p.reason), p.dist, tostring(p.len), p.ms, tostring(p.exp), tostring(p.limit), p.hw or 1, tostring(p.tiles), p.memKB or 0, p.cliffs and " (cliffs retry)" or "", p.climbed and " (climbs steep ground)" or "")
-    end
-    L("recent map clicks (what the click was turned into; zone = the same point in your current zone's map coordinates):")
-    local shownClicks = 0
-    local db0 = GN.DB().log
-    for i = #db0, 1, -1 do
-      local r = db0[i]
-      if r.kind == "click" then
-        L("  %s %s -> world %s, %s  zone %s  uiMap %s", tostring(r.at), tostring(r.surface), tostring(r.x), tostring(r.y), tostring(r.zone), tostring(r.uiMap))
-        shownClicks = shownClicks + 1
-        if shownClicks >= 4 then break end
-      end
     end
     L("recent map pins (map the pin sits on, its position there, the zone under it, where Menethil Harbor lies on that map):")
     local shownPins = 0

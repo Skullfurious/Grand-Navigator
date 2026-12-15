@@ -1,5 +1,5 @@
--- Grand Navigator autopath: Ctrl+Shift+Left-click a map and the route from where you stand to that spot is drawn and kept up to date
--- while you walk. It stops when you arrive or on /gn stop. Test mode (waypoint chains) is separate and unaffected.
+-- Grand Navigator autopath: set a pin on the world map (or give a goal by command, quest or the API) and the route from where you stand to that spot
+-- is drawn and kept up to date while you walk. It stops when you arrive or on /gn stop. The waypoint path (Test.lua) is separate and unaffected.
 
 local GN = GrandNavigator
 local API, Overlay = GN.API, GN.Overlay
@@ -798,7 +798,7 @@ local lastPin
 GN.On("USER_WAYPOINT_UPDATED", function()
   local pin = GN.MapPin and GN.MapPin()
   if pin then
-    -- Another addon that also sets a pin on a Ctrl+click makes the client send this event twice for one spot: the second does not start the route again.
+    -- Another addon that also sets a pin on a map click makes the client send this event twice for one spot: the second does not start the route again.
     local now = GetTime()
     local dup = lastPin and lastPin.map == pin.map and abs(lastPin.x - pin.x) < 1 and abs(lastPin.y - pin.y) < 1 and now - lastPin.t < 0.3
     lastPin = { map = pin.map, x = pin.x, y = pin.y, t = now }

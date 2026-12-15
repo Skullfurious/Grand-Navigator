@@ -86,7 +86,7 @@ local function optsFrom(flags)
   return o
 end
 
--- The route options currently switched on in the bar / test mode, then the flags typed on top of them.
+-- The route options currently switched on in the bar, then the flags typed on top of them.
 local function routeOpts(flags)
   local o = {}
   if Test.opts.cliffs then o.cliffs = true end
@@ -123,10 +123,9 @@ GN.Commands = C -- the command table, read by the offline checks that every comm
 
 function C.help()
   P("commands (the bar at the top of the screen has a button for each):")
-  P("  test [on|off]   test mode: Ctrl+Shift+Left-click minimap / world map / OpenMap places a waypoint (3D world: where you stand)")
   P("  a [x y] | b [x y|pin]   set the first / last waypoint (your spot, coordinates, or your map pin)")
   P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
-  P("  Ctrl+Shift+Left-click the minimap / world map / OpenMap: autopath from you to that spot (stop: /gn stop)")
+  P("  set a pin on the world map: autopath from you to the pin (remove the pin or /gn stop to end it)")
   P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
   P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
   P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
@@ -139,6 +138,7 @@ function C.help()
   P("  options   open this addon's page in the game's Options (the arrow, the radar, trips, performance and tools in one place)")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
   P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
+  P("  ends [on|off]   dots at the two ends of a route on the world map (off by default; the route line is always drawn)")
   P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
   P("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram, portals and teleports (no numbers: your map pin)")
@@ -196,6 +196,15 @@ function C.look(args)
   P("route lines: %s (%s)%s", cur, LOOK_TEXT[cur], (want and want ~= "") and "" or "  (/gn look solid | dots | dashes)")
 end
 
+-- /gn ends [on|off]: the dots at the ends of a route on the world map (off by default; the minimap and the radar keep theirs).
+function C.ends(args)
+  local O = GN.Overlay
+  local want = (args or ""):lower():match("^%s*(%S*)")
+  if want == "on" or want == "off" then O.SetWorldEnds(want == "on")
+  elseif want ~= "" then return P("ends: on or off") end
+  P("dots at the ends of a route on the world map: %s%s", O.WorldEnds() and "on" or "off", want ~= "" and "" or "  (/gn ends on | off)")
+end
+
 function C.menu() if GN.Menu then GN.Menu.Open() end end
 -- /gn options: the page in the game's Options (under AddOns) with the arrow, radar, trip, performance and tool settings
 function C.options() if GN.Options then GN.Options.Open() end end
@@ -216,7 +225,7 @@ function C.status()
   L("v%s  map %s  mesh data: %s  tiles in memory: %d (%d polygons, cap %d)  Lua memory: %.1f MB", GN.version, tostring(map), tostring(map and Mesh.Has(map)), n, polys, Mesh.maxTiles, collectgarbage("count") / 1024)
   local f, cal = GN.FrameInfo()
   L("axis frame %d (%s), floor: %s", f, cal and "confirmed against the map" or "not yet confirmed", Floor.state.known and format("known z %.1f (%s)", Floor.state.z or 0, Floor.state.how) or format("%s, %d layers", Floor.state.how, Floor.state.layers or 0))
-  L("test mode %s, %d waypoints, cliffs %s, drops %s, avoid water %s", Test.on and "ON" or "off", #Test.wps, tostring(Test.opts.cliffs), tostring(Test.opts.drops), tostring(Test.opts.noWater))
+  L("%d waypoints, cliffs %s, drops %s, avoid water %s", #Test.wps, tostring(Test.opts.cliffs), tostring(Test.opts.drops), tostring(Test.opts.noWater))
   if GN.Debug and GN.Debug.StatusLines then for _, line in ipairs(GN.Debug.StatusLines()) do out[#out + 1] = line end end
   GN.ShowText("Grand Navigator: status (Ctrl+A, Ctrl+C to copy)", table.concat(out, "\n"))
 end
@@ -602,11 +611,7 @@ for _, k in ipairs({ "flight", "zeppelin", "boat", "tram", "teleport" }) do
   end
 end
 
--- Test mode and the waypoint path -----------------------------------------------------------------------------------------------
-function C.test(args)
-  if args == "on" then Test.Toggle(true) elseif args == "off" then Test.Toggle(false) else Test.Toggle() end
-end
-
+-- The waypoint path ----------------------------------------------------------------------------------------------------------------
 function C.a(args)
   local nums = parseTarget(args)
   if #nums >= 2 then Test.SetEnd("a", nums[1], nums[2]) else Test.SetEnd("a") end

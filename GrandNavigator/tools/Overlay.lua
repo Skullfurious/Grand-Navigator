@@ -150,6 +150,21 @@ function Overlay.Look()
   local l = db and db.opts and db.opts.look
   return (l == "dots" or l == "dashes") and l or "solid"
 end
+-- Whether the world map shows a dot at each end of a route. Off by default: the game's own pin and the map's markers already stand there, and the
+-- route line alone leaves the map free of anything that could be taken for a second waypoint. Saved in GrandNavigatorDB.opts.worldEnds. Returns a boolean.
+function Overlay.WorldEnds()
+  local db = GrandNavigatorDB
+  return db and db.opts and db.opts.worldEnds == true or false
+end
+-- Switches the end dots on the world map on or off (anything but a boolean is refused). Returns the setting now, or false and a reason.
+function Overlay.SetWorldEnds(on)
+  local db = GrandNavigatorDB
+  if type(on) ~= "boolean" then return false, "on or off" end
+  if not (db and db.opts) then return false, "no saved variables yet" end
+  db.opts.worldEnds = on or nil
+  Overlay.dirty = true -- the world map redraws on its next pass
+  return on
+end
 function Overlay.SetLook(name)
   local db = GrandNavigatorDB
   if not (db and db.opts) then return false end
@@ -497,6 +512,7 @@ local function DrawWorld(map)
   end
   local function Inside(x, y) return x >= cw / 2 - dhw and x <= cw / 2 + dhw and y >= -ch / 2 - dhh and y <= -ch / 2 + dhh end
   local px = 1 / scale
+  local worldEnds = Overlay.WorldEnds()
   for _, item in ipairs(Ordered()) do
     local layer = item[2]
     local pts = layer.points
@@ -511,7 +527,7 @@ local function DrawWorld(map)
           local cx0, cy0, cx1, cy1 = ClipBox(prevX - bcx, prevY - bcy, x - bcx, y - bcy, hw, hh)
           if cx0 then Stroke(world, "TOPLEFT", cx0 + bcx, cy0 + bcy, cx1 + bcx, cy1 + bcy, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
         end
-        if x and Inside(x, y) and layer.dots and (layer.dots ~= "ends" or i == 1 or i == #pts) then
+        if x and Inside(x, y) and layer.dots and (layer.dots ~= "ends" or (worldEnds and (i == 1 or i == #pts))) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })
           if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].label or i, px) end
         end
@@ -660,31 +676,7 @@ function Overlay.CanvasToWorld(u, v)
   return nil, "the map gives no projection for any known position"
 end
 
--- Canvas position (0..1) of the cursor on the world map, or nil and a reason.
-function Overlay.CanvasCursor()
-  local wm = WorldMapFrame
-  if not (wm and wm:IsShown()) then return nil, "the world map is not shown" end
-  local canvas = wm.GetCanvas and wm:GetCanvas()
-  if not canvas then return nil, "the world map has no canvas" end
-  local cx, cy = GetCursorPosition()
-  local s = canvas:GetEffectiveScale()
-  local left, top, cw, ch = canvas:GetLeft(), canvas:GetTop(), canvas:GetWidth(), canvas:GetHeight()
-  if not (left and top and cw and ch and cw > 0 and ch > 0 and s and s > 0) then return nil, "the canvas has no size yet" end
-  return (cx / s - left) / cw, (top - cy / s) / ch
-end
-
--- World point under the cursor on the world map (stitched or not): map, x, y, error  or  nil, reason.
-function Overlay.WorldCursor()
-  local u, v = Overlay.CanvasCursor()
-  if not u then return nil, v end
-  if u < 0 or u > 1 or v < 0 or v > 1 then return nil, "the cursor is outside the map" end
-  local map, x, y, err = Overlay.CanvasToWorld(u, v)
-  if not map then return nil, x end
-  if err and err > 0.003 then return nil, format("the projection does not round-trip (%.4f)", err) end
-  return map, x, y, err
-end
-
--- Pure minimap maths, shared by drawing and clicking: world offset from the player -> pixels from the centre, and back.
+-- Pure minimap maths: world offset from the player -> pixels from the centre, and back.
 function Overlay.MiniFromOffset(dx, dy, facing, radius, hw, hh)
   local east, north = GN.Vec(dx, dy)
   local cf, sf = cos(facing), sin(facing)
@@ -694,27 +686,6 @@ function Overlay.MiniToOffset(px, py, facing, radius, hw, hh)
   local a, b = px / hw * radius, py / hh * radius
   local cf, sf = cos(facing), sin(facing)
   return GN.VecInv(a * cf - b * sf, a * sf + b * cf)
-end
-
--- World point under the cursor on the minimap: map, x, y  or  nil, reason.
-function Overlay.MiniCursor()
-  if not (Minimap and Minimap:IsVisible()) then return nil, "the minimap is hidden" end
-  local map, wx, wy = GN.PlayerWorld()
-  if not map then return nil, "no player position" end
-  local okR, radius = pcall(C_Minimap.GetViewRadius)
-  if not (okR and type(radius) == "number" and radius > 0) then return nil, "no minimap radius" end
-  local s = Minimap:GetEffectiveScale()
-  local mx, my = Minimap:GetCenter()
-  local cx, cy = GetCursorPosition()
-  local hw, hh = Minimap:GetWidth() / 2, Minimap:GetHeight() / 2
-  if not (mx and s and s > 0 and hw > 0) then return nil, "the minimap has no size yet" end
-  local px, py = cx / s - mx, cy / s - my
-  local u, v = px / hw, py / hh
-  local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
-  if (square and (abs(u) > 1 or abs(v) > 1)) or (not square and u * u + v * v > 1) then return nil, "the cursor is outside the minimap" end
-  local facing = GetCVar("rotateMinimap") == "1" and Overlay.Facing() or 0
-  local dx, dy = Overlay.MiniToOffset(px, py, facing, radius, hw, hh)
-  return map, wx + dx, wy + dy
 end
 
 -- Pool sizes and state, for /diag.

@@ -10,7 +10,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 
 | Command | What it does |
 |---|---|
-| Ctrl+Shift+Left-click on the minimap, World Map or OpenMap | Route from where you stand to that spot (test mode off). |
+| A pin set on the World Map | Route from where you stand to the pin. Removing the pin stops the route. |
 | `stop` | Ends the route being followed. |
 | `way [zone] x y [title]` | Route to map coordinates in a named zone (the zone you are in when none is given). `/way` does the same when no other addon owns it. An unknown or ambiguous zone is refused with the names that fit. |
 | `corpse [auto on\|off]` | Route to your corpse. Automatic when you release as a ghost (on by default). A corpse is always walked, never planned as a trip. |
@@ -20,6 +20,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `near <kind> [word]` | Route to the nearest repair, inn, flight, bank, auction, stable, battle, vendor, trainer or spirit service, narrowed by a word; a word alone looks through every service. Needs QuestieDB. |
 | `style [fastest\|balanced\|next]` | How routes trade length for roads and hills. |
 | `look [solid\|dots\|dashes\|next]` | How route lines are drawn on the maps (saved; solid is the default). |
+| `ends [on\|off]` | The dots at the two ends of a route on the world map (saved; off by default). The route line is always drawn, and the minimap and the radar keep their dots. |
 | `arrive [yards]` | How close counts as arrived (5 to 50, default 5). |
 | `tolerance [yards]` | How far off the line before the route is planned again (5 to 100, default 8). |
 | `tracker [on\|off]` | The line under the bar with yards and time left. |
@@ -34,7 +35,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 
 | Command | What it does |
 |---|---|
-| `test [on\|off]`, `a`, `b`, `draw add\|undo\|clear\|route\|check\|save N\|load N\|list` | Test mode and the hand-made waypoint path. |
+| `a`, `b`, `draw add\|undo\|clear\|route\|check\|save N\|load N\|list` | The hand-made waypoint path. |
 | `auto [full\|group\|list]` | Automatic tests (groups: data, engine, jobs, nav, api, trip, edge, options, report, env, game). |
 | `suite`, `quick` | The Suite window; the five-route printout. |
 | `diag` (`/diag`) | Runs every check and opens the report (saved in `GrandNavigatorDB.diag`). |
@@ -77,6 +78,7 @@ A setting equal to its default is removed from the file.
 |---|---|---|
 | `style` | `/gn style` | `fastest` or `balanced` (default). A saved `roads` (the style was removed 2026-12-06) reads as balanced. |
 | `look` | `/gn look` | `dots` or `dashes` (solid, the default, is not saved). |
+| `worldEnds` | `/gn ends`, the options page | `true` when the world map shows a dot at each end of a route (off by default; the minimap and the radar keep theirs). |
 | `noTransport` | `/gn noflight` etc. | Ride kinds switched off for the trip planner. |
 | `arrow`, `arrowAt` | `/gn arrow` | `false` when the arrow is hidden; saved position after it was moved or centred (options page: Center On The Screen / Left To Right). |
 | `radar`, `radarScale`, `radarAlpha`, `radarRoute`, `radarRouteSize`, `radarSize`, `radarBackdrop`, `radarFill`, `radarWalls`, `radarFloors`, `radarContours`, `radarStreets`, `radarWallWidth`, `radarLineWidth`, `radarDrag`, `radarIcons`, `radarLabels`, `radarPlayer`, `radarArrow`, `radarCone`, `radarConeSize`, `radarBudget`, `radarRecenter`, `radarArrowStyle`, `radarWait`, `radarDetail`, `radarSeam`, `radarMerge`, `radarCull`, `radarRecord`, `radarDecay`, `radarFade`, `radarShatter`, `radarMark`, `radarGivers`, `radarObjectives`, `radarServices`, `radarNames`, `radarAt` | `/gn radar`, the radar settings window, the menu | `true` when the radar is on; `false` when the edge fade is off; its pixels a yard, opacity, size, fill, wall, other-floor, contour and street opacity, line widths, whether the view can be dragged, arrow size, cone opacity and size and shatter time (a default is not saved); the name of the arrow picture when it is not `classic`; `false` when the cells do not wait for their fill pictures to load; `"full"` or `"light"` when the detail is not `balanced`; `true` when wall pieces are merged; `false` when the cells out of view are drawn too; `true` while the recorder is on; `"classic"` when the end of a route is marked with two crossed bars instead of the drawn X; where it was dragged to. |
@@ -92,7 +94,7 @@ A setting equal to its default is removed from the file.
 | `preload` | `/gn preload`, the options page | `false` when the map data is not loaded during loading screens. |
 | `frameGuard`, `jobShare` | `/gn guard`, the options page | `false` when the frame guard is off; the share of a frame the jobs may take, as a fraction, when it is not 0.4. |
 | `quest`, `questSource` | `/gn quest` | `false` when quest following is off; `native` or `questie` when forced. |
-| `draft`, `test` | test mode | The waypoint draft and test-mode switches (cliffs, drops, noWater). |
+| `draft`, `test` | waypoint path, route options | The waypoint draft and the route switches (cliffs, drops, noWater). |
 
 ## 5. Messages
 

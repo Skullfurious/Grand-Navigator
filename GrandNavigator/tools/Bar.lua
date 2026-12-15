@@ -65,7 +65,7 @@ local DEFS = {
     click = function(btn, mouse) cmd(mouse == "RightButton" and "look solid" or "look next") end,
     lit = function() return GN.Overlay.Look() ~= "solid" end },
   { id = "reset", label = "Reset", group = "route", w = 46,
-    tip = { "Reset all routes", "Removes the route, the destination and every drawn line. Ctrl+Shift+Left-click on the minimap, World Map or OpenMap, or setting a pin on the world map, starts a new route from where you stand.", "/gn clear" },
+    tip = { "Reset all routes", "Removes the route, the destination and every drawn line. Setting a pin on the world map starts a new route from where you stand.", "/gn clear" },
     click = function() GN.Reset() end, lit = function() return GN.Nav and GN.Nav.dest ~= nil end },
 }
 

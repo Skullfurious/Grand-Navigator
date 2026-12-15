@@ -147,7 +147,7 @@ local hooked = false
 local function hookMinimap()
   if hooked or type(Minimap) ~= "table" or not Minimap.HookScript then return end
   hooked = pcall(Minimap.HookScript, Minimap, "OnMouseUp", function(_, button)
-    if button == "RightButton" and Menu.MinimapOn() and not (IsShiftKeyDown and IsShiftKeyDown() and IsControlKeyDown and IsControlKeyDown()) then Menu.Open() end
+    if button == "RightButton" and Menu.MinimapOn() then Menu.Open() end
   end)
 end
 GN.On("PLAYER_LOGIN", hookMinimap)

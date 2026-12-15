@@ -1524,6 +1524,29 @@ def("api", "route lines can be solid, dots or dashes", function(t)
   O.SetLook(old)
 end)
 
+def("options", "the dots at the ends of a route on the world map are off by default, saved, and refuse bad input", function(t)
+  local O, db = GN.Overlay, GN.DB()
+  t.check(O.WorldEnds and O.SetWorldEnds, "the switch exists")
+  if not (O.WorldEnds and O.SetWorldEnds) then return end
+  local old = db.opts.worldEnds
+  t.cleanup(function() db.opts.worldEnds = old end)
+  db.opts.worldEnds = nil
+  t.check(O.WorldEnds() == false, "off when nothing is saved")
+  t.check(O.SetWorldEnds(true) == true and O.WorldEnds() == true and db.opts.worldEnds == true, "on is saved")
+  t.check(O.SetWorldEnds(false) == false and O.WorldEnds() == false and db.opts.worldEnds == nil, "off is saved as no value")
+  for _, bad in ipairs({ "yes", 1, 0, {}, 0 / 0, math.huge }) do
+    local ok, why = O.SetWorldEnds(bad)
+    t.check(ok == false and type(why) == "string" and O.WorldEnds() == false, "refused: " .. tostring(bad), tostring(why))
+  end
+  t.check(O.SetWorldEnds(nil) == false and O.WorldEnds() == false, "refused: nil")
+  GN.Cmd("ends on")
+  t.check(O.WorldEnds() == true, "/gn ends on switches it on")
+  GN.Cmd("ends off")
+  t.check(O.WorldEnds() == false, "/gn ends off switches it off")
+  GN.Cmd("ends maybe")
+  t.check(O.WorldEnds() == false, "/gn ends with an unknown word changes nothing")
+end)
+
 def("api", "the right-click menu is short, fills the client's menu object and opens through MenuUtil", function(t)
   local M = GN.Menu
   t.check(M and M.Entries and M.Fill and M.Open, "the menu module is loaded")
@@ -4529,7 +4552,7 @@ def("options", "falls switched off in old saved options are turned on once, and 
     Test.opts.cliffs, Test.opts.drops, Test.opts.noWater = savedOpts.cliffs, savedOpts.drops, savedOpts.noWater
   end)
   -- options saved before the mark existed: drops false (the Drops button tried once while testing) kept every route from using falls and the pit jump
-  db.opts.test = { on = false, cliffs = false, drops = false, noWater = false }
+  db.opts.test = { cliffs = false, drops = false, noWater = false }
   Test.LoadOpts()
   t.check(Test.opts.drops == true and db.opts.test.dropsOn == true, "old saved options with drops off are turned on", tostring(Test.opts.drops))
   -- the player switches them off afterwards: kept
@@ -4570,7 +4593,7 @@ end)
 def("options", "waypoints: placing, undoing, saving and re-routing under each switch", function(t)
   local Test, db = GN.Test, GN.DB()
   if not (Test and Test.Place and Test.SetOpt) then return t.skip("waypoint mode is not loaded") end
-  local saved = { wps = Test.wps, opts = { cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater }, on = Test.on, draft = db.opts.draft, test = db.opts.test, last = Test.last }
+  local saved = { wps = Test.wps, opts = { cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater }, draft = db.opts.draft, test = db.opts.test, last = Test.last }
   -- the first waypoint takes the layer nearest the floor the player is known to stand on: that is left over from other tests (or is where you really stand),
   -- so it is set aside here and the test sees the plain rule (the largest, then the highest layer)
   local fstate = GN.Floor.state
@@ -4579,7 +4602,7 @@ def("options", "waypoints: placing, undoing, saving and re-routing under each sw
   t.cleanup(function()
     fstate.known, fstate.z = savedFloor.known, savedFloor.z
     Test.Clear(true)
-    Test.wps, Test.last, Test.on = saved.wps, saved.last, saved.on
+    Test.wps, Test.last = saved.wps, saved.last
     Test.opts.cliffs, Test.opts.drops, Test.opts.noWater = saved.opts.cliffs, saved.opts.drops, saved.opts.noWater
     db.opts.draft, db.opts.test = saved.draft, saved.test
     db.paths["auto test path"] = nil

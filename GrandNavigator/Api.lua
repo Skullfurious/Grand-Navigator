@@ -242,7 +242,7 @@ local function copyPoints(list)
 end
 
 -- A copy of what Grand Navigator is doing, safe to keep; nil when it has no destination. Fields:
---   destination  { map, x, y, z, src }   src: "pin", "click", "go", "api", "trip"
+--   destination  { map, x, y, z, src }   src: "pin", "go", "api", "trip"
 --   state        "planning" | "following" | "failed" | "waiting" (set down first: carried by a boat or flight) | "paused" (combat or instance)
 --   points       the line still ahead, as drawn: the first point is where the player was when it was last redrawn (every yard or so), then the corners
 --   full         the line as it was planned, from where the player started; the route's score is measured against it

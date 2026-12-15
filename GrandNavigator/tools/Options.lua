@@ -173,6 +173,9 @@ function Options.Build()
       "Right-clicking the minimap opens Grand Navigator's menu after the game's own. Turn it off to leave the minimap alone. Right-clicking the arrow opens it either way.", 200)
     y = y - ROW
   end
+  page:Check(panel, "Dots At Route Ends On World Map", cx, y, function() return GN.Overlay.WorldEnds() end, function(on) GN.Overlay.SetWorldEnds(on) end, "Dots At Route Ends On The World Map",
+    "Draws a dot at the start and the end of the route on the world map. Off by default: the route line is enough, and a dot beside the game's own pin can look like a second waypoint. The minimap and the radar keep their dots.", 200)
+  y = y - ROW
   y = y - 4
   page:Button(panel, "Route Info", cx, y, 112, function() GN.Cmd("info") end, "Route Info", "Opens a report of your position, facing, route and the mesh around you, ready to copy.")
   page:Button(panel, "Status", cx + 120, y, 112, function() GN.Cmd("status") end, "Status", "Prints what is loaded and what the engine is doing.")
