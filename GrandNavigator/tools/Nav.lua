@@ -286,6 +286,7 @@ local function plan(first)
   if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
   if d.boosted then o1.limit, o1.maxMs = 300000, 20000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
   if first and dist > Nav.QUICK_YD then Nav.Quick(d, map, px, py, tok) end
+  o1.refine = "borders" -- a route from the shortcut table is smoothed round its gates only; the stretch ahead of the walker is polished as he goes (polish below)
   Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o1, function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
     planning = false
@@ -682,6 +683,45 @@ Nav.Test = {
   planInfo = function() return planning, planKind, planSince end,
 }
 
+-- A route from the shortcut table comes smoothed round its gates only (route.rough). The stretch ahead of the walker is searched again here, a window at a
+-- time, and the new points are kept where they are clearly shorter, so the far parts cost nothing until the walker nears them. The walker's own segment is
+-- never touched. Returns nothing.
+Nav.POLISH_AHEAD = 1200 -- yards of route ahead of the walker that are kept polished
+local function polish(route, base, bi, map)
+  local st = route.polish
+  if not st or st.base ~= base then st = { base = base, idx = bi + 2 }; route.polish = st end
+  if st.idx < bi + 2 then st.idx = bi + 2 end
+  if st.idx >= #base - 1 then route.rough = nil return end
+  local ahead = 0
+  for i = bi + 1, st.idx - 1 do
+    local a, b = base[i], base[i + 1]
+    if not (a.kind == "drop" and b.kind == "land") then ahead = ahead + sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) end
+    if ahead > Nav.POLISH_AHEAD then return end
+  end
+  local a = st.idx
+  Nav.polishJob = GN.Run(function() return GN.Gates.Polish(map, base, a) end, function(ok, res)
+    Nav.polishJob = nil
+    if not ok then st.idx = #base return GN.Fail("route polish", res) end
+    if GN.lastRoute ~= route or route.base ~= base then return end
+    if not res then st.idx = #base return end
+    -- the window was found from a on (points with a drop are stepped over); the walker must still be before it
+    local n = res.points and #res.points or 0
+    local from = res.b - (res.span or 0)
+    if n >= 2 and res.span and (route.bi or 1) + 1 < from then
+      local tail = {}
+      for i = res.b + 1, #base do tail[#tail + 1] = base[i] end
+      for i = #base, from, -1 do base[i] = nil end
+      for _, p in ipairs(res.points) do base[#base + 1] = p end
+      st.idx = #base
+      for _, p in ipairs(tail) do base[#base + 1] = p end
+      if route.length and res.saved then route.length = route.length - res.saved end
+      route.redraw = true
+    else
+      st.idx = res.b
+    end
+  end)
+end
+
 function Nav.Install()
   if Nav.frame or not CreateFrame then return end
   Nav.frame = CreateFrame("Frame")
@@ -768,8 +808,9 @@ function Nav.Install()
       if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); GN.API.Fire("arrived"); return Nav.Stop(true) end
       return plan(false)
     end
-    if not lastDrawX or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then
-      lastDrawX, lastDrawY = px, py
+    if route.rough and not combat and not Nav.polishJob and GN.Gates then polish(route, base, bi, map) end
+    if not lastDrawX or route.redraw or (px - lastDrawX) ^ 2 + (py - lastDrawY) ^ 2 >= 1 then
+      lastDrawX, lastDrawY, route.redraw = px, py, nil
       -- The first point is where the walker stands: wet only when the line is wet where he is on it. A walker beside a river whose nearest line point is in
       -- the ford drew the whole first leg in the water colour (2026-12-06 report: "thinks we're in water"), with the ford's height (37) for ground at 45.
       local onLine = off <= Nav.BLEND

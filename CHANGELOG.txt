@@ -5,9 +5,11 @@ Unreleased
 New
 - Routes ride lifts: the Undercity lifts, the Thunder Bluff lifts, the Great Lift, Freewind Post, the Gnomeregan lift and the Searing Gorge scaffold lifts. A ride costs its expected time from the lift's timetable, wait included, and is drawn like a drop (no line up the shaft). The top of an Undercity lift to its bottom was a 1850 yd walk with two falls; it is now the ride. `/gn nolift` and the Use Lifts option turn it off.
 - Floor: standing in a lift's shaft, the floor may be at any of its stops, and the trail is followed from those floors when you step off.
+- A route from the shortcut table is smoothed round its tile-border crossings only, and the next 1200 yd ahead of you are smoothed as you walk. Stormwind to Undercity takes 2.0 s of work offline instead of 3.8 s, Stormwind to Ironforge 1.7 s instead of 4.1 s; the route is 0.4 to 2.5% longer until the stretch ahead is smoothed.
 - Long walks show their first part at once: the shortcut table's route as far as its last gate (one short search, about 0.1 s offline for Stormwind to Undercity) is drawn while the full route is worked out, and the full route replaces it.
 
 Fixed
+- 84 of the 808 drops in the shortcut table land in water, and their landing point carried the water mark in place of the landing mark: the line after such a drop was checked at the height above the fall (Stormwind to Booty Bay: 91 samples off the mesh, now 0). The point after a drop is now always its landing.
 - Undercity could not be reached from far away: the tile graph joins areas by walking links only, so the drops and lifts that lead into the city made it 'cut off', the walk ran to its step limit (2.8 s, then failed) and the trip planner refused every walking leg into the city. Both now fall back to the shortcut table, which was made from real searches: Stormwind to a pin in Undercity is found in 2.9 s offline (15845 yd on foot), and a trip is planned.
 - A goal with a height on a small patch of mesh nobody can walk onto (the Undercity bankers behind their counter, NPCs in the Magic Quarter) ends at the nearest open floor within talking range. The closest spot a search reaches now counts height, so such a route no longer ends on the floor above the goal.
 

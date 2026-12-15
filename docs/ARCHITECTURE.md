@@ -47,14 +47,14 @@ The TOC loads, in order:
 | `RoadData.lua` | data | Painted road coverage per tile (generated) |
 | `TrailData.lua` | data | Where players walk in 46 tiles (the six capitals, the ground round some of them and a few other places), per tile (generated, same format as `RoadData.lua`) |
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
-| `Gates.lua` | 242 | Precomputed tile-border crossings and legs for very long routes |
+| `Gates.lua` | 348 | Precomputed tile-border crossings and legs for very long routes. A stitched route is smoothed in full (`refine = "full"`, the default) or round its gates and wherever it leaves the mesh only (`"borders"`, what the route you follow uses); `Gates.Polish` searches one 700 yd stretch again |
 | `Search.lua` | 1274 | A* over polygons, funnel smoothing, climb and comfort rules, lift rides (board points within 12 yd of a shaft and 3 yd of a stop's height; a ride costs its expected time from `Transport.LiftSecs` at 7 yd/s), wrapper `Search.Find` |
 | `Api.lua` | 408 | Public API, tracked routes, current route, events |
 | `Transport.lua` | 839 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |
 | `tools/Overlay.lua` | 891 | Draws routes, dots, mesh, player arrow on the maps |
 | `tools/Test.lua` | 399 | The waypoint path and the route switches |
-| `tools/Nav.lua` | 842 | Autopath: destination, planning loop, status line, pin handling |
+| `tools/Nav.lua` | 914 | Autopath: destination, planning loop, status line, pin handling |
 | `tools/Goals.lua` | 440 | Goals besides the pin: `/gn way`, corpse route, arrival distance, tolerance, tracker line |
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 311 | Follows the focused quest when no other goal is set |

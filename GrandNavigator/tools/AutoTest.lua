@@ -510,6 +510,43 @@ def("engine", "Stormwind to a pin in Undercity: the walk the tile graph calls cu
   t.check(trip.ok, "a trip is planned too (its walking legs are checked against the shortcut table)", trip.ok and format("%d legs, %.0f s", #trip.legs, trip.seconds) or tostring(trip.reason))
 end)
 
+def("engine", "a long route smoothed round its gates only is close to the fully smoothed one, and polishing it stretch by stretch keeps it sound", function(t)
+  if not (GN.Gates and GN.Gates.Has(0) and GN.Mesh.Has(0)) then return t.skip("no shortcut table or mesh") end
+  local from, to = { x = -8823.4, y = 627.0 }, { x = -14300, y = 500 } -- Stormwind to Booty Bay
+  local full = GN.Gates.Route(0, from, to, { refine = "full" })
+  local w0 = GN.work()
+  local rough = GN.Gates.Route(0, from, to, { refine = "borders" })
+  local ms = GN.work() - w0
+  if not t.check(full and full.ok and rough and rough.ok, "both routes are found") then return end
+  t.check(rough.rough and not full.rough, "the one smoothed round its gates is marked rough")
+  t.check(GN.Audit.Path(0, rough.points).off == 0, "it is on the mesh everywhere before any polishing", GN.Audit.Path(0, rough.points).off .. " samples off")
+  t.check(rough.length <= full.length * 1.04, "it is at most 4% longer than the fully smoothed one", format("%.0f against %.0f yd, %.0f ms of work", rough.length, full.length, ms))
+  local offFull, offRough = GN.Audit.Path(0, full.points).off, GN.Audit.Path(0, rough.points).off
+  t.info("samples off the mesh before polishing: %d on the fully smoothed route, %d on the rough one", offFull, offRough)
+  local pts, a, saved, n = rough.points, 1, 0, 0
+  local first, last = pts[1], pts[#pts]
+  while n < 200 do
+    n = n + 1
+    local res = GN.Gates.Polish(0, pts, a)
+    if not res then break end
+    if res.points then
+      local out = {}
+      for i = 1, res.b - res.span - 1 do out[#out + 1] = pts[i] end
+      for _, p in ipairs(res.points) do out[#out + 1] = p end
+      a = #out
+      for i = res.b + 1, #pts do out[#out + 1] = pts[i] end
+      pts, saved = out, saved + res.saved
+    else
+      a = res.b
+    end
+  end
+  t.check(n < 200, "polishing ends", n .. " windows")
+  local e = pts[#pts]
+  t.check(abs(pts[1].x - first.x) < 0.5 and abs(pts[1].y - first.y) < 0.5 and abs(e.x - last.x) < 0.5 and abs(e.y - last.y) < 0.5, "the ends stay where they were")
+  local audit = GN.Audit.Path(0, pts)
+  t.check(audit.off == 0, "every sample of the polished route is on the mesh", format("%d of %d off; %.0f yd saved", audit.off, audit.samples, saved))
+end)
+
 def("engine", "step limits and deadlines the caller names are kept", function(t)
   -- SaneOpts once dropped every number over the coordinate range (40000), so limit = 300000 and the retry's 300000 became the default 150000
   local o = GN.Search.SaneOpts({ limit = 300000, maxMs = 40000, deadline = 123456 })
@@ -4402,6 +4439,17 @@ def("options", "hostile input: lift lookups answer bad values without an error",
     t.check(ok4 and secs == nil, "Transport.LiftSecs(" .. tostring(v) .. ", 1, 2) is nil", (not ok4) and tostring(secs) or nil)
     local ok3, m = pcall(GN.Search.LiftsNear, 0, 1596, 291, v)
     t.check(ok3 and type(m) == "table", "Search.LiftsNear with radius " .. tostring(v) .. " answers a list", (not ok3) and tostring(m) or nil)
+  end
+end)
+
+def("options", "hostile input: Gates.Polish answers bad values without an error", function(t)
+  for _, v in ipairs({ 0 / 0, 1 / 0, "x", {}, true, -1e9 }) do
+    local ok1, r1 = pcall(GN.Gates.Polish, v, v, v)
+    t.check(ok1 and r1 == nil, "Gates.Polish(" .. tostring(v) .. " for everything) is nil", (not ok1) and tostring(r1) or nil)
+    local ok2, r2 = pcall(GN.Gates.Polish, 0, { v, v, v, v }, 1)
+    t.check(ok2 and r2 == nil, "a route made of " .. tostring(v) .. " is nil", (not ok2) and tostring(r2) or nil)
+    local ok3, r3 = pcall(GN.Gates.Polish, 0, { { x = v, y = v }, { x = 1, y = 1 }, { x = 2, y = 2 } }, v)
+    t.check(ok3 and r3 == nil, "bad points and a bad index are nil", (not ok3) and tostring(r3) or nil)
   end
 end)
 
