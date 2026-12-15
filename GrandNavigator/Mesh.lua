@@ -387,8 +387,9 @@ function Mesh.Tile(map, r, c)
       if GN.InJob() then coroutine.yield() else return nil end
     end
     t = set[idx]
-    if t then t.used = tick end
-    return t
+    if t then t.used = tick; return t end
+    -- the tile the other job decoded was evicted before this one woke, or that job died: this one decodes it (returning nil made a tile
+    -- that exists look missing, and a goal on it "off the mesh")
   end
   pending[pkey] = { job = GN.CurrentJob(), t = GetTime() }
   local decodeT0 = GN.clock()

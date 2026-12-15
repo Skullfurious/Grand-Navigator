@@ -181,8 +181,8 @@ local WATCH = { repair = 8, trip = 60, route = 90 }
 local planCpu, planAlive = 0, 0 -- the work the planning job had done when last seen, and when
 
 -- A long walk takes seconds to search. Meanwhile the shortcut table's route as far as its last gate (one short search) is drawn, so the walker can set off
--- in the right direction; the full route replaces it when it comes. Nothing is drawn when the full route came first or the destination changed. Returns nothing.
-Nav.QUICK_YD = 1500 -- yards in a line from which a walk is drawn this way first
+-- in the right direction; the full route replaces it when it comes. Only from Search.GATES_YD on, where the full route comes from the same table: below it
+-- the full search finds its own way, and the table's (Stormwind to Elwynn, 2121 yd: 3084 yd through the city against 2244) was a different and worse line. Nothing is drawn when the full route came first or the destination changed. Returns nothing.
 function Nav.Quick(d, map, px, py, tok)
   local G = GN.Gates
   if not (G and G.Has(map) and map == d.map) then return end
@@ -285,7 +285,7 @@ local function plan(first)
   local o1 = opts(first)
   if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
   if d.boosted then o1.limit, o1.maxMs = 300000, 20000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
-  if first and dist > Nav.QUICK_YD then Nav.Quick(d, map, px, py, tok) end
+  if first and dist > GN.Search.GATES_YD then Nav.Quick(d, map, px, py, tok) end
   o1.refine = "borders" -- a route from the shortcut table is smoothed round its gates only; the stretch ahead of the walker is polished as he goes (polish below)
   Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o1, function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal

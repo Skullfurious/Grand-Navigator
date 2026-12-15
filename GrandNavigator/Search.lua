@@ -141,6 +141,7 @@ local SHORE_YARDS, SHORE_EXTRA, SHORE_MAX = 45, 60, 6
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
 local GATES_FAR = 1500 -- yards in a line beyond which a walk the tile graph calls cut off is taken from the shortcut table's precomputed route
+Search.GATES_YD = 3500 -- yards in a line (or of the shortcut table's way round) from which a walk is taken from the shortcut table (Nav draws its first part at once)
 local RIM_TRIES = 40 -- polygons near such a goal, nearest first, checked for open ground when no layer at the goal's height is open
 local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the data allows 14.57) and the rim is within this many yards across
 -- Yards a run of steep polygons may rise or fall in all (steep polygons are the ones of 50 degrees and more, which the client does not let a player stand on):
@@ -1069,7 +1070,7 @@ local function findImpl(map, from, to, opts)
       -- far apart, or near but a long way round on foot (the way out of Ironforge): the precomputed shortcuts answer
       local straight2 = (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2
       local around = plan and plan.length -- the shortcut table's way round (real searches), not the tile chain
-      local useGates = plan and (straight2 > 3500 ^ 2 or (around and around > 3500 and around > 2.2 * sqrt(straight2)))
+      local useGates = plan and (straight2 > Search.GATES_YD ^ 2 or (around and around > Search.GATES_YD and around > 2.2 * sqrt(straight2)))
       -- beyond about 3500 yd the exact search costs 100k+ expansions (seconds): answer from the precomputed table (near-shortest, up to ~30% longer)
       if plan and not opts.noGates and useGates then
         local r = GN.Gates.Route(map, from, to, opts)

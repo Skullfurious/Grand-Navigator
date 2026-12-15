@@ -547,6 +547,20 @@ def("engine", "a long route smoothed round its gates only is close to the fully 
   t.check(audit.off == 0, "every sample of the polished route is on the mesh", format("%d of %d off; %.0f yd saved", audit.off, audit.samples, saved))
 end)
 
+def("nav", "a walk shorter than the shortcut table's range draws no quick first part", function(t)
+  -- Stormwind to Elwynn, 2121 yd: the table's line went 3084 yd through the city and was drawn for a few seconds before the 2244 yd route replaced it
+  local N = GN.Nav
+  local map, px, py = GN.PlayerWorld()
+  if not (map and N and N.Quick and GN.Gates and GN.Gates.Has(map)) then return t.skip("no position or shortcut table") end
+  local orig, calls = N.Quick, 0
+  t.cleanup(function() N.Quick = orig; N.Stop(true) end)
+  N.Quick = function() calls = calls + 1 end
+  N.GoTo(map, px - 2000, py, nil, "go")
+  t.wait(function() return not N.Planning() and GN.lastRoute ~= nil end, 60)
+  t.check(calls == 0, "no quick first part for a 2000 yd walk", calls .. " calls")
+  t.check(GN.lastRoute and not GN.lastRoute.provisional, "the route drawn is the searched one")
+end)
+
 def("engine", "step limits and deadlines the caller names are kept", function(t)
   -- SaneOpts once dropped every number over the coordinate range (40000), so limit = 300000 and the retry's 300000 became the default 150000
   local o = GN.Search.SaneOpts({ limit = 300000, maxMs = 40000, deadline = 123456 })
@@ -4788,7 +4802,8 @@ end)
 def("report", "the bad-route report builds and is saved", function(t)
   local shown
   local realShow = GN.ShowText
-  GN.ShowText = function(title, text) shown = text end
+  -- only this test's report counts: a report an earlier test asked for (the slash command test runs /gn info with junk) can finish while this one waits
+  GN.ShowText = function(title, text) if type(text) == "string" and text:find("note: automatic test", 1, true) then shown = text end end
   local db = GN.DB()
   local nLog = #db.log
   -- the saved list holds the last 20 reports, so the test's own report pushes the oldest out: keep a copy and put it back afterwards
