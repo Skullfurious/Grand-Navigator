@@ -3,7 +3,8 @@
 -- Generated offline into CoarseData.lua (nodes) and CoarseVerts.lua (the patch each transport stop stands in). A node id is
 -- tile index * 8 + patch number - 1. Steep polygons are not crossed when the patches are built (STEEP_SPAN below limits how much height a cluster of them
 -- may span; it is set so high that the limit is off, because a wrong 'not joined' blocks real routes and the shortcut table decides the long ones).
---   Coarse.Path(map, from, to) -> list of node ids, or nil when no walkable chain joins the two points (instant "unreachable")
+--   Coarse.Path(map, from, to) -> list of node ids and the chain length, or nil, "disconnected" | "off_graph" when no walkable chain joins the two points (instant
+--     "unreachable"); a third value says whether both ends are exact (their tiles were decoded or the stop is precomputed) or a guessed patch
 --   Coarse.Corridor(path, ring) -> set of tile indices (the path's tiles widened by `ring`) for Search's opts.allow
 --   Coarse.Distance(map, from, to) -> walking length estimate along the chain (yards), or nil when unreachable
 --   Coarse.Connected(map, a, b) -> true / false / nil (unknown)
@@ -234,9 +235,11 @@ function Coarse.Has(map) return Coarse.maps[map] ~= nil end
 function Coarse.Path(map, from, to, load)
   local m = Coarse.maps[map]
   if not m then return nil, "no_coarse" end
-  local s, e = nodeFor(m, map, from, load), nodeFor(m, map, to, load)
+  local s, sExact = nodeFor(m, map, from, load)
+  local e, eExact = nodeFor(m, map, to, load)
   if not s or not e then return nil, "off_graph" end
-  if m.comp[s] ~= m.comp[e] then return nil, "disconnected" end
+  local exact = sExact and eExact and true or false -- false: an end is a guess (its tile is not decoded), and a walled-off patch there may have been picked
+  if m.comp[s] ~= m.comp[e] then return nil, "disconnected", exact end
   -- A* over tile centres
   local ex, ey = m.nodes[e][1], m.nodes[e][2]
   local g, parent, open, closed = { [s] = 0 }, {}, { s }, {}
@@ -253,7 +256,7 @@ function Coarse.Path(map, from, to, load)
     if a == e then
       local path, k = {}, e
       while k do table.insert(path, 1, k); k = parent[k] end
-      return path, g[e]
+      return path, g[e], exact
     end
     closed[a] = true
     local na = m.nodes[a]
@@ -269,7 +272,7 @@ function Coarse.Path(map, from, to, load)
       end
     end
   end
-  return nil, "disconnected"
+  return nil, "disconnected", exact
 end
 
 function Coarse.Distance(map, from, to)

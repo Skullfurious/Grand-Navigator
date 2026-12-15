@@ -349,15 +349,18 @@ function API.Fire(event, ...)
   end
 end
 
--- Whether a chain of walkable tiles joins two points of one map: true; or false and "disconnected" | "off_graph"; or nil and "no_data".
--- It reads the tile graph used to rule out hopeless searches. A hint: false is nearly always right, true does not promise a route.
+-- Whether a chain of walkable tiles joins two points of one map: true; or false and "disconnected" | "off_graph"; or nil and "no_data" | "not_ready".
+-- It reads the tile graph used to rule out hopeless searches. A hint: true does not promise a route. A point whose tile is not decoded yet (nothing has needed
+-- it since the data loaded) has only a guessed patch, and a walled-off city patch may be the one guessed, so a 'disconnected' that rests on a guess is
+-- answered nil, "not_ready" (a route search or a short walk through the area decodes the tile) and false means the graph really has no chain.
 function API.CanWalk(from, to)
   local bad = badPoints(from, to)
   if bad then return nil, bad end
   local map = from.map or to.map
   if not (map and GN.Coarse and GN.Coarse.Has(map)) then return nil, "no_data" end
-  local path, why = GN.Coarse.Path(map, from, to)
+  local path, why, exact = GN.Coarse.Path(map, from, to)
   if path then return true end
+  if why == "disconnected" and not exact then return nil, "not_ready" end -- an end stands in a tile that is not decoded: the patch picked for it is a guess, and 'cut off' from a guess is no answer
   return false, why
 end
 

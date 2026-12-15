@@ -22,7 +22,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 ## Install
 
 1. Copy `GrandNavigator` and every `GrandNavigator_Data_*` folder into `World of Warcraft\_forever_\Interface\AddOns`.
-2. Enable all of them on the character selection screen. The four data folders (Eastern Kingdoms, Kalimdor, the shortcut table and the radar atlas) load on demand: the one for your continent while the loading screen is up (`/gn preload off` turns that off, and they then load when a route first needs them), the other when you first go there. Once loaded, a continent's data stays in memory, 40 to 55 MB.
+2. Enable all of them on the character selection screen. The four data folders (Eastern Kingdoms, Kalimdor, the shortcut table and the radar atlas) load on demand: the one for your continent while the loading screen is up (`/gn preload off` turns that off, and they then load when a route first needs them), the other when you first go there. Once loaded, a continent's data stays in memory: 40 to 55 MB for the tiles and 20 MB for the shortcut table. Measured in the client, Grand Navigator held about 190 MB right after login on Eastern Kingdoms and about 270 MB after a long session over both continents, the decoded tiles included.
 3. The data takes about 100 MB on disk. Decoded tiles take about 7 MB of memory each in dense areas, and at most 14 (over both continents) stay in memory (`/gn cache N` changes the cap).
 
 ## Use
@@ -186,7 +186,7 @@ A trip uses flights from the flight masters the character has discovered (a cont
 
 ### Quick checks
 
-- `GrandNavigatorAPI.CanWalk(from, to)` returns `true`, or `false` plus `"disconnected"` or `"off_graph"`, or `nil` plus `"no_data"` / `"other_map"` / `"bad_args"`. It reads a coarse tile graph and costs almost nothing, so use it to rule out a hopeless `GrandNavigatorAPI.Route` (islands, closed areas). `false` is nearly always right; `true` does not promise a route.
+- `GrandNavigatorAPI.CanWalk(from, to)` returns `true`, or `false` plus `"disconnected"` or `"off_graph"`, or `nil` plus `"no_data"` / `"other_map"` / `"bad_args"` / `"not_ready"`. It reads a coarse tile graph and costs almost nothing, so use it to rule out a hopeless `GrandNavigatorAPI.Route` (islands, closed areas). `false` means the graph has no chain; `true` does not promise a route. `"not_ready"` means a point stands in a tile that nothing has decoded yet, so the graph could only guess its patch: treat it as unknown and ask `Route`.
 - `GrandNavigatorAPI.Covers(map, x, y)` is true when a mesh tile exists at that point, and `GrandNavigatorAPI.HasData(map)` when the map's mesh is installed.
 - `GrandNavigatorAPI.Player()` gives the player's map, position and floor estimate: `{ map, x, y, known, layers, z, how, hyp }`. `known` is true when the floor is certain; `layers` counts the floors under the player; `z` is the best guess. It returns nil off the mesh.
 - `GrandNavigatorAPI.Where(map, x, y, z)` lists the floors under a point, lowest first: `{ { z, gids }, ... }`.
