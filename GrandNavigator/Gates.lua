@@ -133,7 +133,8 @@ local function decode(str, into)
 end
 
 -- Route from the precomputed table: a real search from the start to the first gate and from the last gate to the goal (each inside one tile pair), with the precomputed
--- paths between. Returns a Search.Find style result, or nil, reason when the table cannot answer (the caller then searches normally).
+-- paths between. Returns a Search.Find style result, or nil, reason when the table cannot answer (the caller then searches normally). With opts.quick the route
+-- stops at the last gate and is not smoothed: it costs one short search, and is marked provisional, with .left the straight yards from its end to the goal.
 local function routeWith(map, from, to, opts, plan)
   local m = Gates.maps[map]
   local S = GN.Search
@@ -174,6 +175,15 @@ local function routeWith(map, from, to, opts, plan)
       len3d = len3d + math.sqrt(dx * dx + dy * dy + dz * dz)
     end
     GN.Slice()
+  end
+  if opts and opts.quick then
+    local res = {}
+    for k, v in pairs(first) do res[k] = v end
+    local e = pts[#pts]
+    res.points, res.length, res.length3d, res.cost, res.expansions = pts, length, len3d, length, exp
+    res.provisional, res.stitched, res.finish = true, true, nil
+    res.left = sqrt((e.x - to.x) ^ 2 + (e.y - to.y) ^ 2)
+    return res
   end
   local last = S.Find(map, { x = gn[1], y = gn[2] }, to, o({ fromPolys = { ends(gn, plan.goalTile) }, limit = 20000, allow = ring(plan.goalTile, { gn[3], gn[4] }) }))
   if not last.ok then return nil, "last_leg" end

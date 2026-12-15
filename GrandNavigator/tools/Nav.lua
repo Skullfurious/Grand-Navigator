@@ -180,6 +180,28 @@ local planSince, planKind = 0, nil
 local WATCH = { repair = 8, trip = 60, route = 90 }
 local planCpu, planAlive = 0, 0 -- the work the planning job had done when last seen, and when
 
+-- A long walk takes seconds to search. Meanwhile the shortcut table's route as far as its last gate (one short search) is drawn, so the walker can set off
+-- in the right direction; the full route replaces it when it comes. Nothing is drawn when the full route came first or the destination changed. Returns nothing.
+Nav.QUICK_YD = 1500 -- yards in a line from which a walk is drawn this way first
+function Nav.Quick(d, map, px, py, tok)
+  local G = GN.Gates
+  if not (G and G.Has(map) and map == d.map) then return end
+  local st = GN.Floor and GN.Floor.state
+  local from = { x = px, y = py, z = st and st.known and st.z or nil }
+  GN.Run(function() return G.Route(map, from, { x = d.x, y = d.y, z = d.z }, { quick = true }) end, function(ok, q)
+    if not ok then return GN.Fail("quick route", q) end
+    if tok ~= Nav.planToken or not planning or Nav.dest ~= d or not (q and q.ok and q.points and #q.points > 1) then return end
+    local key = d.map .. ":" .. d.x .. ":" .. d.y
+    local cur = GN.lastRoute
+    if cur and cur.goalKey == key and not cur.provisional then return end
+    q.map, q.goalKey, q.base = map, key, q.points
+    GN.lastRoute = q
+    Overlay.Set("route", q.points, { map = map, dots = "ends", thick = 1.2, plain = true })
+    GN.API.Fire("route", GN.API.Current())
+    Nav.Status("info", format("Showing the first %.0f yd while the rest of the route is worked out", q.length), 60)
+  end)
+end
+
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
@@ -263,6 +285,7 @@ local function plan(first)
   local o1 = opts(first)
   if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
   if d.boosted then o1.limit, o1.maxMs = 300000, 20000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
+  if first and dist > Nav.QUICK_YD then Nav.Quick(d, map, px, py, tok) end
   Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o1, function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
     planning = false

@@ -837,7 +837,12 @@ local WALK_DETOUR = 1.15 -- tile-chain length to real walking distance
 local function checkWalk(l, speed)
   local C = GN.Coarse
   if not (C and l.a.map == l.b.map and C.Has(l.a.map)) then return "skip" end
-  local path, d = C.Path(l.a.map, l.a, l.b)
+  local path, d = C.Path(l.a.map, l.a, l.b) -- (d is the chain length, or the reason when there is no path)
+  if not path and d == "disconnected" and GN.Gates and GN.Gates.Has(l.a.map) then
+    -- the tile graph knows walking links only; the shortcut table, made from real searches, also crosses drops and lifts (the way into Undercity)
+    local plan = GN.Gates.Plan(l.a.map, l.a, l.b)
+    if plan then path, d = true, plan.length end
+  end
   if not path then return "blocked" end
   local straight = sqrt((l.a.x - l.b.x) ^ 2 + (l.a.y - l.b.y) ^ 2)
   l.yards = math.max(straight * 1.05, d * WALK_DETOUR)

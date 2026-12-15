@@ -493,6 +493,23 @@ def("engine", "lifts: a route rides the Undercity lifts, reaches the bankers beh
   t.check(GN.Floor.state.how == "lift" and #GN.Floor.state.hyp >= 2, "in the shaft the floor may be at either stop", table.concat(zs, ", "))
 end)
 
+def("engine", "Stormwind to a pin in Undercity: the walk the tile graph calls cut off is found, a quick first part comes in well under a second, and a trip is planned", function(t)
+  if not (GN.Gates and GN.Gates.Has(0) and GN.Mesh.Has(0)) then return t.skip("no shortcut table or mesh") end
+  local from, to = { x = -8823.4, y = 627.0 }, { x = 1616.7, y = 290.6 } -- a pin in Undercity has no height: the route ends on the city's floor
+  local path, why = GN.Coarse.Path(0, from, to, true)
+  t.info("the tile graph says %s (it joins patches by walking links only; drops and lifts lead into Undercity)", path and "joined" or tostring(why))
+  local w0 = GN.work()
+  local q = GN.Gates.Route(0, from, to, { quick = true })
+  local qms = GN.work() - w0
+  t.check(q and q.ok and q.provisional and #q.points > 10, "the quick route comes back and is marked provisional", q and format("%.0f yd, %d points", q.length, #q.points) or "none")
+  t.check(qms < 1000, "it takes well under a second of work", format("%.0f ms", qms))
+  local r = GN.Search.Find(0, from, to, { maxMs = 60000 })
+  local last = r.ok and r.points[#r.points]
+  t.check(r.ok and last and abs(last.x - to.x) < 15 and abs(last.y - to.y) < 15 and last.z < 0, "the whole walk is found and ends on the floor of Undercity", r.ok and format("%.0f yd, ends at z %.1f", r.length, last.z) or tostring(r.reason))
+  local trip = GN.Transport.Check({ map = 0, x = from.x, y = from.y }, { map = 0, x = to.x, y = to.y }, {})
+  t.check(trip.ok, "a trip is planned too (its walking legs are checked against the shortcut table)", trip.ok and format("%d legs, %.0f s", #trip.legs, trip.seconds) or tostring(trip.reason))
+end)
+
 def("engine", "step limits and deadlines the caller names are kept", function(t)
   -- SaneOpts once dropped every number over the coordinate range (40000), so limit = 300000 and the retry's 300000 became the default 150000
   local o = GN.Search.SaneOpts({ limit = 300000, maxMs = 40000, deadline = 123456 })

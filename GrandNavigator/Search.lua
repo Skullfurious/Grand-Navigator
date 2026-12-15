@@ -140,6 +140,7 @@ local GOAL_UPPER_PENALTY = 400
 local SHORE_YARDS, SHORE_EXTRA, SHORE_MAX = 45, 60, 6
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
+local GATES_FAR = 1500 -- yards in a line beyond which a walk the tile graph calls cut off is taken from the shortcut table's precomputed route
 local RIM_TRIES = 40 -- polygons near such a goal, nearest first, checked for open ground when no layer at the goal's height is open
 local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the data allows 14.57) and the rim is within this many yards across
 -- Yards a run of steep polygons may rise or fall in all (steep polygons are the ones of 50 degrees and more, which the client does not let a player stand on):
@@ -1027,6 +1028,22 @@ local function findImpl(map, from, to, opts)
     GN.Mark("coarse path")
     local path, why = C.Path(map, from, to, true)
     if not path and why == "off_graph" and not C.NodeNear(map, to) then return { ok = false, reason = "goal_off_mesh", coarse = true, ms = 0, expansions = 0 } end
+    if not path and why == "disconnected" and not opts.noGates and GN.Gates and GN.Gates.Has(map) then
+      -- The tile graph joins patches by walking links only: the drops and lifts that are the only ways into some places (Undercity) are not in it. The shortcut
+      -- table was made from real searches, so when it has a chain the walk is searched along it: the precomputed route when it is long, else a corridor search.
+      local plan = GN.Gates.Plan(map, from, to)
+      if plan then
+        if (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2 > GATES_FAR ^ 2 or plan.length > 2 * GATES_FAR then
+          local r = GN.Gates.Route(map, from, to, opts)
+          if r then r.coarseWrong = true return r end
+        end
+        for _, ring in ipairs({ 0, 1, 2 }) do
+          local r = findImpl(map, from, to, copyOpts(opts, { allow = GN.Gates.Corridor(plan, ring) }))
+          if r.ok then r.coarseWrong, r.ring = true, ring return r end
+          if r.reason ~= "limit" and r.reason ~= "unreachable" then return r end
+        end
+      end
+    end
     if not path and why == "disconnected" then
       -- the tile graph is only a hint: before saying unreachable, a bounded real search (a graph that is wrong must not block a route that exists)
       local r = findImpl(map, from, to, copyOpts(opts, { noCoarse = true, limit = 40000, maxMs = 4000 }))
