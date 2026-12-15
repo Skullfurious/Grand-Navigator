@@ -4,7 +4,7 @@
 ## Category: Grand Navigator
 ## Notes: Navigation tiles of the Kalimdor for Grand Navigator (988 tiles in 14 files), loaded while the continent loads or when a route first needs them. Generated offline; do not edit.
 ## Author: skullfurious
-## Version: 0.2.0
+## Version: 1.0.0
 ## LoadOnDemand: 1
 ## Dependencies: GrandNavigator
 

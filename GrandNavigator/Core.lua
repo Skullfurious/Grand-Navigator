@@ -3,7 +3,7 @@
 
 GrandNavigator = GrandNavigator or {}
 local GN = GrandNavigator
-GN.version = "0.2.0"
+GN.version = "1.0.0"
 GN.API_VERSION = 1
 GN.Mesh, GN.Anchors, GN.Floor, GN.Search, GN.Audit, GN.Overlay = {}, {}, {}, {}, {}, {}
 
@@ -55,7 +55,7 @@ end
 -- GrandNavigatorDB.walks  recorded walks: name -> { map, t0, samples = { {t, x, y, facing, floorGid, known}, ... } }
 -- GrandNavigatorDB.paths  hand-made paths: name -> { map, points = { {x, y, z}, ... } }
 -- GrandNavigatorDB.anchors  floor anchors the player added: { map, x, y, z, r }
--- GrandNavigatorDB.opts   switches and drafts (test mode, route options, noTransport[kind], the waypoint draft)
+-- GrandNavigatorDB.opts   switches and drafts (route options, noTransport[kind], the waypoint draft)
 -- GrandNavigatorDB.dest   the destination of the route in progress, so a /reload carries on with it
 -- GrandNavigatorDB.taxi   flight masters the player has opened the taxi map for (recorded by Transport.Refresh)
 -- GrandNavigatorDB.debug / .diag   text of the last /debug and /diag reports

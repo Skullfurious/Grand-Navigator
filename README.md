@@ -2,7 +2,7 @@
 
 Walking and travel navigation for World of Warcraft Forever (client 1.60.1, Interface 16001). Grand Navigator plans routes over a navigation mesh that was precomputed offline, draws them on the minimap, the World Map and OpenMap, and plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals. Other addons can request routes through a small public API.
 
-Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are the best tested; Horde-side docks and zeppelins have open issues (see `docs/ARCHITECTURE.md`, section 9).
+Version 1.0.0. Both continents have mesh data. Alliance routes are the best tested; Horde-side docks and zeppelins have open issues (see `docs/ARCHITECTURE.md`, section 9).
 
 ## Features
 
@@ -27,8 +27,7 @@ Status: pre-release (0.2.0). Both continents have mesh data. Alliance routes are
 
 ## Use
 
-- **Pin.** Place a pin on the World Map. Remove it to stop.
-- **Click.** Ctrl+Shift+Left-click the minimap, the World Map or OpenMap to route from where you stand to that spot. `/gn stop` cancels.
+- **Pin.** Place a pin on the World Map (or OpenMap) to route from where you stand to it. Remove the pin, or use `/gn stop`, to end the route.
 - **Trips.** `/gn trip x y` lists the legs of a trip to world coordinates, or to your pin when no numbers are given.
 - **Places by name.** `/gn way Elwynn Forest 42.1 65.8 Goldshire` (or `/way` when no other add-on uses it) routes to map coordinates in a named zone; without a zone it uses the zone you are in. `/gn corpse` routes to your body, and does so by itself when you release as a ghost (`/gn corpse auto off` turns that off). `/gn arrive N` sets how close counts as arrived (5 to 50 yards) and `/gn tolerance N` how far off the line you may walk before the route is planned again (5 to 100). A line under the bar shows the yards and time left (`/gn tracker off` hides it). A direction arrow turns with you toward the next stretch of the line (`/gn arrow unlock` to move it, `/gn arrow off` to hide it).
 - **Quests.** With a quest focused (in Questie's tracker or the quest log) and no other goal set, the route goes to that quest by itself: to the objective when it is open, to the turn-in when it is complete. The place is the game's own quest pin (the quest's main place) and, when the game has none, a spawn from QuestieDB (`/gn quest source auto|native|questie`). `/gn quest` routes now, `/gn quest off` turns the automatic following off. A pin, `/gn way` or a corpse run always comes first.
@@ -110,7 +109,7 @@ A route stays on one map. A `to` on another map gives `reason = "other_map"`; us
 
 ### The route Grand Navigator is following now
 
-Grand Navigator follows a route the user starts (a map pin, a minimap click, `/gn`) or that you start with `GrandNavigatorAPI.Go`. You can read it at any time and react to changes.
+Grand Navigator follows a route the user starts (a map pin, `/gn`) or that you start with `GrandNavigatorAPI.Go`. You can read it at any time and react to changes.
 
 ```lua
 local cur = GrandNavigatorAPI.Current()      -- nil when there is no destination
@@ -127,7 +126,7 @@ end
 
 | Field | Meaning |
 |---|---|
-| `destination` | `{ map, x, y, z, src }`. `src` is `"pin"` (a map pin), `"click"` (a Ctrl+Shift click), `"go"` (a slash command), `"api"` (`GrandNavigatorAPI.Go`) or `"trip"` (one leg of a trip being followed). |
+| `destination` | `{ map, x, y, z, src }`. `src` is `"pin"` (a map pin), `"go"` (a slash command), `"api"` (`GrandNavigatorAPI.Go`) or `"trip"` (one leg of a trip being followed). |
 | `state` | `"following"` has a route; `"planning"` is searching; `"failed"` found none (`reason` says why); `"waiting"` means the player is on a boat, zeppelin or flight and the route is planned once set down; `"paused"` is combat or an instance (`why` says which). |
 | `points` | The points of the line still ahead. The first one follows the player: it is redrawn every yard or so, and the part behind is dropped. |
 | `full` | The line as planned, from where the player started. |
@@ -227,7 +226,7 @@ end
 |---|---|
 | `docs/REFERENCE.md` | Every command, saved variable, saved option, tunable constant (with the A/B results) and message |
 | `docs/ARCHITECTURE.md` | Every module, the data formats, the search rules, the error guard, known gaps, review log |
-| `docs/TEST_KIT.md` | Action bar, test mode, `/diag`, `/debug`, autopath and route info reports |
+| `docs/TEST_KIT.md` | Action bar, waypoint path, `/diag`, `/debug`, autopath and route info reports |
 | `NOTICE.md` | Data sources, third-party code and terms |
 | `CHANGELOG.txt` | Version history |
 | `CLAUDE.md` | Project guide for contributors and coding assistants |

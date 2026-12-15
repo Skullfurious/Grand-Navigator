@@ -1,13 +1,13 @@
 # Grand Navigator architecture
 
-This document describes every part of the addon: what it does, what it exposes, what it depends on, and what is known to be weak. It matches version 0.2.0 on client 1.60.1 (build 71139, Interface 16001).
+This document describes every part of the addon: what it does, what it exposes, what it depends on, and what is known to be weak. It matches version 1.0.0 on client 1.60.1 (build 71139, Interface 16001).
 
 ## 1. What the addon does
 
 Grand Navigator (GN) plans routes over a navigation mesh that was precomputed offline. A route is a list of points that all lie on walkable ground, with the floor (layer) of each point known. GN draws routes on the minimap, the World Map and OpenMap, plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals, and offers a public API for other addons. A set of test and debug tools ships with it and is described in `TEST_KIT.md`.
 
 ```
- click or pin ──> Nav ──> Transport.Trip? ──> Api.Route ──> Search.Find ──┬─> Coarse (tile graph, reachability)
+ pin or goal  ──> Nav ──> Transport.Trip? ──> Api.Route ──> Search.Find ──┬─> Coarse (tile graph, reachability)
                    │            │                 │                        ├─> Gates  (precomputed long-route shortcuts)
                    │            │                 │                        ├─> Roads  (road cost)
                    │            │                 │                        └─> findOnce (A* over polygons, funnel)
@@ -53,7 +53,7 @@ The TOC loads, in order:
 | `Transport.lua` | 839 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |
 | `tools/Overlay.lua` | 891 | Draws routes, dots, mesh, player arrow on the maps |
-| `tools/Test.lua` | 519 | Test mode: waypoints, click handling |
+| `tools/Test.lua` | 399 | The waypoint path and the route switches |
 | `tools/Nav.lua` | 842 | Autopath: destination, planning loop, status line, pin handling |
 | `tools/Goals.lua` | 440 | Goals besides the pin: `/gn way`, corpse route, arrival distance, tolerance, tracker line |
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
@@ -151,7 +151,7 @@ The full table of keys, with what writes each and how large it gets, is in `docs
 - **Offline.** The addon files can also be loaded against a stubbed client outside the game, where regression routes, trip plans and the suite cases run; this is maintainer tooling and not part of this repository.
 - **Automatic, in game and offline.** `tools/AutoTest.lua` holds the automatic tests (`/gn auto`, the Auto tests button). A test is a function run in its own coroutine inside a job, so it can wait for frames; a crash or a failed check is recorded and the next test runs, and every test's cleanup restores what it changed. The nav tests replace `GN.PlayerWorld` and the speed functions with a simulated player, walk it along the planned line and check that the autopath follows, repairs, waits while carried, cancels and times out. The same file runs outside the game with a simulated clock. See `docs/TEST_KIT.md`.
 - **Static and fuzz checks** (maintainer tooling, not part of this repository): syntax, unused locals, functions nobody calls, global writes at load, garbage into every public call and slash command, memory and load time per file, and a check that every command, API call, saved option and module is documented.
-- **In game.** `/diag` checks the client API, data, position source, projection and click hooks. The Suite window runs the hard routes and records the player's verdict.
+- **In game.** `/diag` checks the client API, data, position source and projection. The Suite window runs the hard routes and records the player's verdict.
 
 ## 9. Known gaps
 - A route whose walk is far longer than the straight line (a pin behind a lake or ridge, e.g. Chillwind Camp to a spot 865 yd away that needs a 2,475 yd walk) costs about 120k search steps: the straight-line estimate points into the obstacle, so the search fills most of the corridor. Weighted estimates, a tile-chain estimate and the precomputed shortcuts were tried offline (2026-12-04); none cut the steps by more than 20% without lengthening the route. A finer precomputed patch graph (about 130 yd cells instead of 533 yd tiles) would give a narrower corridor and is the remaining option.

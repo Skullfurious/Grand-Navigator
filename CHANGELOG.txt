@@ -1,8 +1,12 @@
 Grand Navigator changelog
 
-0.2.0 (in development)
+1.0.0 (2026-12-14)
+
+Grand Navigator 1.0.0 is the first full release. Both continents have mesh data, routes are drawn on the minimap, the World Map and OpenMap and over the game view as a radar, trips combine walking with rides, and other add-ons can use `GrandNavigatorAPI` (API version 1, unchanged). Alliance routes are the best tested. The Horde side (docks, zeppelins) has known open issues, listed in `docs/ARCHITECTURE.md`, section 9.
 
 New
+- Removed the Ctrl+Shift+Left-click route on the minimap, the World Map and OpenMap, and the test mode that went with it (`/gn test`, the click hooks, the cursor-to-world code, the click checks in `/diag`). The client already sets its own map pin on a Ctrl+click, so a click could leave two waypoints. A route now starts from a pin set on the World Map, `/gn way`, `/way`, a focused quest, a corpse or the API. The waypoint path (`/gn a`, `/gn b`, `/gn draw`) stays and is placed from where you stand or from coordinates. The destination source `"click"` is no longer produced (`GrandNavigatorAPI.Current` reports `"pin"`, `"go"`, `"api"`, `"trip"` and the goal sources).
+- Dots at the two ends of a route on the World Map are a setting, off by default (`/gn ends on|off`, a box on the options page, saved as `worldEnds`). The route line is drawn as before. Grand Navigator never creates a map pin, a super-tracked waypoint or a TomTom waypoint; it only reads the client's pin. The minimap and the radar keep their end marks.
 - `GrandNavigatorAPI.CanWalk` no longer answers "disconnected" for a point whose tile has not been decoded yet. The graph can only guess the patch of such a point, and a walled-off patch (Stormwind has several) made a reachable pair look cut off (seen in game: Stormwind to Goldshire). It answers nil, "not_ready" then; `false` always means the graph has no chain.
 - Fixed: the automatic tests assigned `C_Timer.After` in the client's own table, which taints it until /reload (BugSack: ADDON_ACTION_FORBIDDEN, SetPreferredGamepadInteractTarget). The tests now stand in for it through the add-on's own table, and the add-on reads it that way too.
 - In-game test group `/gn auto game`: checks what only the client shows. The data addons sit in the Grand Navigator group of the addon list, the preload loaded the continent before a route asked for it, no data load held a frame for long, a long route keeps its recorded length while its search slices and the frames around it are measured against the frame budget, and the addons' memory is reported. Run it right after /reload.
