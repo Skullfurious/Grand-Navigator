@@ -5019,6 +5019,28 @@ def("game", "the addon list: the data addons sit inside the Grand Navigator grou
   t.info("The addon list itself (one Grand Navigator entry that folds out) is judged by eye: open the AddOns list at the character screen.")
 end)
 
+def("game", "vignettes: what the client lists around you (stand near a herb, an ore or a chest and run it)", function(t)
+  -- A vignette (a chest, a rare, and perhaps a gathering node on this client) can be super-tracked, and the client then places its navigation frame over it on
+  -- screen at any range. This lists what the client offers here, so the report shows whether herbs, ores and chests are among them.
+  local V = GN.Global("C_VignetteInfo")
+  if not (V and V.GetVignettes and V.GetVignetteInfo) then return t.skip("the client has no vignette functions") end
+  local okL, list = pcall(V.GetVignettes)
+  if not (okL and type(list) == "table") then return t.skip("the client gave no vignette list") end
+  local function plain(v) if GN.Env.secret(v) then return "(hidden)" end return tostring(v) end
+  local n = 0
+  for _, guid in ipairs(list) do
+    if not GN.Env.secret(guid) then
+      local ok, info = pcall(V.GetVignetteInfo, guid)
+      if ok and type(info) == "table" then
+        n = n + 1
+        t.info("vignette %d: name %s, atlas %s, on the minimap %s, type %s, id %s", n, plain(info.name), plain(info.atlasName), plain(info.onMinimap), plain(info.type), plain(info.vignetteID))
+      end
+    end
+  end
+  t.info("the client lists %d vignette(s) here", n)
+  t.check(true, "the vignette list was read", tostring(n))
+end)
+
 def("game", "the preload: the continent's data was loaded before a route asked for it, and no load held a frame for long", function(t)
   local map = GN.PlayerWorld()
   if not (map and GN.Mesh.Has(map)) then return t.skip("stand on Eastern Kingdoms or Kalimdor to check this") end
