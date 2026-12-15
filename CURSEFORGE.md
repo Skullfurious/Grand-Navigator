@@ -12,7 +12,7 @@ Set a pin on the World Map and Grand Navigator draws a walking route to it on th
 - **Long routes start at once.** From 3500 yd the first part of the route appears within a fraction of a second while the rest is worked out.
 - **Arrow.** A turning arrow with the distance under it. Five shapes, four sizes. Right-click it for the menu.
 - **Party arrows.** A class-coloured arrow on each party portrait that points to that member.
-- **Radar.** A see-through line map over the game view, centred on you: walls, ground edges, contour lines and your route (`/gn radar on`).
+- **Radar.** A see-through line map over the game view, centred on you, on both continents: walls, ground edges, contour lines and your route (`/gn radar on`).
 - **Quests and services.** With QuestieDB installed, routes to the focused quest and to the nearest repair, inn, flight master, bank, trainer and more (`/gn near repair`).
 - **Places by name.** `/gn way Elwynn Forest 42.1 65.8 Goldshire`.
 - **Corpse route.** When you release as a ghost, a route to your corpse appears by itself (`/gn corpse`).
@@ -20,9 +20,9 @@ Set a pin on the World Map and Grand Navigator draws a walking route to it on th
 
 ## Install
 
-1. Extract the zip into `World of Warcraft\_forever_\Interface\AddOns`. It holds `GrandNavigator` and four `GrandNavigator_Data_*` folders.
+1. Extract the zip into `World of Warcraft\_forever_\Interface\AddOns`. It holds `GrandNavigator` and five `GrandNavigator_Data_*` folders.
 2. Enable all five on the character selection screen. The data folders load on demand.
-3. The data takes about 100 MB on disk.
+3. The data takes about 220 MB on disk.
 
 Optional: OpenMap, to draw routes on its map; QuestieDB (comes with Questie), for quest and service routes.
 

@@ -79,7 +79,7 @@ The TOC loads, in order:
 | `tools/AutoTest.lua` | 4549 | Automatic tests, run in game and outside it |
 | `tools/Bar.lua` | 295 | Action bar |
 
-The data addons (`GrandNavigator_Data_*`) are load-on-demand: four of them, so the AddOns list shows the main addon and four entries under it. The client reads a whole addon in one call that a job cannot split, so `Preload.lua` asks for the player's continent (its tiles, the gate table and the atlas) when the player enters the world, while the loading screen is up; if that is off, or a route reaches another continent, the main addon loads the addon when a tile of it is first needed (`Mesh.LoadMap`, `Gates`, `Atlas.LoadMap`).
+The data addons (`GrandNavigator_Data_*`) are load-on-demand: five of them, so the AddOns list shows the main addon and five entries under it. The client reads a whole addon in one call that a job cannot split, so `Preload.lua` asks for the player's continent (its tiles, the gate table and the atlas) when the player enters the world, while the loading screen is up; if that is off, or a route reaches another continent, the main addon loads the addon when a tile of it is first needed (`Mesh.LoadMap`, `Gates`, `Atlas.LoadMap`).
 
 ## 4. Data addons
 
@@ -87,10 +87,10 @@ The data addons (`GrandNavigator_Data_*`) are load-on-demand: four of them, so t
 |---|---|---|
 | `GrandNavigator_Data_EK` | Navmesh tiles of the Eastern Kingdoms, one file (`B<r>_<c>.lua`) per block of 12 x 12 tiles, 10 files | about 40 MB |
 | `GrandNavigator_Data_KA` | The same for Kalimdor, 14 files | about 55 MB |
-| `GrandNavigator_Data_Atlas` | Walls, ground edges and contour lines for the radar as vector tiles, and the fill images: Stormwind (tiles 47 to 49 by 29 to 32), loaded when the radar needs it | 1.5 MB |
+| `GrandNavigator_Data_Atlas_EK`, `GrandNavigator_Data_Atlas_KA` | Walls, ground edges and contour lines for the radar as vector tiles, and the fill images, for every tile of each continent that has navigation data (643 and 861 tiles with something to draw), in files of at most 6 MB of text; loaded when the radar draws or, with the radar on, at the loading screen. The text stays in memory: about 27 MB (Eastern Kingdoms) and 35 MB (Kalimdor) | 47 MB and 61 MB |
 | `GrandNavigator_Data_Gates` | Gate table: crossings between neighbouring tiles and the precomputed walking legs between gates | 5.8 MB |
 
-All of this is about 100 MB on disk. The floor anchors (`AnchorsData.lua`) and the transport table (`TransportData.lua`, flight masters and legs, boats, zeppelins, trams, lifts, portals, timetables, 20 KB) are generated files of the main addon. Every block file records the build number and the recipe hash it came from, and `Regions.lua` and `AtlasRegions.lua` repeat both. The data is generated offline by tooling that is not part of this repository, which holds the output only.
+All of this is about 220 MB on disk. The floor anchors (`AnchorsData.lua`) and the transport table (`TransportData.lua`, flight masters and legs, boats, zeppelins, trams, lifts, portals, timetables, 20 KB) are generated files of the main addon. Every block file records the build number and the recipe hash it came from, and `Regions.lua` and `AtlasRegions.lua` repeat both. The data is generated offline by tooling that is not part of this repository, which holds the output only.
 
 **Tile format (version 1).** A tile is Base64 text of a zlib stream. The stream holds varint counts, delta-coded vertices (x and y in 1/2000 of a tile, z in half-yard steps), polygon vertex counts and flags, shared vertex indices, internal links with their portal edges, cross-tile links, and one-way drops with their ledge and landing points. The local `decode` function in `Mesh.lua` reads them in that order.
 

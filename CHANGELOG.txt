@@ -2,7 +2,10 @@ Grand Navigator changelog
 
 1.0.1 (2026-12-15)
 
-Quest routes stay until the quest moves on.
+Quest routes stay until the quest moves on, and the radar covers the whole world.
+
+New
+- The radar has data for both continents: every tile with navigation data, 643 in the Eastern Kingdoms and 861 in Kalimdor (it covered 12 tiles of Stormwind). The atlas is two data addons, `GrandNavigator_Data_Atlas_EK` and `_KA`, about 108 MB on disk; the radar loads the one for your continent, about 30 MB of memory, and only while the radar is on. `GrandNavigator_Data_Atlas` is gone: delete that folder when you update.
 
 Fixed
 - A quest route ended when you came within 15 yd of the quest place, so the line stopped short of the NPC, and walking away from the quest area never brought it back. A quest route now stays, and its line runs to the place, until an objective is done, the quest is complete or it is turned in. Other goals still end on arrival.

@@ -26,8 +26,8 @@ Version 1.0.1. Both continents have mesh data. Alliance routes are the best test
 ## Install
 
 1. Copy `GrandNavigator` and every `GrandNavigator_Data_*` folder into `World of Warcraft\_forever_\Interface\AddOns`.
-2. Enable all of them on the character selection screen. The four data folders (Eastern Kingdoms, Kalimdor, the shortcut table and the radar atlas) load on demand: the one for your continent while the loading screen is up (`/gn preload off` turns that off, and they then load when a route first needs them), the other when you first go there. Once loaded, a continent's data stays in memory: 40 to 55 MB for the tiles and 20 MB for the shortcut table. Measured in the client, Grand Navigator held about 190 MB right after login on Eastern Kingdoms and about 270 MB after a long session over both continents, the decoded tiles included.
-3. The data takes about 100 MB on disk. Decoded tiles take about 7 MB of memory each in dense areas, and at most 14 (over both continents) stay in memory (`/gn cache N` changes the cap).
+2. Enable all of them on the character selection screen. The five data folders (Eastern Kingdoms, Kalimdor, the shortcut table and the radar atlas of each continent) load on demand: the one for your continent while the loading screen is up (`/gn preload off` turns that off, and they then load when a route first needs them), the other when you first go there. Once loaded, a continent's data stays in memory: 40 to 55 MB for the tiles and 20 MB for the shortcut table. Measured in the client, Grand Navigator held about 190 MB right after login on Eastern Kingdoms and about 270 MB after a long session over both continents, the decoded tiles included.
+3. The data takes about 220 MB on disk; the radar's atlas of a continent takes about 30 MB of memory while the radar is on. Decoded tiles take about 7 MB of memory each in dense areas, and at most 14 (over both continents) stay in memory (`/gn cache N` changes the cap).
 
 ## Use
 

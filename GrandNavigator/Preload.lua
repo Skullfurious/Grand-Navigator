@@ -30,7 +30,8 @@ function Preload.Now(map)
   if GN.Mesh.Has(map) then
     GN.Mesh.LoadMap(map)
     if GN.Gates then GN.Gates.Has(map) end
-    if GN.Atlas then GN.Atlas.LoadMap(map) end
+    -- the radar's atlas is about 30 to 35 MB of text a continent: it is loaded with the rest only while the radar is on (the radar loads it when it first draws)
+    if GN.Atlas and GN.Radar and GN.Radar.On() then GN.Atlas.LoadMap(map) end
   end
   for i = n0 + 1, #loads do names[#names + 1] = loads[i].name end
   return names

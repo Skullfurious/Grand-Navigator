@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: Grand Navigator Atlas: Eastern Kingdoms
+## IconTexture: Interface\AddOns\GrandNavigator\media\icon
+## Group: GrandNavigator
+## Category: Grand Navigator
+## Notes: Walls, contour lines, ground edges and fill images for the radar of Grand Navigator in Eastern Kingdoms (643 tiles in 5 files), loaded when the radar needs them. Generated offline; do not edit.
+## Author: skullfurious
+## Version: 1.0.1
+## LoadOnDemand: 1
+## Dependencies: GrandNavigator
+
+Block1.lua
+Block2.lua
+Block3.lua
+Block4.lua
+Block5.lua

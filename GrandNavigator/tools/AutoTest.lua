@@ -275,7 +275,7 @@ def("data", "atlas: walls, ground edges and contour lines come out of the baked 
   t.check(lineBad == 0, "every contour line and edge has its points inside its block", tostring(lineBad))
   local file, fl, fr, ft, fb = A.FillImage(0, bx, by)
   t.check(b.fill == 0 or b.fill == 1, "a block says whether it has fill, 0 or 1", tostring(b.fill))
-  t.check(type(file) == "string" and file:find("GrandNavigator_Data_Atlas\\fill\\f", 1, true) and file:find("%.tga$") and fr - fl == 0.25 and fb - ft == 0.25 and fl >= 0 and fr <= 1 and ft >= 0 and fb <= 1, "the fill picture of a block is a part of a quarter of a side of a file in the data addon", tostring(file))
+  t.check(type(file) == "string" and file:find("GrandNavigator_Data_Atlas_EK\\fill\\f", 1, true) and file:find("%.tga$") and fr - fl == 0.25 and fb - ft == 0.25 and fl >= 0 and fr <= 1 and ft >= 0 and fb <= 1, "the fill picture of a block is a part of a quarter of a side of a file in the data addon", tostring(file))
   local f2, _, _, t2 = A.FillImage(0, bx + 1, by)
   local f3, l3 = A.FillImage(0, bx, by + 1)
   t.check(f2 == file and t2 ~= ft and f3 == file and l3 ~= fl, "neighbouring blocks share a file and take different parts of it (north is up, so the next block to the north is a row higher, the next to the west a column to the left)")
@@ -4964,7 +4964,7 @@ end)
 -- slices of a long search are against the frame budget and how long the frames around them are, and what memory the addons hold. Run /gn test game
 -- right after /reload, standing on the continent to be judged (the first test asks whether the preload loaded its data before anything else did).
 -- The frame times and the add-on list come from the client; the offline harness runs the slice and route checks and skips the rest.
-local DATA_ADDONS = { "GrandNavigator_Data_EK", "GrandNavigator_Data_KA", "GrandNavigator_Data_Gates", "GrandNavigator_Data_Atlas" }
+local DATA_ADDONS = { "GrandNavigator_Data_EK", "GrandNavigator_Data_KA", "GrandNavigator_Data_Gates", "GrandNavigator_Data_Atlas_EK", "GrandNavigator_Data_Atlas_KA" }
 local function inClient() return GN.Global("GetFramerate") ~= nil end -- only the client has a frame rate; the harness steps frames by hand
 
 def("game", "the addon list: the data addons sit inside the Grand Navigator group and load on demand", function(t)
