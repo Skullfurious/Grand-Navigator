@@ -17,7 +17,7 @@ Version 1.0.0. Both continents have mesh data. Alliance routes are the best test
 ## Requirements
 
 - World of Warcraft Forever client 1.60.1 (Interface 16001).
-- Optional: OpenMap, for drawing on its stitched map.
+- Optional: OpenMap, for drawing on its stitched map; QuestieDB (installed with Questie), for routes to quests, NPCs and services (`/gn near`).
 
 ## Install
 

@@ -37,3 +37,5 @@ Because GPL-licensed sources feed the data and the generation recipe, Grand Navi
 OpenMap is an optional dependency. When present, Grand Navigator draws on OpenMap's stitched map through its public `OpenMapAPI`. No OpenMap code is included here.
 
 FlareUI (MIT) party tiles, when present, carry the party arrows. No FlareUI code is included here.
+
+QuestieDB is an optional dependency: when installed, its public library `LibQuestieDB` is read at run time for quest, NPC and service places. No QuestieDB code or data is included here.
