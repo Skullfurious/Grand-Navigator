@@ -13,12 +13,14 @@ local function cmd(line) GN.Cmd(line) end
 function Menu.MinimapOn() return GN.DB().opts.minimapMenu ~= false end
 function Menu.SetMinimap(on) if on then GN.DB().opts.minimapMenu = nil else GN.DB().opts.minimapMenu = false end return Menu.MinimapOn() end
 
--- The menu holds what is wanted at a glance: the arrow and the radar on or off, the buttons for the options page and the radar window, the two reports and the tests.
+-- The menu holds what is wanted at a glance: the arrow and the radar on or off, the arrow unlocked to move or locked, the buttons for the options page and the radar window, the two reports and the tests.
 -- Everything else (the arrow's look, the route style and line look, the trip switches, the action bar, the minimap switch) is on the options page. It is one menu wherever it is opened (the arrow, the minimap, /gn menu).
 function Menu.Entries()
   local A, R = GN.Arrow, GN.Radar
   local out = { { kind = "title", text = "Grand Navigator " .. tostring(GN.version or "") } }
   if A then out[#out + 1] = { kind = "check", text = "Show the arrow", get = function() return A.On() end, set = function() A.SetOn(not A.On()) end } end
+  -- ticked while the arrow can be dragged: unticking it locks the arrow where it is (the arrow's own hint points here)
+  if A then out[#out + 1] = { kind = "check", text = "Move the arrow (untick to lock)", get = function() return A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end } end
   if R then out[#out + 1] = { kind = "check", text = "Show the radar", get = function() return R.On() end, set = function() R.SetOn(not R.On()) end } end
   out[#out + 1] = { kind = "button", text = "Options...", fn = function() if GN.Options then GN.Options.Open() end end }
   if R then out[#out + 1] = { kind = "button", text = "Radar Settings...", fn = function() if GN.RadarPanel then GN.RadarPanel.Toggle() end end } end

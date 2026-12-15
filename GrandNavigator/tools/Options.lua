@@ -50,13 +50,14 @@ function Options.Build()
   hint:SetWordWrap(true)
 
   -- the route: how it is chosen and drawn
-  UI.Label(panel, "Route Style", 236, -17, "GameFontNormal")
+  -- (on the line of the hint: the title in the huge font runs to about x 290 and covered the label when it sat on the title's line)
+  UI.Label(panel, "Route Style", 236, -49, "GameFontNormal")
   local styleNames = S and S.STYLE_ORDER or {}
-  page:Cycle(panel, 316, -12, 110, styleNames, function() return S.StyleName() end, function(name) GN.Cmd("style " .. name) end, title,
+  page:Cycle(panel, 316, -44, 110, styleNames, function() return S.StyleName() end, function(name) GN.Cmd("style " .. name) end, title,
     "Route Style", "Fastest takes the shortest way. Balanced is the default: it takes roads and avoids steep ground when that costs little.")
-  UI.Label(panel, "Line Look", 440, -17, "GameFontNormal")
+  UI.Label(panel, "Line Look", 440, -49, "GameFontNormal")
   local lookNames = O and O.LOOKS or {}
-  page:Cycle(panel, 506, -12, 110, lookNames, function() return O.Look() end, function(name) GN.Cmd("look " .. name) end, title,
+  page:Cycle(panel, 506, -44, 110, lookNames, function() return O.Look() end, function(name) GN.Cmd("look " .. name) end, title,
     "Line Look", "How route lines are drawn on the minimap and the maps: a solid line, dots or dashes.")
 
   -- Column A: the arrow ------------------------------------------------------------------------------------------------------
@@ -98,8 +99,8 @@ function Options.Build()
   end
   if A then
     y = y - 8
-    arrowCheck("Show It Now, To Place It", function() return A.Unlocked() end, function(on) A.Unlock(on) end, "Place The Arrow",
-      "Shows the arrow even with no route so that you can drag it with the left button. Untick it when it is where you want it.")
+    arrowCheck("Unlock To Move It", function() return A.Unlocked() end, function(on) A.Unlock(on) end, "Unlock The Arrow To Move It",
+      "Shows the arrow even with no route so that you can drag it with the left button. Untick it to lock the arrow where it is (also on the right-click menu: Move the arrow).")
     page:Button(panel, "Center On The Screen", ax, y, 190, function() A.Center() end, "Center The Arrow", "Puts the arrow in the middle of the screen.")
     y = y - 28
     page:Button(panel, "Center Left To Right", ax, y, 190, function() A.Center(true) end, "Center Left To Right", "Centers the arrow across the screen and keeps its height.")
@@ -125,11 +126,11 @@ function Options.Build()
       page:Check(panel, text, bx, y, get, set, tipTitle, body, 140)
       y = y - ROW
     end
-    rcheck("Fade Out Toward The Edge", function() return R.FadeOn() end, function(on) R.SetFade(on) end, "Fade Out Toward The Edge", "Fades the map out toward the rim of the radar.")
+    rcheck("Fade Toward The Edge", function() return R.FadeOn() end, function(on) R.SetFade(on) end, "Fade Out Toward The Edge", "Fades the map out toward the rim of the radar.")
     rcheck("Drag The View", function() return R.DragOn() end, function(on) R.SetDrag(on) end, "Drag The View", "Holding the radar key (the backtick) and dragging with the left button moves the view up to 400 yards from you. It comes back after a few seconds.")
     rcheck("Hide Cells Out Of View", function() return R.CullOn() end, function(on) R.SetCull(on) end, "Hide Cells Out Of View",
       "Squares of the map that lie outside the circle are laid out but not drawn. Faster, and nothing shows that you would have seen. Turn it off to compare.")
-    rcheck("Merge Overlapping Walls", function() return R.MergeOn() end, function(on) R.SetMerge(on) end, "Merge Overlapping Walls",
+    rcheck("Merge Touching Walls", function() return R.MergeOn() end, function(on) R.SetMerge(on) end, "Merge Overlapping Walls",
       "Wall pieces that lie on one line and touch or overlap are drawn as one piece (no end moves more than a quarter of a yard). Fewer pieces to draw; the map is laid out again when you change it.")
     local detailNames = R.DETAILS
     page:Cycle(panel, bx, y, 170, detailNames, function() return R.Detail() end, function(name) R.SetDetail(name) end, function(name) return "Detail: " .. name end, "Detail",
@@ -141,15 +142,19 @@ function Options.Build()
 
   -- Column C: trips, performance, tools ---------------------------------------------------------------------------------------
   local cx = 412
-  UI.Header(panel, "Trips", cx, -72, 232)
+  UI.Header(panel, "Rides To Use", cx, -72, 232)
   y = -108
   if T then
-    for _, e in ipairs({ { "flight", "Use Flight Paths" }, { "zeppelin", "Use Zeppelins" }, { "boat", "Use Boats" }, { "tram", "Use The Tram" }, { "teleport", "Use Portals" }, { "lift", "Use Lifts" } }) do
-      page:Check(panel, e[2], cx, y, function() return not T.Disabled(e[1]) end, function(on)
+    -- two columns of three: six rows in one column pushed the bottom buttons off the page
+    local rides = { { "flight", "Flight Paths" }, { "zeppelin", "Zeppelins" }, { "boat", "Boats" }, { "tram", "The Tram" }, { "teleport", "Portals" }, { "lift", "Lifts" } }
+    for i, e in ipairs(rides) do
+      local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+      page:Check(panel, e[2], cx + col * 116, y - row * ROW, function() return not T.Disabled(e[1]) end, function(on)
         if (T.Disabled(e[1]) and true or false) == on then T.Toggle(e[1]) end
-      end, e[2], "Lets the trip planner use this kind of ride when it beats walking. Turn it off to see the walking route or to compare.", 200)
-      y = y - ROW
+      end, "Use " .. e[2], e[1] == "lift" and "Lets routes ride lifts (Undercity, Thunder Bluff, the Great Lift and others) when that beats walking round." or
+        "Lets the trip planner use this kind of ride when it beats walking. Turn it off to see the walking route or to compare.", 90)
     end
+    y = y - 3 * ROW
   end
   y = y - 12
   UI.Header(panel, "Performance", cx, y, 232)

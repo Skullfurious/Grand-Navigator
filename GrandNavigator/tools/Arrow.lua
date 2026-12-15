@@ -301,7 +301,7 @@ function Arrow.Unlock(on)
   if not frame then return unlocked end
   if unlocked then
     tint(0.5, 0.8, 1); paint(0, 1)
-    frame.label:SetText("drag me; right-click for the menu, or /gn arrow lock")
+    frame.label:SetText("drag me, then right-click and untick Move the arrow to lock it")
     frame:Show()
   elseif not Arrow.last then
     frame:Hide()
