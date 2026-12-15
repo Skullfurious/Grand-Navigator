@@ -147,7 +147,7 @@ function C.help()
   P("  test [all|suite|list|group|words]   all testing: the core tests (with the focus list), every test, the manual suite window, one group or the tests named by the words")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
   P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | quick")
-  P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram | noteleport   switch a ride type off for the trip planner;  help   this list")
+  P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram | noteleport | nolift   switch a ride type off for the trip planner (nolift: routes);  help   this list")
   P("  diag (also /diag)   run every check and open the report;   debug (also /debug)   start recording, again to stop and open the log")
 end
 
@@ -606,8 +606,8 @@ function C.taxi()
   P("stored as discovered: %d (Reachable=%s Current=%s)", known, E and tostring(E.Reachable) or "?", E and tostring(E.Current) or "?")
 end
 
--- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat, /gn notram, /gn noteleport
-for _, k in ipairs({ "flight", "zeppelin", "boat", "tram", "teleport" }) do
+-- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat, /gn notram, /gn noteleport; /gn nolift stops routes riding lifts
+for _, k in ipairs({ "flight", "zeppelin", "boat", "tram", "teleport", "lift" }) do
   C["no" .. k] = function()
     local off = GN.Transport.Toggle(k)
     P("%ss are %s for the trip planner", k, off and "OFF" or "allowed again")

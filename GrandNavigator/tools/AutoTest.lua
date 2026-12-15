@@ -460,6 +460,39 @@ def("engine", "a search that hits its step limit ends at the closest spot it rea
   t.check(not plain.ok and plain.reason == "limit", "without the switch the same search fails with 'limit'", tostring(plain.reason))
 end)
 
+def("engine", "lifts: a route rides the Undercity lifts, reaches the bankers behind their counter, and /gn nolift walks instead", function(t)
+  local T = GN.Transport
+  if not (T and T.Has() and GN.Mesh.Has(0)) then return t.skip("no transport or mesh data") end
+  local top, bottom = { x = 1596.2, y = 283.2, z = 55.5 }, { x = 1596.2, y = 291.8, z = -40.8 }
+  local r = GN.Search.Find(0, top, bottom, { maxMs = 60000 })
+  local rode
+  for _, p in ipairs(r.points or {}) do if p.lift then rode = p.lift end end
+  t.check(r.ok and rode == "Undercity, west lift" and r.length < 30, "the top of the west lift to its bottom rides it", r.ok and format("%.0f yd, lift %s", r.length, tostring(rode)) or tostring(r.reason))
+  local cost = r.ok and GN.Search.PathCost(0, r.points)
+  t.check(cost and cost > 40 and cost < 200, "the ride costs its expected time", tostring(cost))
+  -- an Undercity banker stands behind a counter on a patch of the mesh nobody can walk onto: the route ends at the counter
+  local b = GN.Search.Find(0, top, { x = 1600, y = 241, z = -52 }, { maxMs = 60000, nearest = true })
+  local last = b.ok and b.points[#b.points]
+  local gap = last and sqrt((last.x - 1600) ^ 2 + (last.y - 241) ^ 2 + (last.z + 52) ^ 2)
+  t.check(gap and gap < 5, "the route to a banker ends within talking range on the bank floor", gap and format("%.1f yd, %.0f yd long", gap, b.length) or tostring(b.reason))
+  local off = T.Disabled("lift")
+  t.cleanup(function() if T.Disabled("lift") ~= off then T.Toggle("lift") end end)
+  if not off then T.Toggle("lift") end
+  local w = GN.Search.Find(0, top, bottom, { maxMs = 60000 })
+  local any = false
+  for _, p in ipairs(w.points or {}) do if p.lift then any = true end end
+  t.check(w.ok and not any and w.length > 500, "with lifts switched off the route walks round", w.ok and format("%.0f yd", w.length) or tostring(w.reason))
+  if not off then T.Toggle("lift") end
+  -- the floor state is shared with the tests after this one: it is put back as it was
+  local st, kept = GN.Floor.state, {}
+  for k, v in pairs(st) do kept[k] = v end
+  t.cleanup(function() for k in pairs(st) do st[k] = nil end; for k, v in pairs(kept) do st[k] = v end end)
+  GN.Floor.Update(0, 1596.2, 291.8)
+  local zs = {}
+  for _, h in ipairs(GN.Floor.state.hyp) do zs[#zs + 1] = format("%.0f", h.z) end
+  t.check(GN.Floor.state.how == "lift" and #GN.Floor.state.hyp >= 2, "in the shaft the floor may be at either stop", table.concat(zs, ", "))
+end)
+
 def("engine", "step limits and deadlines the caller names are kept", function(t)
   -- SaneOpts once dropped every number over the coordinate range (40000), so limit = 300000 and the retry's 300000 became the default 150000
   local o = GN.Search.SaneOpts({ limit = 300000, maxMs = 40000, deadline = 123456 })
@@ -4340,6 +4373,19 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     end
   end
   hostileCalls(t, "Nav.GoTo", GN.Nav.GoTo)
+end)
+
+def("options", "hostile input: lift lookups answer bad values without an error", function(t)
+  for _, v in ipairs({ 0 / 0, 1 / 0, "x", {}, true, -1e9 }) do
+    local ok1, l = pcall(GN.Transport.Lifts, v)
+    t.check(ok1 and type(l) == "table" and #l == 0, "Transport.Lifts(" .. tostring(v) .. ") is an empty list", (not ok1) and tostring(l) or nil)
+    local ok2, n = pcall(GN.Search.LiftsNear, 0, v, v, 5)
+    t.check(ok2 and type(n) == "table" and #n == 0, "Search.LiftsNear with x, y = " .. tostring(v) .. " is an empty list", (not ok2) and tostring(n) or nil)
+    local ok4, secs = pcall(GN.Transport.LiftSecs, v, 1, 2)
+    t.check(ok4 and secs == nil, "Transport.LiftSecs(" .. tostring(v) .. ", 1, 2) is nil", (not ok4) and tostring(secs) or nil)
+    local ok3, m = pcall(GN.Search.LiftsNear, 0, 1596, 291, v)
+    t.check(ok3 and type(m) == "table", "Search.LiftsNear with radius " .. tostring(v) .. " answers a list", (not ok3) and tostring(m) or nil)
+  end
 end)
 
 def("options", "hostile input: every slash command answers bad text with a chat line, not an error", function(t)

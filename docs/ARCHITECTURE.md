@@ -41,14 +41,14 @@ The TOC loads, in order:
 | `Atlas.lua` | 205 | The radar's atlas: reads the baked walls, ground edges and contour lines (blocks of 64 x 64 yd) |
 | `AtlasRegions.lua` | 3 | Which tiles the atlas data addon holds (generated) |
 | `Anchors.lua` | 79 | NPC and player floor anchors |
-| `Floor.lua` | 274 | Layer detection for the player, floor memory across a `/reload` |
+| `Floor.lua` | 313 | Layer detection for the player (in a lift's shaft: the floors at every stop), floor memory across a `/reload` |
 | `Coarse.lua` | 289 | Per-tile patch graph: instant reachability, corridors |
 | `CoarseData.lua`, `CoarseVerts.lua` | data | Generated offline |
 | `RoadData.lua` | data | Painted road coverage per tile (generated) |
 | `TrailData.lua` | data | Where players walk in 46 tiles (the six capitals, the ground round some of them and a few other places), per tile (generated, same format as `RoadData.lua`) |
 | `Roads.lua` | 64 | Decodes road coverage, gives a cost factor |
 | `Gates.lua` | 242 | Precomputed tile-border crossings and legs for very long routes |
-| `Search.lua` | 1065 | A* over polygons, funnel smoothing, climb and comfort rules, wrapper `Search.Find` |
+| `Search.lua` | 1274 | A* over polygons, funnel smoothing, climb and comfort rules, lift rides (board points within 12 yd of a shaft and 3 yd of a stop's height; a ride costs its expected time from `Transport.LiftSecs` at 7 yd/s), wrapper `Search.Find` |
 | `Api.lua` | 408 | Public API, tracked routes, current route, events |
 | `Transport.lua` | 839 | Trip planner (rides, flights, portals), trip following |
 | `tools/Audit.lua` | 121 | Checks a path against the mesh |

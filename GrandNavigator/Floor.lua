@@ -4,9 +4,10 @@
 --     each hypothesis is followed along the mesh and those with no connection to the new position are dropped;
 --  3. anchors (NPC interaction, /gn anchor) cut the hypotheses to those at the anchor's height;
 --  4. /gn floor N forces a layer by hand;
---  5. a ride (flight path, boat, zeppelin, tram) that ends at a transport node narrows an unknown floor to the layer at the height of that node.
+--  5. a ride (flight path, boat, zeppelin, tram) that ends at a transport node narrows an unknown floor to the layer at the height of that node;
+--  6. in a lift's shaft the player may be at any of its stops, so the hypotheses are the floors at every stop, followed from there once the player steps off.
 -- Floor never guesses: while more than one layer remains the state says so, and a search starts from all of them (cheapest wins).
--- Teleports, loading screens and lifts end the trail: the hypotheses restart from every layer under the new position.
+-- Teleports and loading screens end the trail: the hypotheses restart from every layer under the new position.
 
 local GN = GrandNavigator
 local Floor, Mesh = GN.Floor, GN.Mesh
@@ -14,6 +15,18 @@ local sqrt, abs, floor, huge = math.sqrt, math.abs, math.floor, math.huge
 
 Floor.JUMP = 70   -- yards between two samples beyond which the trail is cut (hearth, teleport, summon, loading screen)
 Floor.SNAP = 3    -- yards of mesh edge tolerated under the player
+Floor.SHAFT = 5   -- yards from a lift's shaft within which the player may be riding it
+
+-- The floors at the stops of a lift whose shaft the player stands in (the board points Search uses for the ride), or nil when there is none.
+local function liftShaft(map, x, y)
+  local near = GN.Search.LiftsNear and GN.Search.LiftsNear(map, x, y, Floor.SHAFT)
+  if not near or #near == 0 then return nil end
+  local list = {}
+  for _, l in ipairs(near) do
+    for _, b in pairs(l.boards) do if b then list[#list + 1] = { gid = b.gid, z = b.z } end end
+  end
+  return #list > 0 and list or nil
+end
 
 local state = { hyp = {}, known = false, how = "none" }
 Floor.state = state
@@ -104,6 +117,14 @@ function Floor.Update(map, x, y)
   local prevX, prevY, prevMap = state.x, state.y, state.map
   local cands = Mesh.Candidates(map, x, y, nil, Floor.SNAP)
   state.map, state.x, state.y, state.t = map, x, y, GetTime and GetTime() or 0
+  local shaft = liftShaft(map, x, y)
+  if shaft then
+    state.off = false
+    state.wasOff = true -- the step off the lift is followed from these floors even if it is short
+    setHyp(map, shaft, "lift")
+    record()
+    return state
+  end
   if #cands == 0 then
     state.off = true
     state.wasOff = true -- the next update on the mesh follows the hypotheses even if the player has hardly moved

@@ -671,11 +671,12 @@ Mesh.LAYER_GAP = LAYER_GAP
 
 -- all = true also returns the nearest polygon of every other layer within snap yards, even when some polygon contains the point (a player next
 -- to a wall stands in the margin of their own layer, where only the layer below or above has a polygon under the exact point).
+-- raw = true returns every polygon within snap yards, unsorted, with no layer merged and no height filter.
 Mesh.OFF_LAYER = 3 -- yards a height may differ from the polygons under a point before polygons nearby are looked at too
 -- The global id of polygon p of tile t (the id Mesh.Of takes).
 function Mesh.Gid(t, p) return t.idx * GID + p end
 
-function Mesh.Candidates(map, x, y, z, snap, all)
+function Mesh.Candidates(map, x, y, z, snap, all, raw)
   if not GN.GoodXY(x, y) then return {} end -- NaN, infinity or text would make the tile loop below endless
   snap = snap or 0
   GN.Slice() -- callers sample a line point by point: the frame goes back between lookups
@@ -713,6 +714,10 @@ function Mesh.Candidates(map, x, y, z, snap, all)
         end
       end
     end
+  end
+  if raw then
+    for _, cnd in ipairs(near) do out[#out + 1] = cnd end
+    return out
   end
   -- Everything directly under the point is on another floor than the height asked for (the water under a dock, the ground under a bridge): ground
   -- within snap at that height is the better answer, so it is considered too.

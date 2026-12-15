@@ -28,7 +28,8 @@ function T.Toggle(kind)
   return db.opts.noTransport[kind] and true or false
 end
 
-function T.Register(data) T.data = data; T.graph = nil end
+local liftCache = {} -- T.Lifts, per map
+function T.Register(data) T.data = data; T.graph = nil; liftCache = {} end
 
 function T.Has() return T.data ~= nil end
 
@@ -199,6 +200,85 @@ function T.NodeAt(map, x, y, radius)
     end
   end
   return best
+end
+
+-- Lifts, for the route search: a lift joins the floors at its stops, and a route may ride it from one stop to another. The cars of one lift (the rides that
+-- share its name) are pooled. LIFT_STEP is the time to step on and off.
+local LIFT_STEP = 2
+-- The expected seconds from reaching stop a at a random moment to stepping off at stop b, over the pooled cars' timetables: at each moment the first car that
+-- leaves a and comes to b. Stops are { dock id, arrive ms, leave ms } within the ride's period (a stop may wrap round the end of the period).
+local function liftSecs(rides, a, b)
+  local P = 0
+  for _, r in ipairs(rides) do if r[4] > P then P = r[4] end end
+  if P <= 0 then return nil end
+  local N, sum = 60, 0
+  for i = 0, N - 1 do
+    local tau = P * i / N
+    local best
+    for _, r in ipairs(rides) do
+      local per = r[4]
+      local wait
+      for _, s in ipairs(r[6]) do
+        if s[1] == a then
+          local w = (s[3] - tau) % per
+          if not wait or w < wait then wait = w end
+        end
+      end
+      if wait then
+        local leave, ride = tau + wait, nil
+        for _, s in ipairs(r[6]) do
+          if s[1] == b then
+            local d = (s[2] - leave) % per
+            if not ride or d < ride then ride = d end
+          end
+        end
+        if ride and (not best or wait + ride < best) then best = wait + ride end
+      end
+    end
+    if not best then return nil end
+    sum = sum + best
+  end
+  return sum / N / 1000 + LIFT_STEP
+end
+
+-- The lifts on a map: { { name, stops = { { id, x, y, z }, ... }, rides }, ... }. Empty without data. Built once per map; the times are worked out when a
+-- search first needs them (T.LiftSecs). A lift switched off (/gn nolift) is left to the caller.
+function T.Lifts(map)
+  local data = T.data
+  if not data or not GN.GoodNumber(map) then return {} end
+  if liftCache[map] then return liftCache[map] end
+  local bySite, list = {}, {}
+  for _, r in ipairs(data.rides) do
+    if r[2] == "lift" and type(r[6]) == "table" and GN.GoodNumber(r[4]) and r[4] > 0 then
+      local L = bySite[r[5]]
+      if not L then L = { name = r[5], stops = {}, at = {}, rides = {}, ok = true }; bySite[r[5]] = L; list[#list + 1] = L end
+      L.rides[#L.rides + 1] = r
+      for _, s in ipairs(r[6]) do
+        local d = data.docks[s[1]]
+        if not d or d[1] ~= map or not GN.GoodXY(d[2], d[3]) or not GN.GoodNumber(d[4]) then
+          if d and d[1] ~= map then L.ok = false end
+        elseif not L.at[s[1]] then
+          L.stops[#L.stops + 1] = { id = s[1], x = d[2], y = d[3], z = d[4] }
+          L.at[s[1]] = #L.stops
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, L in ipairs(list) do
+    if L.ok and #L.stops >= 2 then out[#out + 1] = { name = L.name, stops = L.stops, rides = L.rides, secs = {} } end
+  end
+  liftCache[map] = out
+  return out
+end
+
+-- The expected seconds of a ride on lift L (from T.Lifts) from its stop i to its stop j, wait included; nil when no car goes that way. Kept on the lift.
+function T.LiftSecs(L, i, j)
+  if type(L) ~= "table" or type(L.stops) ~= "table" or not (L.stops[i] and L.stops[j]) or i == j then return nil end
+  local row = L.secs[i]
+  if not row then row = {}; L.secs[i] = row end
+  if row[j] == nil then row[j] = liftSecs(L.rides, L.stops[i].id, L.stops[j].id) or false end
+  return row[j] or nil
 end
 
 -- The flight masters the planner counts for this character, for the route info report: recorded ones by name, and the continents whose masters are

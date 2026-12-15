@@ -47,7 +47,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `floor [N]`, `anchor`, `track [on\|off]` | Floor layers under you (N forces one), store a floor anchor, floor sampling. |
 | `mesh [yards\|off]`, `labels on\|off`, `clear`, `overlay`, `bar [show\|hide\|reset]`, `cache N` | Display and memory settings. |
 | `taxi` | What the client says about flight paths right now. |
-| `noflight`, `nozeppelin`, `noboat`, `notram`, `noteleport` | Toggle one ride kind off for the trip planner (saved). |
+| `noflight`, `nozeppelin`, `noboat`, `notram`, `noteleport`, `nolift` | Toggle one ride kind off for the trip planner (saved). `nolift` stops routes from riding lifts (Undercity, Thunder Bluff, the Great Lift and others). |
 
 ## 2. Public API
 

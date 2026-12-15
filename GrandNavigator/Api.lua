@@ -25,7 +25,7 @@
 --   GrandNavigatorAPI.ResetArrowColors()                back to the defaults for all three kinds
 --   GrandNavigatorAPI.Restricted()                      true, "combat" | "instance" while the client hides the player from addons (nothing is planned then)
 -- A result: { ok, reason?, points = { {x, y, z, kind}, ... }, length, length3d, cost, corridor, fromLayers, toLayers, audit, ... }.
--- kind: nil corner, "drop" a fall starts, "land" it ends. Every point lies on the mesh (result.audit proves it sample by sample).
+-- kind: nil corner, "drop" a fall starts or a lift is boarded, "land" it ends (a lift ride names the lift in .lift on both points and the expected seconds in .liftSecs on the drop). Every point lies on the mesh (result.audit proves it sample by sample).
 
 local GN = GrandNavigator
 local API = {}

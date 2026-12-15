@@ -144,7 +144,7 @@ function Options.Build()
   UI.Header(panel, "Trips", cx, -72, 232)
   y = -108
   if T then
-    for _, e in ipairs({ { "flight", "Use Flight Paths" }, { "zeppelin", "Use Zeppelins" }, { "boat", "Use Boats" }, { "tram", "Use The Tram" }, { "teleport", "Use Portals" } }) do
+    for _, e in ipairs({ { "flight", "Use Flight Paths" }, { "zeppelin", "Use Zeppelins" }, { "boat", "Use Boats" }, { "tram", "Use The Tram" }, { "teleport", "Use Portals" }, { "lift", "Use Lifts" } }) do
       page:Check(panel, e[2], cx, y, function() return not T.Disabled(e[1]) end, function(on)
         if (T.Disabled(e[1]) and true or false) == on then T.Toggle(e[1]) end
       end, e[2], "Lets the trip planner use this kind of ride when it beats walking. Turn it off to see the walking route or to compare.", 200)

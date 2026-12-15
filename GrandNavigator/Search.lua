@@ -1,6 +1,6 @@
 -- Grand Navigator search: A* over the mesh's polygons between portal midpoints (Detour's recipe), then funnel string-pulling of
 -- the corridor, so every route point lies on the mesh. Steep ground is left only below where the route entered it (down-only), water
--- costs SWIM yards a yard, and one-way drops are followed in their own direction.
+-- costs SWIM yards a yard, one-way drops are followed in their own direction, and lifts join the floors at their stops.
 -- Search.Find(map, from, to, opts) -> result (see below). Run it inside GN.Run for frame-sliced work, or directly for a blocking call.
 
 local GN = GrandNavigator
@@ -22,7 +22,7 @@ Search.STEEP_UP, Search.CLIMB_GAIN = STEEP_UP, CLIMB_GAIN
 -- searches, which move between neighbouring tiles, had too few free slots (case 26 of the benchmark 1.8 s to 2.7 s); 6 was the fastest of 0, 6 and 10. Over the cap a tile is let go at the end of its stage as before.
 Search.HOLD_TILES = 6
 local holds = setmetatable({}, { __mode = "k" }) -- the holds Search.Find made: a hold passed in by a caller is ignored unless it is one of these
-Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true, maxMs = 25000 } -- maxMs: milliseconds of work one search may do (GN.work: the time it was given, not the time spent waiting for frames)d
+Search.defaults = { inset = 0.35, swim = SWIM, snap = 12, limit = 150000, drops = true, lifts = true, maxMs = 25000 } -- maxMs: milliseconds of work one search may do (GN.work: the time it was given, not the time spent waiting for frames)d
 
 -- Binary heap on parallel arrays: key, f, g at push.
 local function newHeap() return { n = 0, k = {}, f = {}, g = {} } end
@@ -127,7 +127,7 @@ end
 -- { ok = true, points = { {x, y, z, kind}, ... }, length, length3d, cost, corridor = { gid, ... }, from = gid, to = gid,
 --   fromCands, toCands (how many layers the ends could stand on), snapFrom, snapTo (yd off the mesh), expansions, ms, tiles }
 -- { ok = false, reason = "no_data" | "start_off_mesh" | "goal_off_mesh" | "unreachable" | "limit" | "tile_missing", ... }
--- kind is nil for an ordinary corner, "drop" where a fall starts and "land" where it ends.
+-- kind is nil for an ordinary corner, "drop" where a fall starts or a lift is boarded and "land" where it ends (a lift ride: .lift names it on both, .liftSecs on the drop).
 
 local GOAL_LOWER_PENALTY = 40
 -- A goal with several floors more than GOAL_CAVE_GAP yards apart (a cave or tunnel under a hill, a floor under a building) is taken to lie on the lowest one: the
@@ -140,6 +140,7 @@ local GOAL_UPPER_PENALTY = 400
 local SHORE_YARDS, SHORE_EXTRA, SHORE_MAX = 45, 60, 6
 local LIMIT_PER_YD = 60 -- search steps allowed per yard of straight distance, where that is more than Search.defaults.limit
 local ENCLOSED_RIM = 60 -- yards around a goal in an enclosed patch within which the closest open ground is looked for
+local RIM_TRIES = 40 -- polygons near such a goal, nearest first, checked for open ground when no layer at the goal's height is open
 local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached by a jump from the rim when the fall is at most this many yards (the data allows 14.57) and the rim is within this many yards across
 -- Yards a run of steep polygons may rise or fall in all (steep polygons are the ones of 50 degrees and more, which the client does not let a player stand on):
 -- STEEP_LOOSE (stairs and ramps, but also hillsides) is the limit of every search; STEEP_SAFE (a step or a kerb) is the limit of the follow-up search that
@@ -176,6 +177,79 @@ function Search.SetStyle(name)
   return true
 end
 local MAX_CLIMB_SLOPE = math.tan(math.rad(50)) -- rise over run of the steepest climb that is walked
+-- Lifts (Transport.Lifts): the floor at each stop of a lift is joined to the floor at every other stop by a ride that costs its expected time, wait included, at
+-- running speed. A stop's board point is the nearest open walkable point within LIFT_SNAP yd of the shaft and LIFT_DZ yd of the stop's height (measured: 0 to 9.8 yd
+-- from the shaft and up to 2.3 yd of height at the 22 stops); a stop with none is left out. A route rides a lift as a "drop" point followed by a "land" point, both
+-- carrying the lift's name in .lift and the drop point its expected seconds in .liftSecs, so the line is not drawn up the shaft and its length counts only the walk.
+local LIFT_SNAP, LIFT_DZ = 12, 3
+local liftState = { data = nil, tiles = {}, from = {}, boards = {} } -- per map: the tiles near a stop, the ride links by polygon, the board points by lift
+-- The tiles within LIFT_SNAP of a stop of a lift on the map: { [tile index] = { lift, ... } }. Built once per map (and again when the transport data is replaced).
+local function liftTiles(map)
+  local TR = GN.Transport
+  if not (TR and TR.Lifts) then return nil end
+  if liftState.data ~= TR.data then liftState.data, liftState.tiles, liftState.from, liftState.boards = TR.data, {}, {}, {} end
+  local lt = liftState.tiles[map]
+  if lt then return lt end
+  lt = {}
+  for _, L in ipairs(TR.Lifts(map)) do
+    for _, st in ipairs(L.stops) do
+      for _, c in ipairs({ { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } }) do
+        local r, cc = Mesh.TileOf(st.x + c[1] * LIFT_SNAP, st.y + c[2] * LIFT_SNAP)
+        local idx = r * 64 + cc
+        local list = lt[idx]
+        if not list then list = {}; lt[idx] = list end
+        local dup = false
+        for _, o in ipairs(list) do if o == L then dup = true break end end
+        if not dup then list[#list + 1] = L end
+      end
+    end
+  end
+  liftState.tiles[map], liftState.from[map], liftState.boards[map] = lt, {}, {}
+  return lt
+end
+-- The board points of a lift's stops: { [stop index] = { gid, x, y, z } or false }, found once per lift and map; the ride links of every pair of stops with
+-- board points are added to liftState.from[map][gid].
+local function liftBoards(map, L)
+  liftTiles(map)
+  local boards = liftState.boards[map]
+  if not boards then return {} end
+  if boards[L] then return boards[L] end
+  local list = {}
+  for i, st in ipairs(L.stops) do
+    local best, bestScore = false, nil
+    for _, c in ipairs(Mesh.OpenOnly(map, Mesh.Candidates(map, st.x, st.y, st.z, LIFT_SNAP, true))) do
+      local dz = abs(c.z - st.z)
+      if dz <= LIFT_DZ and not c.water and (not bestScore or c.d + dz < bestScore) then best, bestScore = { gid = c.gid, x = c.x, y = c.y, z = c.z }, c.d + dz end
+    end
+    list[i] = best
+  end
+  boards[L] = list
+  local from = liftState.from[map]
+  for i in ipairs(L.stops) do
+    for j in ipairs(L.stops) do
+      local ba, bb = list[i], list[j]
+      local secs = i ~= j and ba and bb and GN.Transport.LiftSecs(L, i, j)
+      if i ~= j and ba and bb and secs then
+        local links = from[ba.gid]
+        if not links then links = {}; from[ba.gid] = links end
+        links[#links + 1] = { to = bb.gid, sx = ba.x, sy = ba.y, sz = ba.z, ex = bb.x, ey = bb.y, ez = bb.z, secs = secs, lift = L.name }
+      end
+    end
+  end
+  return list
+end
+-- The board points of every lift whose shaft is within radius yards of (x, y): { { lift, boards = { [stop index] = { gid, x, y, z } or false } }, ... }. Floor uses it.
+function Search.LiftsNear(map, x, y, radius)
+  local out = {}
+  if not (GN.GoodNumber(map) and GN.GoodXY(x, y) and GN.GoodNumber(radius) and radius >= 0) then return out end
+  local TR = GN.Transport
+  for _, L in ipairs(TR and TR.Lifts and TR.Lifts(map) or {}) do
+    local st = L.stops[1]
+    if (st.x - x) ^ 2 + (st.y - y) ^ 2 <= radius * radius then out[#out + 1] = { lift = L, boards = liftBoards(map, L) } end
+  end
+  return out
+end
+
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
   if polys and #polys > 0 then
@@ -234,6 +308,9 @@ local function findOnce(map, from, to, opts)
   if not climb or climb <= 0 then climb = nil elseif climb < 1 then climb = 1 end
   local useDrops = opts.drops
   if useDrops == nil then useDrops = def.drops end
+  local useLifts = opts.lifts
+  if useLifts == nil then useLifts = def.lifts end
+  if useLifts and GN.Transport and GN.Transport.Disabled and GN.Transport.Disabled("lift") then useLifts = false end
   local t0 = GN.work()
   local mem0 = collectgarbage and collectgarbage("count") or 0
   if not Mesh.Has(map) then return { ok = false, reason = "no_data" } end
@@ -268,7 +345,7 @@ local function findOnce(map, from, to, opts)
   if #goals == 0 then return fail("goal_off_mesh") end
   local goalSet = {}
   for _, g in ipairs(goals) do goalSet[g.gid] = g end
-  local gx, gy = to.x, to.y
+  local gx, gy, gz = to.x, to.y, GN.GoodNumber(to.z) and to.z or nil
   -- weighted A*: a heuristic weight above 1 trades a slightly longer route for far fewer steps on long routes (1 = exact shortest)
   local hw = opts.hweight
   local hf = opts.hfun
@@ -303,6 +380,11 @@ local function findOnce(map, from, to, opts)
     end
   end
 
+  -- lifts: the tiles near a stop, the links found so far (by polygon), and the tiles whose lifts this search has resolved
+  local liftT = useLifts and liftTiles(map) or nil
+  if liftT and next(liftT) == nil then liftT = nil end
+  local liftFrom = liftT and liftState.from[map]
+  local liftSeen = {}
   local bestTotal, bestKey, bestGoal = huge, nil, nil
   local expansions = 0
   local nearKey, nearD, limitHit = nil, huge, false -- opts.nearest: the explored spot closest to the goal, where a route that cannot reach it ends
@@ -325,7 +407,12 @@ local function findOnce(map, from, to, opts)
       if not t then return fail("tile_missing") end
       touch(t)
       local kx, ky = ax[key], ay[key]
-      if opts.nearest then local dn = (kx - gx) ^ 2 + (ky - gy) ^ 2; if dn < nearD then nearD, nearKey = dn, key end end
+      if opts.nearest then
+        -- with a goal height, the closest spot counts the height too: the floor right above a goal on a lower floor is not close to it
+        local dn = (kx - gx) ^ 2 + (ky - gy) ^ 2
+        if gz then dn = dn + ((az[key] or Mesh.Height(t, p, kx, ky)) - gz) ^ 2 end
+        if dn < nearD then nearD, nearKey = dn, key end
+      end
       local pa = t.pa -- (the polygon's flags: 4 is steep, 8 and over is water; Mesh.Steep and Mesh.Water read them the same way)
       local flags = pa[p]
       local water = flags >= 8
@@ -476,6 +563,35 @@ local function findOnce(map, from, to, opts)
           end
         end
       end
+      if liftT then
+        local near = liftT[tIdx]
+        if near and not liftSeen[tIdx] then
+          liftSeen[tIdx] = true
+          for _, L in ipairs(near) do liftBoards(map, L) end
+        end
+        local ll = liftFrom[gid]
+        if ll then
+          for _, d in ipairs(ll) do
+            local tw, pw
+            if (not allow or allow[floor(d.to / 65536)]) and not (optBan and optBan[d.to]) then tw, pw = Mesh.Of(map, d.to) end
+            if tw then
+              touch(tw)
+              local nd = gv + sqrt((kx - d.sx) ^ 2 + (ky - d.sy) ^ 2) * wf + RUN * d.secs
+              local wk = stateKey(d.to, d.ez, Mesh.Steep(tw, pw) and not climb)
+              local wkey = idOf[wk]
+              local old = wkey and g[wkey]
+              if (not old or nd < old) and (not ceil or nd + sqrt((d.ex - gx) ^ 2 + (d.ey - gy) ^ 2) <= ceil) then
+                if not wkey then ns = ns + 1; wkey = ns; idOf[wk], sgid[wkey] = wkey, d.to end
+                g[wkey], parent[wkey], ax[wkey], ay[wkey], az[wkey], via[wkey] = nd, key, d.ex, d.ey, d.ez, d
+                if link[wkey] then link[wkey] = nil end
+                if rz[wkey] then rz[wkey] = nil end
+                if climbedTo[wkey] then climbedTo[wkey] = nil end
+                push(heap, wkey, nd + H(d.ex, d.ey), nd)
+              end
+            end
+          end
+        end
+      end
     end
   end
   local partial, limited
@@ -557,7 +673,8 @@ local function findOnce(map, from, to, opts)
     if drop then
       emit(funnel(segStart, { drop.sx, drop.sy, drop.sz }, portals))
       points[#points].kind = "drop"
-      points[#points + 1] = { x = drop.ex, y = drop.ey, z = drop.ez, kind = "land" }
+      points[#points + 1] = { x = drop.ex, y = drop.ey, z = drop.ez, kind = "land", lift = drop.lift }
+      if drop.lift then points[#points - 1].lift, points[#points - 1].liftSecs = drop.lift, drop.secs end
       portals, segStart = {}, { drop.ex, drop.ey, drop.ez }
     else
       local tu, pu = Mesh.Of(map, sgid[u])
@@ -822,6 +939,21 @@ local function findImpl(map, from, to, opts)
             if not bestScore or score < bestScore then best, bestScore = cn, score end
           end
         end
+        if not best and to.z then
+          -- A goal with a height keeps only the layers at that height above, and the ground round a counter or a railing is that same layer, merged with
+          -- the patch: every polygon near the goal is scored instead, and the best ones are checked for being open (the Undercity bankers stand behind a
+          -- counter, on a patch of 10 polygons with the floor of the bank 2 yd away).
+          local list = {}
+          for _, cn in ipairs(Mesh.Candidates(map, to.x, to.y, nil, ENCLOSED_RIM, true, true)) do
+            if not patch[cn.gid] and not cn.water and not cn.steep then list[#list + 1] = { cn, cn.d + 0.5 * abs(cn.z - to.z) } end
+          end
+          table.sort(list, function(a, b) return a[2] < b[2] end)
+          for i = 1, min(#list, RIM_TRIES) do
+            local cn = list[i][1]
+            local tc, pc = Mesh.Of(map, cn.gid)
+            if tc and not Mesh.Cliff(tc, pc) and not Mesh.Enclosed(map, cn.gid) then best = cn break end
+          end
+        end
         if best then
           -- A small pit is entered by a jump from its rim: the route runs to the rim and ends with a fall onto the goal (kind "drop" then "land", as for a
           -- precomputed drop). Search.Find adds the last two points once the route is finished. A deep pit, or one with no rim close enough, is not jumped into.
@@ -1019,7 +1151,9 @@ function Search.PathCost(map, points, opts)
   local total = 0
   for i = 1, #points - 1 do
     local a, b = points[i], points[i + 1]
-    if not (a.kind == "drop" and b.kind == "land") then
+    if a.kind == "drop" and b.kind == "land" then
+      if GN.GoodNumber(a.liftSecs) then total = total + RUN * a.liftSecs end -- a lift ride costs its expected time, as in the search
+    else
       local dx, dy = b.x - a.x, b.y - a.y
       local len = sqrt(dx * dx + dy * dy)
       local n = max(1, floor(len / 6))
