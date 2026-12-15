@@ -168,8 +168,9 @@ function Test.Recompute()
     P("  %s", table.concat(parts, "   "))
     dbg("path", "%d wps %.0f yd audit %d/%d bad %d", #snap, total, offAll, nAll, bad)
     -- one saved record once the path has been left alone for 2 s
-    if C_Timer and C_Timer.After then
-      C_Timer.After(2, function() if my == gen then Test.Log("auto") end end)
+    local ct = GN.Global("C_Timer")
+    if ct and ct.After then
+      ct.After(2, function() if my == gen then Test.Log("auto") end end)
     else
       Test.Log("auto")
     end

@@ -42,8 +42,8 @@ local function onEnter(tries)
   local map = GN.PlayerWorld()
   if map then
     Preload.Now(map)
-  elseif tries < RETRIES and C_Timer and C_Timer.After then
-    C_Timer.After(RETRY_SECONDS, GN.Timed("preload", function() onEnter(tries + 1) end))
+  elseif tries < RETRIES and GN.Global("C_Timer") and GN.Global("C_Timer").After then
+    GN.Global("C_Timer").After(RETRY_SECONDS, GN.Timed("preload", function() onEnter(tries + 1) end))
   end
 end
 

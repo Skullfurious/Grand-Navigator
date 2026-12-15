@@ -281,15 +281,16 @@ local function autoCorpse(tries)
   if Nav.dest and Nav.dest.src ~= "quest" then return end
   if Goals.Corpse(true) then
     P("corpse: routing to your body (/gn stop to cancel, /gn corpse auto off to stop this)")
-  elseif tries < 3 and C_Timer and C_Timer.After then
-    C_Timer.After(3, function() autoCorpse(tries + 1) end)
+  elseif tries < 3 and GN.Global("C_Timer") and GN.Global("C_Timer").After then
+    GN.Global("C_Timer").After(3, function() autoCorpse(tries + 1) end)
   end
 end
 function Goals.AutoCorpse() autoCorpse(0) end
 
 local function onLife()
   if ghostNow() then
-    if C_Timer and C_Timer.After then C_Timer.After(1, Goals.AutoCorpse) else Goals.AutoCorpse() end
+    local ct = GN.Global("C_Timer")
+    if ct and ct.After then ct.After(1, Goals.AutoCorpse) else Goals.AutoCorpse() end
   elseif Nav.dest and Nav.dest.src == "corpse" then
     P("corpse: you are alive again")
     Nav.Stop(true)
