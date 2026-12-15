@@ -19,6 +19,11 @@ Arrow.DIM_ALPHA = 0.35           -- how bright the arrow is while dimmed (1 = fu
 Arrow.FADE_OUT, Arrow.FADE_IN = 1.2, 1.0 -- seconds the whole way between bright and dimmed: going dim, coming back
 Arrow.SIZE = 44
 Arrow.EASE = 12                  -- how fast the arrow turns to a new bearing (the share of the remaining turn taken each second, capped at 1 a frame)
+-- A new route moves the point the arrow aims at (Arrow.AHEAD along the line) at once, and the arrow snapped to it. A jump of the aim point of more than JUMP_YD
+-- between two looks (far faster than any walk or ride along the line) is glided over instead: the shown aim moves toward the new one by dt / SETTLE of the way each
+-- look (about a third of a second to settle). Walking moves the aim point a little at a time, so it is followed exactly (corners at a cliff edge are not smoothed
+-- over), and turning yourself moves the arrow at once, because the bearing is worked out from the shown aim point and your facing on every look.
+Arrow.JUMP_YD, Arrow.SETTLE, Arrow.SETTLED_YD = 3, 0.12, 0.5
 Arrow.TEXTURE = "Interface\\Minimap\\MinimapArrow"
 Arrow.COLOR_ROUTE = { 1, 0.82, 0.1 }     -- gold: following the drawn route
 Arrow.COLOR_DIRECT = { 1, 0.5, 0.15 }    -- orange: no route yet, pointing straight at the goal (kept apart from the gold)
@@ -113,6 +118,18 @@ function Arrow.Fade(cur, want, dt)
   return min(want, cur + step)
 end
 
+-- One look of the aim point's glide. (ax, ay) is the aim shown so far (nil at first), (tx, ty) the aim the route gives now, gliding whether a glide is under way.
+-- Returns the aim to show and whether it is still gliding. A jump over Arrow.JUMP_YD starts a glide; it ends within Arrow.SETTLED_YD of the target.
+function Arrow.Glide(ax, ay, tx, ty, dt, gliding)
+  if not (GN.Finite(tx) and GN.Finite(ty)) then return tx, ty, false end
+  if not (GN.Finite(ax) and GN.Finite(ay)) or not Arrow.SmoothOn() then return tx, ty, false end
+  local d = sqrt((tx - ax) ^ 2 + (ty - ay) ^ 2)
+  if not gliding and d <= Arrow.JUMP_YD then return tx, ty, false end
+  if d <= Arrow.SETTLED_YD then return tx, ty, false end
+  local k = min(1, max(0, GN.Finite(dt) and dt or 0) / Arrow.SETTLE)
+  return ax + (tx - ax) * k, ay + (ty - ay) * k, true
+end
+
 function Arrow.Ease(cur, want, dt)
   if not GN.Finite(want) then return GN.Finite(cur) and cur or 0 end
   if not GN.Finite(cur) then return want end
@@ -121,7 +138,7 @@ function Arrow.Ease(cur, want, dt)
   return cur + step
 end
 
--- What the arrow shows now: nil (hidden) plus the reason (a key of Arrow.WHY), or { rel, dist, mode = "route" | "straight", dim }.
+-- What the arrow shows now: nil (hidden) plus the reason (a key of Arrow.WHY), or { rel, dist, mode = "route" | "straight", dim, tx, ty (the point aimed at) }.
 -- dest is Nav.dest, route is GN.lastRoute, (px, py, map) the player, facing the player's facing.
 function Arrow.Compute(dest, route, map, px, py, facing)
   if type(dest) ~= "table" or not GN.GoodXY(dest.x, dest.y) then return nil, "goal" end
@@ -136,7 +153,7 @@ function Arrow.Compute(dest, route, map, px, py, facing)
   if not tx then tx, ty, mode = dest.x, dest.y, "straight" end
   local rel, dist = Arrow.Angle(px, py, facing, tx, ty)
   if not rel then return nil, "angle" end
-  local out = { rel = rel, mode = mode, dim = abs(rel) > Arrow.BEHIND }
+  local out = { rel = rel, mode = mode, dim = abs(rel) > Arrow.BEHIND, tx = tx, ty = ty }
   out.dist = (mode == "route" and type(left) == "number" and GN.Finite(left)) and left or sqrt((dest.x - px) ^ 2 + (dest.y - py) ^ 2)
   return out
 end
@@ -179,6 +196,9 @@ function Arrow.LabelOn() return GN.DB().opts.arrowLabel ~= false end
 function Arrow.SetLabel(on) if on then GN.DB().opts.arrowLabel = nil else GN.DB().opts.arrowLabel = false end if Arrow.Apply then Arrow.Apply() end return Arrow.LabelOn() end
 function Arrow.DimOn() return GN.DB().opts.arrowDim ~= false end
 function Arrow.SetDim(on) if on then GN.DB().opts.arrowDim = nil else GN.DB().opts.arrowDim = false end return Arrow.DimOn() end
+-- Whether a jump of the aim point (a new route) is glided over (Arrow.Glide). On by default; saved as opts.arrowSmooth = false when off. Returns a boolean.
+function Arrow.SmoothOn() return GN.DB().opts.arrowSmooth ~= false end
+function Arrow.SetSmooth(on) if on then GN.DB().opts.arrowSmooth = nil else GN.DB().opts.arrowSmooth = false end return Arrow.SmoothOn() end
 function Arrow.Shape()
   local v = GN.DB().opts.arrowShape
   for _, e in ipairs(Arrow.SHAPES) do if e[1] == v then return v end end
@@ -209,6 +229,7 @@ Arrow.LABEL_ROOM = 18            -- the frame is this much taller than the arrow
 -- The frame ----------------------------------------------------------------------------------------------------------------------------
 local frame, driver
 local shownRel, fadeA -- fadeA: the brightness shown now (it fades toward the wanted one)
+local aimX, aimY, gliding -- the point the arrow aims at now and whether it is gliding to a new one (Arrow.Glide)
 local unlocked = false
 
 local function place()
@@ -390,11 +411,18 @@ local function update(dt)
     Arrow.why, Arrow.held, Arrow.hiddenAt = why, false, Arrow.hiddenAt or now
     trace("hidden " .. why, detail)
     if frame and frame:IsShown() then frame:Hide() end
-    shownRel, fadeA = nil, nil
+    shownRel, fadeA, aimX, aimY, gliding = nil, nil, nil, nil, false
     return
   end
   build()
   if not frame then return end
+  -- the bearing to the glided aim point, from where you stand and face now
+  aimX, aimY, gliding = Arrow.Glide(aimX, aimY, state.tx, state.ty, dt, gliding)
+  if gliding then
+    local map, px, py = GN.PlayerWorld()
+    local rel = map and Arrow.Angle(px, py, GN.Facing(), aimX, aimY)
+    if rel then state.rel = rel end
+  end
   shownRel = Arrow.Ease(shownRel, state.rel, dt)
   fadeA = Arrow.Fade(fadeA, (state.dim and Arrow.DimOn()) and Arrow.DIM_ALPHA or 1, dt)
   paint(shownRel, fadeA)

@@ -4473,6 +4473,32 @@ def("options", "hostile input: lift lookups answer bad values without an error",
   end
 end)
 
+def("options", "arrow: a new route's jump of the aim point is glided over; walking and turning are followed at once", function(t)
+  local A = GN.Arrow
+  local db = GN.DB()
+  local was = db.opts.arrowSmooth
+  t.cleanup(function() db.opts.arrowSmooth = was end)
+  db.opts.arrowSmooth = nil
+  t.check(A.SmoothOn(), "on by default")
+  local x, y, g = A.Glide(0, 0, 1, 0, 0.05, false)
+  t.check(x == 1 and y == 0 and not g, "a step of 1 yd (walking) is followed exactly", format("%.2f", x))
+  x, y, g = A.Glide(0, 0, 40, 0, 0.05, false)
+  t.check(g and x > 0 and x < 40, "a jump of 40 yd (a new route) is glided", format("%.1f yd of 40", x))
+  local n = 0
+  while g and n < 100 do x, y, g = A.Glide(x, y, 40, 0, 0.05, g); n = n + 1 end
+  t.check(not g and x == 40 and n * 0.05 <= 0.6, "and it settles on the new aim within 0.6 s", format("%.2f s", n * 0.05))
+  t.check(not A.SetSmooth(false) and db.opts.arrowSmooth == false, "switched off, it is saved")
+  x, y, g = A.Glide(0, 0, 40, 0, 0.05, false)
+  t.check(x == 40 and not g, "and off, a jump is followed at once")
+  t.check(A.SetSmooth(true) and db.opts.arrowSmooth == nil, "switched on again, the default is not saved")
+  for _, v in ipairs({ 0 / 0, 1 / 0, "x", {}, true }) do
+    local ok, rx, ry = pcall(A.Glide, v, v, v, v, v, v)
+    t.check(ok, "Glide with " .. tostring(v) .. " everywhere answers without an error", (not ok) and tostring(rx) or nil)
+    local ok2, gx = pcall(A.Glide, 0, 0, 5, 5, v, true)
+    t.check(ok2 and GN.Finite(gx), "a bad time step still gives a point", (not ok2) and tostring(gx) or nil)
+  end
+end)
+
 def("options", "hostile input: Gates.Polish answers bad values without an error", function(t)
   for _, v in ipairs({ 0 / 0, 1 / 0, "x", {}, true, -1e9 }) do
     local ok1, r1 = pcall(GN.Gates.Polish, v, v, v)

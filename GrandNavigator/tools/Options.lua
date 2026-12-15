@@ -71,6 +71,8 @@ function Options.Build()
   if A then
     arrowCheck("Show The Arrow", function() return A.On() end, function(on) A.SetOn(on) end, "Show The Arrow", "The arrow near the top of the screen that turns toward the next stretch of the route.")
     arrowCheck("Distance Under It", function() return A.LabelOn() end, function(on) A.SetLabel(on) end, "Distance Under The Arrow", "Shows the yards left to the goal under the arrow.")
+    arrowCheck("Smooth Route Changes", function() return A.SmoothOn() end, function(on) A.SetSmooth(on) end, "Smooth Route Changes",
+      "When a new route comes in, the arrow glides to its new aim over about a third of a second instead of snapping. Turning yourself still moves it at once.")
     arrowCheck("Dim When Way Is Behind", function() return A.DimOn() end, function(on) A.SetDim(on) end, "Dim The Arrow", "Fades the arrow to a dim look when the way lies behind you.")
   end
   if P then
