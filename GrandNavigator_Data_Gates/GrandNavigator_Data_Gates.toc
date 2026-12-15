@@ -1,5 +1,6 @@
 ## Interface: 16001
 ## Title: Grand Navigator Data: shortcut table
+## IconTexture: Interface\AddOns\GrandNavigator\media\icon
 ## Group: GrandNavigator
 ## Category: Grand Navigator
 ## Notes: Precomputed tile crossings and walking legs for long routes (Grand Navigator). Generated offline; do not edit.

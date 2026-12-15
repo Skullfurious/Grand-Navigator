@@ -1699,7 +1699,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   local seen = { title = 0, button = 0, check = 0, divider = 0 }
   local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
   M.Fill(node(), M.Entries())
-  t.check(seen.title == 1 and seen.button >= 7 and seen.check == 2 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
+  t.check(seen.title == 1 and seen.button >= 7 and seen.check == 3 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
   -- check boxes ask the client to keep the menu open
   swap(t, "MenuResponse", { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 })
   local responses = {}
@@ -1708,7 +1708,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   root.CreateCheckbox = function() return keeper() end
   root.CreateButton = function() return root end -- a submenu's entries land on the same recorder
   M.Fill(root, M.Entries())
-  local allRefresh = #responses == 2
+  local allRefresh = #responses == 3 -- the arrow, the radar, and moving the arrow
   for _, r in ipairs(responses) do if r ~= 2 then allRefresh = false end end
   t.check(allRefresh, "every check box answers Refresh, so a click leaves the menu open", #responses .. " answers")
   -- the cursor over a submenu: the client's submenus are parentless frames marked isMenuProxy, and GetOpenMenu gives only the first menu

@@ -13,6 +13,7 @@ The `GrandNavigator_Data_*` addons and three data files in `GrandNavigator` are 
 | `GrandNavigator_Data_Gates`, `CoarseData.lua`, `CoarseVerts.lua` | Crossings between neighbouring tiles, connectivity of walkable patches, walking lengths between them, computed from the polygons |
 | `media/marker_classic.tga` | The golden arrowhead picture of the radar's player arrow, computed (no input data), 512 x 512 |
 | `media/radar_cone.tga` | The cone of vision behind the radar's arrow, computed (no input data) |
+| `media/icon.tga` | The add-on's icon in the addon list: the project logo, an illustration made with an image generator, scaled to 64 x 64 |
 | `media/mark_x.tga` | The drawn X at the end of a radar route: an illustration made with an image generator for this add-on, cut out and scaled to 64 x 64 |
 | `media/radar_line.tga` | The soft strip the radar's lines are drawn from, computed (no input data) |
 | `media/radar_mask.tga` | The radar's soft round mask, computed (no input data) |

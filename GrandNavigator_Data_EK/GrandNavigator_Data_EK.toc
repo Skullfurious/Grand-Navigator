@@ -1,5 +1,6 @@
 ## Interface: 16001
 ## Title: Grand Navigator Data: Eastern Kingdoms
+## IconTexture: Interface\AddOns\GrandNavigator\media\icon
 ## Group: GrandNavigator
 ## Category: Grand Navigator
 ## Notes: Navigation tiles of the Eastern Kingdoms for Grand Navigator (736 tiles in 10 files), loaded while the continent loads or when a route first needs them. Generated offline; do not edit.

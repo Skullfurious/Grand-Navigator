@@ -1,5 +1,7 @@
 # Grand Navigator
 
+![Grand Navigator](docs/banner.png)
+
 Walking and travel navigation for World of Warcraft Forever (client 1.60.1, Interface 16001). Grand Navigator plans routes over a navigation mesh that was precomputed offline, draws them on the minimap, the World Map and OpenMap, and plans multi-leg trips that use flight paths, boats, zeppelins, the Deeprun Tram and portals. Other addons can request routes through a small public API.
 
 Version 1.0.0. Both continents have mesh data. Alliance routes are the best tested; Horde-side docks and zeppelins have open issues (see `docs/ARCHITECTURE.md`, section 9).
@@ -9,7 +11,9 @@ Version 1.0.0. Both continents have mesh data. Alliance routes are the best test
 - **Routes that stay on walkable ground.** Every point of a route lies on the mesh, including routes through cities with stacked floors, stairs, ramps and bridges. Each route can be audited sample by sample.
 - **Both continents.** Eastern Kingdoms and Kalimdor, with an instant check for goals that cannot be reached on foot and precomputed shortcuts for very long walks.
 - **Roads and comfort.** Painted roads cost less than bare ground and steep hillsides cost more, so long routes follow roads and avoid slopes when a gentler way exists.
-- **Trip planner.** Flights (only from flight masters the character has discovered), boats, zeppelins, the Deeprun Tram, lifts, portals and teleports (the Hearthstone, Astral Recall, the mage teleports and the druid teleport to Moonglade, when ready), with expected waits. A far destination is compared against a trip and the faster one is followed leg by leg.
+- **Trip planner.** Flights (only from flight masters the character has discovered), boats, zeppelins, the Deeprun Tram, portals and teleports (the Hearthstone, Astral Recall, the mage teleports and the druid teleport to Moonglade, when ready), with expected waits. A far destination is compared against a trip and the faster one is followed leg by leg.
+- **Lifts.** Walking routes ride lifts (Undercity, Thunder Bluff, the Great Lift, Freewind Post, Gnomeregan, the Searing Gorge scaffolds) when the ride beats walking round, costed from each lift's timetable. `/gn nolift` or the Lifts box on the options page turns it off.
+- **Long routes start at once.** From 3500 yd the first part of the route is drawn within a fraction of a second while the rest is worked out, and the stretch ahead is smoothed as you walk.
 - **Map pin routing.** Set a pin on the World Map and the route appears. A pin on ground that cannot be walked to routes to the nearest reachable spot and says how far short it ends.
 - **Floor detection.** The client reports no player height. Grand Navigator infers which layer the player stands on from the mesh, from NPC conversations and from manual anchors.
 - **Test kit.** An action bar, a suite of hard routes, `/diag`, `/debug`, a walk recorder, mesh view and route info reports (`docs/TEST_KIT.md`).
@@ -181,7 +185,7 @@ GrandNavigatorAPI.Trip({ map = 0, x = -8832.8, y = 478.6 }, { map = 1, x = 6341.
 end)
 ```
 
-A trip uses flights from the flight masters the character has discovered (a continent whose flight map was never opened is assumed discovered, `trip.assumed` lists those), boats, zeppelins, the Deeprun Tram, lifts and portals, with the expected waits. Each leg has `kind`, `from` and `to` (`{ map, x, y, z, name }`), `seconds` (including the wait), `wait` and `ride` for timed rides, and `yards` for walks. Plan each `walk` leg with `GrandNavigatorAPI.Route`. `opts` accepts `faction` (`"A"` or `"H"`), `speed` (yards per second walking), `noFlight`, `noRides` and `allKnown` (treat every flight master as discovered). The trip is a plan only; Grand Navigator follows trips for the user, and you can read the progress in `GrandNavigatorAPI.Current().trip`.
+A trip uses flights from the flight masters the character has discovered (a continent whose flight map was never opened is assumed discovered, `trip.assumed` lists those), boats, zeppelins, the Deeprun Tram and portals, with the expected waits. Each leg has `kind`, `from` and `to` (`{ map, x, y, z, name }`), `seconds` (including the wait), `wait` and `ride` for timed rides, and `yards` for walks. Plan each `walk` leg with `GrandNavigatorAPI.Route`. `opts` accepts `faction` (`"A"` or `"H"`), `speed` (yards per second walking), `noFlight`, `noRides` and `allKnown` (treat every flight master as discovered). The trip is a plan only; Grand Navigator follows trips for the user, and you can read the progress in `GrandNavigatorAPI.Current().trip`.
 
 ### Quick checks
 
@@ -228,6 +232,8 @@ end
 | `docs/ARCHITECTURE.md` | Every module, the data formats, the search rules, the error guard, known gaps, review log |
 | `docs/TEST_KIT.md` | Action bar, waypoint path, `/diag`, `/debug`, autopath and route info reports |
 | `NOTICE.md` | Data sources, third-party code and terms |
+| `CURSEFORGE.md` | The text of the CurseForge project page (not in the zip) |
+| `docs/logo.jpg`, `docs/banner.png` | The project logo and banner (the addon list icon, `media/icon.tga`, is the logo at 64 x 64) |
 | `CHANGELOG.txt` | Version history |
 | `CLAUDE.md` | Project guide for contributors and coding assistants |
 
