@@ -63,7 +63,7 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 | Offline suite | Every group of the automatic tests: zero FAIL and the same WARN list | Every commit |
 | Route gate | 50 seeded routes against the saved baseline; a lost route or one over 5% longer fails | Any change to Mesh, Search, Gates, Coarse, Roads, Floor or Nav; save a new baseline only for a change you meant and put before and after in the changelog |
 | Trip plans | The `trip` group of the offline suite | Any change to Transport |
-| Suite cases | Suite window in game (`/gn suite`) | Before every release |
+| Suite cases | Suite window in game (`/gn test suite`) | Before every release |
 | In game | `/diag`, then the Suite, then a few pin routes | Anything that touches the client API or drawing |
 
 How to run the offline checks is in the maintainer's local tooling notes, which are not part of this repository.

@@ -149,7 +149,7 @@ The full table of keys, with what writes each and how large it gets, is in `docs
 ## 8. Testing
 
 - **Offline.** The addon files can also be loaded against a stubbed client outside the game, where regression routes, trip plans and the suite cases run; this is maintainer tooling and not part of this repository.
-- **Automatic, in game and offline.** `tools/AutoTest.lua` holds the automatic tests (`/gn auto`, the Auto tests button). A test is a function run in its own coroutine inside a job, so it can wait for frames; a crash or a failed check is recorded and the next test runs, and every test's cleanup restores what it changed. The nav tests replace `GN.PlayerWorld` and the speed functions with a simulated player, walk it along the planned line and check that the autopath follows, repairs, waits while carried, cancels and times out. The same file runs outside the game with a simulated clock. See `docs/TEST_KIT.md`.
+- **Automatic, in game and offline.** `tools/AutoTest.lua` holds the automatic tests (`/gn test`, the Tests button). A test is a function run in its own coroutine inside a job, so it can wait for frames; a crash or a failed check is recorded and the next test runs, and every test's cleanup restores what it changed. The nav tests replace `GN.PlayerWorld` and the speed functions with a simulated player, walk it along the planned line and check that the autopath follows, repairs, waits while carried, cancels and times out. The same file runs outside the game with a simulated clock. See `docs/TEST_KIT.md`.
 - **Static and fuzz checks** (maintainer tooling, not part of this repository): syntax, unused locals, functions nobody calls, global writes at load, garbage into every public call and slash command, memory and load time per file, and a check that every command, API call, saved option and module is documented.
 - **In game.** `/diag` checks the client API, data, position source and projection. The Suite window runs the hard routes and records the player's verdict.
 
@@ -172,7 +172,7 @@ Found and fixed in this review:
 | Where | Problem | Fix |
 |---|---|---|
 | `tools/Overlay.lua` | `failed` was assigned as a global, so the overlay's error flag was visible to (and changeable by) every addon | declared as a file-local |
-| `tools/Commands.lua` | two `C.suite` definitions; the later one (five-route printout) replaced the one that opens the Suite window, so `/gn suite` never opened it | the printout is now `/gn quick` |
+| `tools/Commands.lua` | two `C.suite` definitions; the later one (five-route printout) replaced the one that opens the Suite window | the printout is `/gn quick`; the Suite window opens with `/gn test suite` |
 | `Floor.lua` | `state.wasOff` was read but never set; returning to the mesh without moving 0.4 yd kept stale hypotheses | set when the player is off the mesh |
 | `tools/Nav.lua` | called `GN.PlayerWorld()` twice through `select`, with a nil error when the position was unavailable; pin diagnostics ran and printed on every pin | single call; diagnostics only while `/debug` is on |
 | `Api.lua`, `Mesh.lua`, `Coarse.lua`, `Core.lua`, `Nav.lua` | stale comments (heuristic weight, tool names, saved variable list, slope message), a duplicate table key, a dead local, a leftover `* (1 - 0)` | corrected |

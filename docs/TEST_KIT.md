@@ -3,7 +3,7 @@
 The tools that ship with the addon for checking routes in game. Slash commands are listed by `/gn help`.
 
 ## Action bar
-Every button has a tooltip saying what it does and which slash command it is. Drag the `GN` tab to move the bar, right-click it to hide it (`/gn bar` shows it, `/gn bar reset` puts it back at the top left). The No flights / zeppelins / boats / tram switches sit behind the Switches button. While Auto tests run, an n / total line under the bar shows progress. Switches light up while they are on; Debug pulses red while recording.
+Every button has a tooltip saying what it does and which slash command it is. Drag the `GN` tab to move the bar, right-click it to hide it (`/gn bar` shows it, `/gn bar reset` puts it back at the top left). The No flights / zeppelins / boats / tram switches sit behind the Switches button. While Tests run, an n / total line under the bar shows progress. Switches light up while they are on; Debug pulses red while recording.
 
 | Group | Buttons |
 |---|---|
@@ -26,8 +26,17 @@ Each waypoint is snapped onto the mesh. Where layers stack at a spot (a bridge o
 ## `/diag`
 Runs every check that can run from here and opens the report (also saved to `GrandNavigatorDB.diag`): client API, data, position source (map position vs UnitPosition), axis frame, projection maths, action bar, tile decode time and memory, the layers under you, the five built-in test routes against their offline results, a route from where you stand, and a list of any camera or cursor functions the client exposes.
 
-## `/gn auto` (automatic tests)
-Checks that need nobody to judge them, next to the manual Test suite. `/gn auto` runs the **focused list** (`Auto.focus` at the top of `tools/AutoTest.lua`: words matched against `group / name`, set to whatever the work in hand needs checked in game, with in-game timings), `/gn auto full` runs every test including the slow routes and the watchdog test (the bar's **Auto tests** button does the same: left-click focused, right-click full), `/gn auto quick` is everything but the slow tests (a minute or two), `/gn auto <group>` runs one group (data, engine, jobs, nav, api, trip, edge, options, report, env, game), `/gn auto <words>` runs every test whose name contains the words, `/gn auto list` names every test. The report opens in a copy window and is saved in `GrandNavigatorDB.auto`; paste it or `/reload` and tell Claude.
+## `/gn test` (all testing)
+One command for every test. Checks that need nobody to judge them, next to the manual Test suite.
+- `/gn test` runs the **core set**: every test except the extended ones, and any extended test the focus list names (`Auto.focus` at the top of `tools/AutoTest.lua`: words matched against `group / name`, empty by default, set to whatever the work in hand needs).
+- `/gn test all` runs everything, the extended tests too: the three long routes (Chillwind Camp, the Ironforge tram exit, Stonetalon Peak), the route-option sweep, the route-style comparison, the long walk that checks the line never wraps round you, and the Teldrassil / Darkshore walk.
+- `/gn test <group>` runs one group (data, engine, jobs, nav, api, trip, edge, options, report, env, game); `/gn test <words>` runs every test whose name contains the words, extended ones included (`/gn test gnomeregan`).
+- `/gn test list` names the tests (extended ones marked `*`); `/gn test suite` opens the manual Suite window.
+- The bar's **Tests** button does the same: left-click the core set, right-click everything. The menu and the options page have the same buttons.
+
+Time. A run's report lists the seconds of each group and the fifteen slowest tests, with how much of each was fixed sleeping (`t.sleep`) and how much waiting for a condition (`t.wait`). The groups that check results and not frame cost (engine, edge, trip, api, options, nav, and the one jobs test that waits for a long search) run their jobs on a budget of 25 ms a frame (`Auto.TEST_BUDGET`, `GN.testBudget`) in place of the 2.5 ms a player's game gives them, so a search of seconds of work takes seconds and not minutes. The tests that look at frame behaviour (jobs, env, game, and the two tests named in `Auto.real`) run on the real budget. While those tests run the game may stutter; stand still and watch the report.
+
+Run `game` right after `/reload`, standing on the continent to judge.
 
 | Group | What it checks |
 |---|---|

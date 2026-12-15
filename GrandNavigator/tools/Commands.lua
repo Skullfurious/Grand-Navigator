@@ -144,8 +144,9 @@ function C.help()
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram, portals and teleports (no numbers: your map pin)")
   P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
+  P("  test [all|suite|list|group|words]   all testing: the core tests (with the focus list), every test, the manual suite window, one group or the tests named by the words")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
-  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | suite | auto [group|list] | quick")
+  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | quick")
   P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram | noteleport   switch a ride type off for the trip planner;  help   this list")
   P("  diag (also /diag)   run every check and open the report;   debug (also /debug)   start recording, again to stop and open the log")
 end
@@ -208,12 +209,14 @@ end
 function C.menu() if GN.Menu then GN.Menu.Open() end end
 -- /gn options: the page in the game's Options (under AddOns) with the arrow, radar, trip, performance and tool settings
 function C.options() if GN.Options then GN.Options.Open() end end
-function C.suite() if GN.Suite then GN.Suite.Open() end end
--- /gn auto [full | data | engine | jobs | nav | api | trip | edge | options | report | env | list]: the automatic tests (tools/AutoTest.lua)
-function C.auto(args)
+-- /gn test [all | suite | list | data | engine | jobs | nav | api | trip | edge | options | report | env | game | words]: all testing in one command (tools/AutoTest.lua,
+-- tools/Suite.lua). Nothing runs the tests without it, so garbage after it is read as words that match no test and answered with a chat line.
+function C.test(args)
+  local word = (args or ""):lower():match("^%s*(.-)%s*$")
+  if word == "suite" then if GN.Suite then GN.Suite.Open() end return end
   if not GN.Auto then return end
-  if (args or ""):lower() == "list" then return GN.Auto.List() end
-  GN.Auto.Run(args)
+  if word == "list" then return GN.Auto.List() end
+  GN.Auto.Run(word)
 end
 
 function C.status()
@@ -725,7 +728,7 @@ function C.export()
   GN.ShowText("Grand Navigator: last route", table.concat(lines, "\n"))
 end
 
--- The five routes of the offline comparison (GN.SUITE), so every build can be re-run in the same places. (/gn suite opens the full Suite window.)
+-- The five routes of the offline comparison (GN.SUITE), so every build can be re-run in the same places. (/gn test suite opens the full Suite window.)
 function C.quick(args)
   local _, flags = parseTarget(args)
   local o = optsFrom(flags)

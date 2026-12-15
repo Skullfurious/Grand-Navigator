@@ -181,7 +181,7 @@ function Options.Build()
   page:Button(panel, "Status", cx + 120, y, 112, function() GN.Cmd("status") end, "Status", "Prints what is loaded and what the engine is doing.")
   y = y - 28
   page:Button(panel, "Test Suite", cx, y, 112, function() if GN.Suite then GN.Suite.Open() end end, "Test Suite", "Opens the test suite window.")
-  page:Button(panel, "Auto Tests", cx + 120, y, 112, function() GN.Cmd("auto") end, "Auto Tests", "Runs the focused list of automatic tests. /gn auto full runs everything.")
+  page:Button(panel, "Tests", cx + 120, y, 112, function() GN.Cmd("test") end, "Tests", "Runs the core tests and the focus list. /gn test all runs everything.")
 
   -- the bottom bar
   local rule = panel:CreateTexture(nil, "ARTWORK")

@@ -27,8 +27,8 @@ function Menu.Entries()
   out[#out + 1] = { kind = "button", text = "Status", fn = function() cmd("status") end }
   out[#out + 1] = { kind = "sub", text = "Tests", items = {
     { kind = "button", text = "Test suite", fn = function() if GN.Suite then GN.Suite.Open() end end },
-    { kind = "button", text = "Auto tests (the focused list)", fn = function() cmd("auto") end },
-    { kind = "button", text = "Auto tests (everything)", fn = function() cmd("auto full") end },
+    { kind = "button", text = "Tests (core)", fn = function() cmd("test") end },
+    { kind = "button", text = "Tests (everything)", fn = function() cmd("test all") end },
   } }
   out[#out + 1] = { kind = "divider" }
   out[#out + 1] = { kind = "button", text = "Reset all routes", fn = function() GN.Reset() end }

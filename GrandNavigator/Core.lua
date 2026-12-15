@@ -147,6 +147,7 @@ GN.hitchRecover = 0.03    -- how much of the scale comes back each frame (a thir
 GN.hitchSlack = 6         -- ms a frame must run over what the game and the jobs explain to count as a hitch
 GN.hitchFloor = 0.5       -- ms: the least a job gets while the scale is cut (below GN.minBudget, so a hitch can ease off the jobs completely for a moment)
 GN.strainedFrame = 33     -- ms: a game that runs slower than this (30 fps) is under strain whatever the jobs do
+GN.testBudget = nil       -- ms: while the automatic tests run a test that checks results and not frame cost, the jobs may take this much of a frame (nil otherwise)
 local hitchScale, hitches = 1, 0
 local frameBase = 16    -- ms a frame costs without the jobs (smoothed, never below the latest frame)
 
@@ -322,6 +323,7 @@ local function step(dt)
     else
       current = job
       sliceBudget = GN.FrameBudget(frameBase)
+      if GN.testBudget and GN.testBudget > sliceBudget then sliceBudget = GN.testBudget end
       resumeAt = clock()
       markName = job.mark or "other" -- each job carries its own phase from slice to slice, so one job's label is never put on another's
       local ok, a, b, c, d = coroutine.resume(job.co)
@@ -330,7 +332,7 @@ local function step(dt)
       job.cpu, job.frames = (job.cpu or 0) + used, (job.frames or 0) + 1 -- what the job used of the frames it was given (the tests report it)
       if used > (job.maxSlice or 0) then job.maxSlice = used end
       lastJobMs = lastJobMs + used
-      noteSlice(used)
+      if not GN.testBudget then noteSlice(used) end -- (slices the tests widened on purpose are not a stutter to report)
       current = nil
       if not ok then
         job.dead = true
@@ -364,7 +366,7 @@ end
 -- (`frameBase`), and cuts the next budgets after a hitch: the frame ran well over what the game and the jobs usually take (GN.hitchSlack ms and half again), while the
 -- jobs ran. The scale comes back a little each frame. A frame of a second or more (a loading screen) says nothing and is ignored.
 function GN.AccountFrame(ms, jobsMs)
-  noteFrame(ms, jobsMs >= 1) -- a frame is busy when jobs used at least a millisecond of it (a waiting test is not busy)
+  if not GN.testBudget then noteFrame(ms, jobsMs >= 1) end -- a frame is busy when jobs used at least a millisecond of it (a waiting test is not busy); not counted while tests widen the budget
   local own = ms - jobsMs  -- what the frame cost without the jobs
   if own < 1 then own = 1 end
   if own >= 1000 then return end

@@ -36,8 +36,8 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | Command | What it does |
 |---|---|
 | `a`, `b`, `draw add\|undo\|clear\|route\|check\|save N\|load N\|list` | The hand-made waypoint path. |
-| `auto [full\|group\|list]` | Automatic tests (groups: data, engine, jobs, nav, api, trip, edge, options, report, env, game). |
-| `suite`, `quick` | The Suite window; the five-route printout. |
+| `test [all\|suite\|list\|group\|words]` | All testing in one command. Plain `test` runs the core tests and the tests named by the focus list (`Auto.focus`). `all` runs every test, the extended ones (long routes, option sweeps) too. `suite` opens the manual Suite window. `list` lists the tests. A group (data, engine, jobs, nav, api, trip, edge, options, report, env, game) or words run the tests they name. |
+| `quick` | The five-route printout. |
 | `diag` (`/diag`) | Runs every check and opens the report (saved in `GrandNavigatorDB.diag`). |
 | `debug` (`/debug`) | Starts recording; again to stop and open the log (saved in `GrandNavigatorDB.debug`). |
 | `info [note]` (also `bad`) | Route info: position, route, mesh around you, opened for copying. |
@@ -68,7 +68,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `floorMemo` | `Floor` | Last known floor, written at most every 5 s while tracking and at logout. |
 | `errors` | `GN.Fail` | The last 10 errors the addon caught (name, message, count, time). |
 | `debug`, `diag`, `bad`, `suite` | `/debug`, `/diag`, `/gn info`, the Suite | Text of the last reports (`bad` keeps the last 20). |
-| `auto`, `autoPartial` | `/gn auto` | The last automatic test report; the results so far of a run that was cut short. |
+| `auto`, `autoPartial` | `/gn test` | The last automatic test report; the results so far of a run that was cut short. |
 
 ## 4. Saved options (`GrandNavigatorDB.opts`)
 

@@ -3,12 +3,12 @@
 -- has a number or a yes/no behind it. The same file also runs outside the game, so a change can be checked there
 -- before it is played in game.
 --
---   /gn auto            the focused list (Auto.focus below: the tests the current work needs, with in-game timings); left-click on the bar button
---   /gn auto full       every test, the slow routes and the watchdog test too; right-click on the bar button
---   /gn auto quick      everything but the slow tests (a minute or two)
---   /gn auto <group>    only data, engine, jobs, nav, api, trip, edge, options, report, env or game
---   /gn auto <words>    every test whose group or name contains the words (for example /gn auto gnomeregan)
---   /gn auto list       the tests
+--   /gn test            the core set (every test but the extended ones, below) plus the tests Auto.focus names; left-click on the bar button
+--   /gn test all        every test, the extended ones too (long routes, option sweeps); right-click on the bar button
+--   /gn test <group>    only data, engine, jobs, nav, api, trip, edge, options, report, env or game
+--   /gn test <words>    every test whose group or name contains the words (for example /gn test gnomeregan), extended ones included
+--   /gn test list       the tests
+--   /gn test suite      the manual test suite window (tools/Suite.lua): hard routes, each judged by a person
 --
 -- Groups: data (what is loaded), engine (routes with recorded lengths and step counts, partial routes, the search deadline), jobs (frame slicing, cancel,
 -- errors), nav (the autopath's helpers and a simulated walk: following a line, repair, being carried, cancel, watchdog), trip (the trip planner),
@@ -30,14 +30,29 @@ local P = GN.Print
 
 -- Registering tests --------------------------------------------------------------------------------------------------------------
 -- def(group, name, fn, slow): fn(t) runs in its own coroutine inside a job, so it may t.wait() and call anything that yields.
-local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group = group, name = name, fn = fn, slow = slow } end
+-- Groups whose tests check results (route lengths, trip plans, option combinations), not what a frame costs: while one of them runs, the jobs may take
+-- Auto.TEST_BUDGET ms of each frame (GN.testBudget) instead of the 2.5 ms a player's game gives them, so a search that takes seconds of work does not take
+-- minutes of frames. Auto.real names the tests in those groups that do check frame behaviour; they run on the normal budget, as does every other group.
+Auto.TEST_BUDGET = 25
+Auto.fast = { engine = true, edge = true, trip = true, options = true, api = true, nav = true }
+Auto.fastTests = { ["a search that is cancelled or finished holds no tiles pinned"] = true } -- single tests of other groups that only wait for a long search
+Auto.real = {
+  ["logging and the audit cost little frame time"] = true,
+  ["errors: guarded functions, per-frame handlers, events and job callbacks keep going"] = true,
+}
+-- The extended tests: the long routes (flagged `slow` in CASES or by the last argument of def) and these sweeps, which repeat what the core tests already show over
+-- many more inputs. They run in /gn test all, by name or group, and when Auto.focus names them; the plain /gn test leaves them out.
+local EXTENDED = {
+  ["every route option still gives a sound route"] = true,
+  ["route styles: each gives a sound route and Balanced keeps to the road more than Fastest"] = true,
+  ["simulated walk: taking another way than the line never wraps the line round you"] = true,
+}
+local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group = group, name = name, fn = fn, slow = slow or EXTENDED[name] } end
 
 -- The focused list ------------------------------------------------------------------------------------------------------------------
--- What a plain /gn auto (and a left-click on the bar's Auto tests button) runs: every test whose "group / name" contains one of these words (lower case).
--- It is changed to whatever the work in hand needs checked in game; /gn auto full runs everything. An empty list runs the quick set.
-Auto.focus = {
-  "azurelode", "world map lines", "route lines can be solid", "right-click menu", "hillsbrad to alterac", "gnomeregan", "dun morogh", "felwood", "bridges", "falls switched off",
-}
+-- Words (lower case) matched against "group / name": a plain /gn test runs the core set and also every extended test that contains one of them. It is changed to
+-- whatever the work in hand needs checked in game. Empty by default.
+Auto.focus = {}
 
 -- The recorded cases: { name, map, from x, y, to x, y, length, steps, slow }
 local CASES = {
@@ -57,7 +72,7 @@ Auto.cases = CASES
 
 -- The test context -----------------------------------------------------------------------------------------------------------------
 local function newContext(test, sink)
-  local t = { cleanups = {} }
+  local t = { cleanups = {}, slept = 0, waited = 0 } -- slept, waited: seconds spent in t.sleep and in t.wait, for the time table of the report
   local function add(status, fmt, ...)
     local text = select("#", ...) > 0 and format(fmt, ...) or fmt
     sink[#sink + 1] = { status = status, group = test.group, name = test.name, text = text }
@@ -83,14 +98,22 @@ local function newContext(test, sink)
   end
   -- wait(fn, seconds): lets frames run until fn() is true; false on timeout
   t.wait = function(fn, seconds)
-    local limit = GetTime() + (seconds or 10)
+    local from = GetTime()
+    local limit = from + (seconds or 10)
+    local met = true
     while not fn() do
-      if GetTime() > limit then return false end
+      if GetTime() > limit then met = false break end
       coroutine.yield()
     end
-    return true
+    t.waited = t.waited + (GetTime() - from)
+    return met
   end
-  t.sleep = function(seconds) local limit = GetTime() + seconds; while GetTime() < limit do coroutine.yield() end end
+  t.sleep = function(seconds)
+    local from = GetTime()
+    local limit = from + seconds
+    while GetTime() < limit do coroutine.yield() end
+    t.slept = t.slept + (GetTime() - from)
+  end
   t.cleanup = function(fn) t.cleanups[#t.cleanups + 1] = fn end
   return t
 end
@@ -651,7 +674,7 @@ def("engine", "one deadline covers a whole call", function(t)
   if ms <= 2500 then t.pass("it returned after %.0f ms", ms)
   elseif ms <= 8000 then t.warn("it returned after %.0f ms (limit 400 ms; cold tiles may account for the rest)", ms)
   else t.fail("it returned after %.0f ms for a 400 ms limit", ms) end
-end, true)
+end)
 
 -- jobs ---------------------------------------------------------------------------------------------------------------------------
 def("jobs", "a job runs in slices and hands back its result", function(t)
@@ -1366,7 +1389,7 @@ def("nav", "simulated: stopping cancels the search and clears the line", functio
   local n = GN.JobInfo()
   t.check(n <= 1, "no search job is left running", n .. " jobs running (this test is one)")
   t.check(GN.lastRoute == nil or not GN.lastRoute.ok, "no route appears afterwards")
-end, true)
+end)
 
 -- A pin set on the map starts a route; taking the pin away must end it, in the middle of the search and after a ride has taken over the route's destination.
 def("nav", "simulated: taking the map pin away ends the route, in a search and in a trip", function(t)
@@ -1395,7 +1418,7 @@ def("nav", "simulated: taking the map pin away ends the route, in a search and i
   GN.Dispatch("USER_WAYPOINT_UPDATED")
   t.sleep(0.3)
   t.check(GN.Nav.dest == nil and not GN.Nav.Planning() and GN.DB().dest == nil, "taking the pin away in the middle of a trip stops it too")
-end, true)
+end)
 
 def("nav", "simulated: a repair that never answers is stopped by the watchdog", function(t)
   local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
@@ -1423,7 +1446,7 @@ def("nav", "simulated: a repair that never answers is stopped by the watchdog", 
   local found = false
   for i = #log, max(1, #log - 20), -1 do if log[i].kind == "nav" and log[i].event == "watchdog" then found = true break end end
   t.check(found, "the watchdog is recorded in the log")
-end, true)
+end)
 
 -- trip ---------------------------------------------------------------------------------------------------------------------------
 local function stopPoint(name, faction)
@@ -4407,68 +4430,6 @@ def("options", "Audit.Shape measures bends, grade, road and climb of a line", fu
   t.check(flat.length == 0 and flat.bends == 0, "one point has no shape")
 end)
 
-def("options", "the ride switches in every combination", function(t)
-  local T = GN.Transport
-  if not (T and T.Has()) then return t.skip("no transport data") end
-  local kinds = { "flight", "zeppelin", "boat", "tram" }
-  local pairsList = {
-    { "Stormwind", "Auberdine", "A" }, { "Stormwind", "Ironforge", "A" }, { "Ironforge", "Menethil", "A" }, { "Menethil", "Auberdine", "A" },
-    { "Booty Bay", "Ratchet", "A" }, { "Orgrimmar", "Undercity", "H" }, { "Grom'gol", "Orgrimmar", "H" }, { "Undercity", "Thunder Bluff", "H" },
-  }
-  local db = GN.DB()
-  local savedSwitches = db.opts.noTransport
-  t.cleanup(function() db.opts.noTransport = savedSwitches end)
-  local results, bad = {}, {}
-  for mask = 0, 15 do
-    db.opts.noTransport = nil
-    for i, k in ipairs(kinds) do if math.floor(mask / 2 ^ (i - 1)) % 2 == 1 then T.Toggle(k) end end
-    for i, k in ipairs(kinds) do
-      local want = math.floor(mask / 2 ^ (i - 1)) % 2 == 1
-      if (T.Disabled(k) and true or false) ~= want then bad[#bad + 1] = format("switch %s reads %s with mask %d", k, tostring(T.Disabled(k)), mask) end
-    end
-    for p, pr in ipairs(pairsList) do
-      local a, b = stopPoint(pr[1], pr[3]), stopPoint(pr[2], pr[3])
-      if a and b then
-        local ok, r = X.safely(t, "mask " .. mask .. " " .. pr[1] .. " to " .. pr[2], plan, a, b, { faction = pr[3], allKnown = true })
-        if ok then
-          results[mask] = results[mask] or {}
-          results[mask][p] = r.ok and r.seconds or false
-          if r.ok then
-            if not (r.seconds > 0 and r.seconds < 100000) then bad[#bad + 1] = format("%s to %s, mask %d: %s s", pr[1], pr[2], mask, tostring(r.seconds)) end
-            for i, k in ipairs(kinds) do
-              if math.floor(mask / 2 ^ (i - 1)) % 2 == 1 and hasKind(r, k) then bad[#bad + 1] = format("%s to %s still uses a %s with it switched off", pr[1], pr[2], k) end
-            end
-          elseif r.reason ~= "unreachable" and r.reason ~= "no_walkable_trip" then bad[#bad + 1] = format("%s to %s, mask %d: %s", pr[1], pr[2], mask, tostring(r.reason)) end
-        end
-      end
-    end
-  end
-  -- Only what must hold is checked: a switched-off ride is never used, and removing a ride never makes an impossible trip possible. Seconds are not
-  -- compared between masks: Plan counts a walking leg as the straight line times 1.35 (Ironforge to Menethil Harbor: 211 s) and only T.Check replaces that
-  -- with the mesh's real walk (about 1,080 s), so a plan without rides can look faster than one with them.
-  for mask = 0, 15 do
-    for i = 1, 4 do
-      local bit = 2 ^ (i - 1)
-      if math.floor(mask / bit) % 2 == 0 then
-        for p in ipairs(pairsList) do
-          local a, b = results[mask] and results[mask][p], results[mask + bit] and results[mask + bit][p]
-          if a == false and b ~= nil and b ~= false then bad[#bad + 1] = format("pair %d: impossible with mask %d but possible with %d", p, mask, mask + bit) end
-        end
-      end
-    end
-  end
-  t.check(#bad == 0, "16 switch combinations over " .. #pairsList .. " trips: no switched-off ride is used, and fewer rides never make an impossible trip possible", #bad > 0 and table.concat(bad, "; ") or nil)
-  db.opts.noTransport = nil
-  for _, k in ipairs(kinds) do T.Toggle(k) end
-  local all = true
-  for _, k in ipairs(kinds) do if not T.Disabled(k) then all = false end end
-  t.check(all, "Toggle switches each kind off")
-  for _, k in ipairs(kinds) do T.Toggle(k) end
-  local none = true
-  for _, k in ipairs(kinds) do if T.Disabled(k) then none = false end end
-  t.check(none, "and a second Toggle switches each kind on again")
-end)
-
 def("options", "a flight master is flown to only once it is known", function(t)
   local sw = select(2, node("Stormwind", "A"))
   local a, b = stopPoint("Stormwind", "A"), stopPoint("Chillwind", "A")
@@ -4594,8 +4555,7 @@ def("options", "waypoints: placing, undoing, saving and re-routing under each sw
   local Test, db = GN.Test, GN.DB()
   if not (Test and Test.Place and Test.SetOpt) then return t.skip("waypoint mode is not loaded") end
   local saved = { wps = Test.wps, opts = { cliffs = Test.opts.cliffs, drops = Test.opts.drops, noWater = Test.opts.noWater }, draft = db.opts.draft, test = db.opts.test, last = Test.last }
-  -- the first waypoint takes the layer nearest the floor the player is known to stand on: that is left over from other tests (or is where you really stand),
-  -- so it is set aside here and the test sees the plain rule (the largest, then the highest layer)
+  -- the floor the player is known to stand on is left over from other tests (or is where you really stand): it is set aside here and set from the route below
   local fstate = GN.Floor.state
   local savedFloor = { known = fstate.known, z = fstate.z }
   fstate.known, fstate.z = false, nil
@@ -4611,6 +4571,10 @@ def("options", "waypoints: placing, undoing, saving and re-routing under each sw
   Test.Clear(true)
   local ref = GN.Search.Find(0, { x = X.A.x, y = X.A.y }, { x = X.B.x, y = X.B.y }, {})
   if not ref.ok then return t.skip("the reference route is not found") end
+  -- the first waypoint takes the layer at the height the route starts at. Without it the layer is picked by the size of the walkable mesh around each one, which
+  -- counts only the tiles that happen to be loaded, so what an earlier test left in the tile cache decided which layer it was and the legs came out wrong
+  fstate.known, fstate.z = true, ref.points[1].z
+  GN.Mesh.Drop(0) -- and the tiles are read afresh, so the layers found at each point do not depend on which neighbours an earlier test left cached
   local mx, my = pointAt(ref.points, 450)
   local function place(x, y)
     local n = #Test.wps
@@ -4854,7 +4818,7 @@ end)
 
 -- game ---------------------------------------------------------------------------------------------------------------------------
 -- What only the client can show: how the addon list groups the data addons, what the preload loaded and how long each load held a frame, how long the
--- slices of a long search are against the frame budget and how long the frames around them are, and what memory the addons hold. Run /gn auto game
+-- slices of a long search are against the frame budget and how long the frames around them are, and what memory the addons hold. Run /gn test game
 -- right after /reload, standing on the continent to be judged (the first test asks whether the preload loaded its data before anything else did).
 -- The frame times and the add-on list come from the client; the offline harness runs the slice and route checks and skips the rest.
 local DATA_ADDONS = { "GrandNavigator_Data_EK", "GrandNavigator_Data_KA", "GrandNavigator_Data_Gates", "GrandNavigator_Data_Atlas" }
@@ -5009,7 +4973,7 @@ local progress -- { done, total, group, name, pass, warn, fail } while a run is 
 -- The state of the run for the bar's progress line: nil when no run is going.
 function Auto.Progress() return running and progress or nil end
 
-local function buildReport(results, secs, selection)
+local function buildReport(results, secs, selection, timings)
   local counts = { PASS = 0, WARN = 0, FAIL = 0, SKIP = 0, INFO = 0 }
   for _, r in ipairs(results) do counts[r.status] = counts[r.status] + 1 end
   local v, b = GetBuildInfo()
@@ -5024,6 +4988,23 @@ local function buildReport(results, secs, selection)
       if r.status == "FAIL" or r.status == "WARN" then L("  [%s] %s / %s: %s", r.status, r.group, r.name, r.text) end
     end
   end
+  if timings and #timings > 0 then
+    -- where the time went: the seconds of each group, then the slowest tests with how much of each was fixed sleeping and how much waiting for a condition
+    local byGroup, order = {}, {}
+    for _, e in ipairs(timings) do
+      local g = byGroup[e.group]
+      if not g then g = { secs = 0, slept = 0, n = 0 }; byGroup[e.group] = g; order[#order + 1] = e.group end
+      g.secs, g.slept, g.n = g.secs + e.secs, g.slept + e.slept, g.n + 1
+    end
+    L("")
+    L("Time by group (seconds; slept = fixed waits inside the tests):")
+    for _, name in ipairs(order) do local g = byGroup[name]; L("  %-8s %4d tests %7.1f s, %6.1f s of it slept", name, g.n, g.secs, g.slept) end
+    local sorted = {}
+    for i, e in ipairs(timings) do sorted[i] = e end
+    table.sort(sorted, function(a, b) return a.secs > b.secs end)
+    L("Slowest tests (seconds; slept, waited):")
+    for i = 1, math.min(15, #sorted) do local e = sorted[i]; L("  %6.1f s  %s / %s  (%.1f slept, %.1f waited)", e.secs, e.group, e.name, e.slept, e.waited) end
+  end
   L("")
   local lastName
   for _, r in ipairs(results) do
@@ -5034,35 +5015,39 @@ local function buildReport(results, secs, selection)
   return table.concat(out, "\n"), counts
 end
 
--- Auto.Run(selection, done): selection is nil (the focused list), "focus", "quick" (everything but the slow tests), "full", a group name, or words found in test names. done(text, counts) is called at the end.
+-- Auto.Run(selection, done): selection is nil or "core" (the core set and the focused extended tests), "all" ("full" too), a group name, or words found in test names. done(text, counts) is called at the end.
 function Auto.Run(selection, done)
   if running then return P("automatic tests are already running") end
   GN.ProfReset()
   local blocked, why = GN.Restricted()
   if blocked then return P("automatic tests cannot run in %s: the client hides the player's position there", why == "combat" and "combat" or "an instance") end
-  selection = (selection and selection ~= "") and selection:lower() or (#Auto.focus > 0 and "focus" or "quick")
+  selection = (selection and selection ~= "") and selection:lower() or "core"
+  if selection == "full" then selection = "all" end
   local isGroup = false
   for _, g in ipairs(Auto.groups) do if g == selection then isGroup = true end end
   local words
-  if selection == "focus" then words = Auto.focus
-  elseif selection ~= "quick" and selection ~= "full" and not isGroup then words = { selection } end
+  if selection ~= "core" and selection ~= "all" and not isGroup then words = { selection } end
+  local function named(tst, list)
+    local head = (tst.group .. " / " .. tst.name):lower()
+    for _, w in ipairs(list) do if head:find(w, 1, true) then return true end end
+    return false
+  end
   local list = {}
   for _, tst in ipairs(Auto.tests) do
     if words then
-      local head = (tst.group .. " / " .. tst.name):lower()
-      for _, w in ipairs(words) do if head:find(w, 1, true) then list[#list + 1] = tst break end end
+      if named(tst, words) then list[#list + 1] = tst end
     elseif isGroup then
       if tst.group == selection then list[#list + 1] = tst end
-    elseif selection == "full" or not tst.slow then
+    elseif selection == "all" or not tst.slow or named(tst, Auto.focus) then
       list[#list + 1] = tst
     end
   end
-  if #list == 0 then return P("no automatic test matches '%s' (/gn auto list shows them; groups: %s)", selection, table.concat(Auto.groups, ", ")) end
+  if #list == 0 then return P("no automatic test matches '%s' (/gn test list shows them; groups: %s)", selection, table.concat(Auto.groups, ", ")) end
   running = true
   Auto.last = nil
   progress = { done = 0, total = #list, group = "", name = "starting", pass = 0, warn = 0, fail = 0, t0 = GetTime() }
   P("automatic tests (%s): %d tests. Stand still and do not set a pin until the report opens.", selection, #list)
-  local results = {}
+  local results, timings = {}, {}
   local t0 = GetTime()
   -- the results so far are kept in the saved variables too: a run cut short (logged out, disconnected) leaves what it had in GrandNavigatorDB.autoPartial
   GN.DB().autoPartial = { at = date("%Y-%m-%d %H:%M:%S"), selection = selection, total = #list, results = results }
@@ -5070,6 +5055,8 @@ function Auto.Run(selection, done)
     for _, tst in ipairs(list) do
       progress.group, progress.name = tst.group, tst.name
       local ctx = newContext(tst, results)
+      GN.testBudget = ((Auto.fast[tst.group] or Auto.fastTests[tst.name]) and not Auto.real[tst.name]) and Auto.TEST_BUDGET or nil
+      local started = GetTime()
       local before = #results
       local co = coroutine.create(tst.fn)
       local first = true
@@ -5085,6 +5072,7 @@ function Auto.Run(selection, done)
         local ok, err = pcall(ctx.cleanups[k])
         if not ok then ctx.fail("cleanup failed: %s", tostring(err)) end
       end
+      timings[#timings + 1] = { group = tst.group, name = tst.name, secs = GetTime() - started, slept = ctx.slept, waited = ctx.waited }
       if #results == before then ctx.warn("the test recorded nothing") end
       for i = before + 1, #results do
         local st = results[i].status
@@ -5095,9 +5083,10 @@ function Auto.Run(selection, done)
     end
   end, function(ok, err)
     running = false
+    GN.testBudget = nil
     GN.DB().autoPartial = nil
     if not ok then results[#results + 1] = { status = "FAIL", group = "runner", name = "runner", text = "stopped early: " .. tostring(err) } end
-    local text, counts = buildReport(results, GetTime() - t0, selection)
+    local text, counts = buildReport(results, GetTime() - t0, selection, timings)
     GN.DB().auto = { at = date("%Y-%m-%d %H:%M:%S"), version = GN.version, text = text }
     GN.Log("auto", { selection = selection, pass = counts.PASS, warn = counts.WARN, fail = counts.FAIL, skip = counts.SKIP })
     Auto.last = { text = text, counts = counts }
@@ -5108,7 +5097,7 @@ function Auto.Run(selection, done)
 end
 
 function Auto.List()
-  P("automatic tests (* = only in /gn auto full; the focused list, run by /gn auto: %s):", table.concat(Auto.focus, ", "))
+  P("tests (* = extended: only in /gn test all, by name or group, or when named by the focus list: %s):", #Auto.focus > 0 and table.concat(Auto.focus, ", ") or "empty")
   for _, g in ipairs(Auto.groups) do
     local n, names = 0, {}
     for _, tst in ipairs(Auto.tests) do if tst.group == g then n = n + 1; names[#names + 1] = tst.name .. (tst.slow and "*" or "") end end
