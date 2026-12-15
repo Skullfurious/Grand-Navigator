@@ -1,5 +1,13 @@
 Grand Navigator changelog
 
+1.0.1 (2026-12-15)
+
+Quest routes stay until the quest moves on.
+
+Fixed
+- A quest route ended when you came within 15 yd of the quest place, so the line stopped short of the NPC, and walking away from the quest area never brought it back. A quest route now stays, and its line runs to the place, until an objective is done, the quest is complete or it is turned in. Other goals still end on arrival.
+- Focusing a quest while standing in its area drew no route, and none came when you walked away. It now routes as anywhere else.
+
 1.0.0 (2026-12-15)
 
 Grand Navigator 1.0.0 is the first full release. Both continents have mesh data, routes are drawn on the minimap, the World Map and OpenMap and over the game view as a radar, trips combine walking with rides, and other add-ons can use `GrandNavigatorAPI` (API version 1, unchanged). Alliance routes are the best tested. The Horde side (docks, zeppelins) has known open issues, listed in `docs/ARCHITECTURE.md`, section 9.

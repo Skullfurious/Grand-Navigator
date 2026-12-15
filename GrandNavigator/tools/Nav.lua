@@ -224,6 +224,8 @@ local function plan(first)
     return Nav.Stop(true)
   end
   local dist = other and math.huge or sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
+  -- a quest route does not end on arrival: the line stays to the place until the quest moves on (an objective done, the turn-in; tools/Quest.lua)
+  if dist <= (d.arrive or Nav.ARRIVE) and d.src == "quest" then return end
   if dist <= (d.arrive or Nav.ARRIVE) then
     P("autopath: arrived")
     GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
@@ -803,7 +805,7 @@ function Nav.Install()
       return
     end
     if not combat then offTicks = 0; offSince = nil end
-    if left <= (d.arrive or Nav.ARRIVE) then
+    if left <= (d.arrive or Nav.ARRIVE) and d.src ~= "quest" then -- (a quest route stays, and its line is trimmed to you below)
       if combat then return end
       if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); GN.API.Fire("arrived"); return Nav.Stop(true) end
       return plan(false)

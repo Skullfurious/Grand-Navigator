@@ -5,7 +5,7 @@
 ## Category: Grand Navigator
 ## Notes: Walls, contour lines, ground edges and fill images for the radar of Grand Navigator (12 tiles), loaded when the radar needs them. Generated offline; do not edit.
 ## Author: skullfurious
-## Version: 1.0.0
+## Version: 1.0.1
 ## LoadOnDemand: 1
 ## Dependencies: GrandNavigator
 

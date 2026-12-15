@@ -547,6 +547,23 @@ def("engine", "a long route smoothed round its gates only is close to the fully 
   t.check(audit.off == 0, "every sample of the polished route is on the mesh", format("%d of %d off; %.0f yd saved", audit.off, audit.samples, saved))
 end)
 
+def("nav", "a quest route does not end on arrival; any other goal does", function(t)
+  local N = GN.Nav
+  local map, px, py = GN.PlayerWorld()
+  if not (map and N) then return t.skip("no position") end
+  -- the quest follower stops a quest route when no quest is focused (none is here): it is switched off for this test, so only the arrival rule is seen
+  local opts = GN.DB().opts
+  local was = opts.quest
+  opts.quest = false
+  t.cleanup(function() opts.quest = was; N.Stop(true) end)
+  N.GoTo(map, px + 4, py, nil, "quest")
+  t.sleep(1.5)
+  t.check(N.dest and N.dest.src == "quest", "a quest place 4 yd away: the route is still set", N.dest and N.dest.src or "stopped")
+  N.GoTo(map, px + 4, py, nil, "go")
+  t.sleep(1.5)
+  t.check(N.dest == nil, "a plain goal 4 yd away: arrived and ended", N.dest and N.dest.src or "ended")
+end)
+
 def("nav", "a walk shorter than the shortcut table's range draws no quick first part", function(t)
   -- Stormwind to Elwynn, 2121 yd: the table's line went 3084 yd through the city and was drawn for a few seconds before the 2244 yd route replaced it
   local N = GN.Nav
@@ -3429,7 +3446,7 @@ def("options", "quest: the focused quest is followed only when no other goal is 
   t.check(#calls == 5, "alive again: the quest route starts")
 end)
 
-def("options", "quest: arriving or stopping ends the route until the quest changes; a cleared focus stops it", function(t)
+def("options", "quest: stopping ends the route until the quest changes; a cleared focus stops it", function(t)
   local env = questEnv(t)
   local Q, N = GN.Quest, GN.Nav
   local calls = fakeGoTo(t)
@@ -3440,7 +3457,7 @@ def("options", "quest: arriving or stopping ends the route until the quest chang
   env.focus = 100
   Q.Step()
   t.check(#calls == 1, "started")
-  N.dest = nil -- arrived, or /gn stop
+  N.dest = nil -- /gn stop
   Q.Step(); Q.Step()
   t.check(#calls == 1, "after the route ends nothing restarts it")
   env.log[100].objs[1].numFulfilled = 3
@@ -3468,7 +3485,7 @@ def("options", "quest: arriving or stopping ends the route until the quest chang
   t.check(#calls == 4, "no new try during the pause")
 end)
 
-def("options", "quest: a new place near the one being walked only renames it; standing in the area needs no route", function(t)
+def("options", "quest: a new place near the one being walked only renames it; standing in the area still routes", function(t)
   local env = questEnv(t)
   local Q, N = GN.Quest, GN.Nav
   local calls = fakeGoTo(t)
@@ -3493,7 +3510,7 @@ def("options", "quest: a new place near the one being walked only renames it; st
   env.px, env.py = 590, 395
   env.log[100].objs[1].numFulfilled = 3
   Q.Step()
-  t.check(#calls == 2, "no route to a place you are standing in")
+  t.check(#calls == 3, "a place you stand in still gets its route, so it is there when you walk away", #calls)
 end)
 
 def("options", "quest: /gn quest routes now, on and off, and the source", function(t)

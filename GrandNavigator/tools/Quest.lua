@@ -5,8 +5,9 @@
 -- (source "auto") the client is asked first and Questie answers when the client has no place.
 --   /gn quest                  route to the focused quest now          /gn quest on | off      follow the focused quest by itself (on by default)
 --   /gn quest source auto | native | questie      where the place comes from
--- Any other goal wins: a pin, /gn way, /gn go, a corpse. When that goal ends, the focused quest takes over again. Stopping a quest route yourself, or
--- arriving, ends it until the quest changes (an objective done, the quest complete) or you focus another.
+-- Any other goal wins: a pin, /gn way, /gn go, a corpse. When that goal ends, the focused quest takes over again. Arriving does not end a quest route: the line
+-- stays to the place, and comes back when you walk away, until the quest changes (an objective done, the quest complete, the turn-in). Stopping it yourself
+-- ends it until the quest changes or you focus another.
 
 local GN = GrandNavigator
 local Nav, QDB = GN.Nav, GN.QDB
@@ -17,7 +18,6 @@ local Quest = {}
 GN.Quest = Quest
 
 Quest.SAME_SPOT = 40     -- a new place within this many yards of the one being walked to only renames it
-Quest.IN_AREA = 60       -- an objective this close to where you stand needs no new route
 Quest.EVERY = 1          -- seconds between looks at the focus
 Quest.RETRY = 30         -- seconds before a quest with no place is looked at again
 Quest.ARRIVE = 15        -- yards from a quest place that count as arrived: mobs wander and NPCs stand in doorways
@@ -290,15 +290,9 @@ function Quest.Step()
     if st.said ~= id then st.said = id; P("quest: no place for %s: %s", title(id) or ("quest " .. id), tostring(why)) end
     return
   end
-  local map, px, py = GN.PlayerWorld()
   if st.running and d and d.map == pt.map and (d.x - pt.x) ^ 2 + (d.y - pt.y) ^ 2 <= Quest.SAME_SPOT ^ 2 then
     st.key = key -- the quest moved on but the place did not: keep the route being walked
     if GN.Goals then GN.Goals.Decorate(pt.title, Quest.ARRIVE) end
-    return
-  end
-  if map and map == pt.map and (pt.x - px) ^ 2 + (pt.y - py) ^ 2 <= Quest.IN_AREA ^ 2 then
-    st.id, st.key, st.running = id, key, false -- already there: no route to a place you stand in
-    st.suppress = { id = id, key = key }
     return
   end
   local ok, err = Nav.GoTo(pt.map, pt.x, pt.y, nil, "quest")

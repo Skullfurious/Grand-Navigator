@@ -5,7 +5,7 @@
 ## Category: Grand Navigator
 ## Notes: Navigation tiles of the Eastern Kingdoms for Grand Navigator (736 tiles in 10 files), loaded while the continent loads or when a route first needs them. Generated offline; do not edit.
 ## Author: skullfurious
-## Version: 1.0.0
+## Version: 1.0.1
 ## LoadOnDemand: 1
 ## Dependencies: GrandNavigator
 
