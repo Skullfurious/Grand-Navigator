@@ -27,11 +27,7 @@ function Menu.Entries()
   out[#out + 1] = { kind = "divider" }
   out[#out + 1] = { kind = "button", text = "Route info", fn = function() cmd("info") end }
   out[#out + 1] = { kind = "button", text = "Status", fn = function() cmd("status") end }
-  out[#out + 1] = { kind = "sub", text = "Tests", items = {
-    { kind = "button", text = "Test suite", fn = function() if GN.Suite then GN.Suite.Open() end end },
-    { kind = "button", text = "Tests (core)", fn = function() cmd("test") end },
-    { kind = "button", text = "Tests (everything)", fn = function() cmd("test all") end },
-  } }
+  out[#out + 1] = { kind = "button", text = "Tests", fn = function() cmd("test") end }
   out[#out + 1] = { kind = "divider" }
   out[#out + 1] = { kind = "button", text = "Reset all routes", fn = function() GN.Reset() end }
   return out
@@ -140,7 +136,7 @@ function Menu.Open()
     ToggleDropDownMenu(1, nil, dropDown, "cursor", 0, 0)
     return true
   end
-  GN.Print("menu: this client has no menu API; the same tools are /gn info, status, suite, auto, style, look, bar")
+  GN.Print("menu: this client has no menu API; the same tools are /gn info, status, test, style, look, bar")
   return false
 end
 

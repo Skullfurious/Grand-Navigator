@@ -222,12 +222,14 @@ function Radar.SetWait(on)
   if on == true then opts().radarWait = nil elseif on == false then opts().radarWait = false end
   return Radar.WaitOn()
 end
+local cullX, cullY, cullZoom, cullDirty = nil, nil, nil, true -- memo for view culling so stationary frames skip pairs(cells)
 -- Whether the cells outside the view are hidden (on by default): the cells laid out ahead of you, and the ones kept so that zooming back out finds them, are not drawn until they can
 -- be seen. Off draws every cell that is laid out.
 function Radar.CullOn() return opts().radarCull ~= false end
 -- Turns the hiding on or off (true or false; anything else changes nothing). Returns whether it is on.
 function Radar.SetCull(on)
   if on == true then opts().radarCull = nil elseif on == false then opts().radarCull = false end
+  cullDirty = true
   if Radar.OnSet then Radar.OnSet("cull") end
   return Radar.CullOn()
 end
@@ -386,7 +388,7 @@ local routeSlid                      -- where it was put last (see slide)
 local unlocked = false
 local acc, routeAcc = 0, 0
 local routeAt                -- where the route was placed: { map, x, y, scale }
-local last                   -- the last position seen
+local lastX, lastY           -- the last position seen (scalars to avoid per-frame table allocation)
 local vx, vy = 0, 0          -- yards a second
 local slid                   -- where the world frame was put last: { x, y }
 local pixelSize, pixelAge = nil, 0
@@ -574,6 +576,7 @@ local function reset(why)
     old = nil
   end
   wanted, wantedSet, wantedAt, slid, pending = {}, {}, nil, nil, nil
+  cullDirty = true
   state.map, state.key, state.ox, state.oy = nil, nil, nil, nil
   pan[1], pan[2] = 0, 0
 end
@@ -603,12 +606,17 @@ local function acquire()
   return made
 end
 
--- Where a cell hangs from the world frame: whole pixels.
+-- Where a cell hangs from the world frame: exact layout coordinates when seam-free fill is on (so neighbouring cells share mathematically identical edges
+-- under world:SetScale), or snapped to whole screen pixels when seam fix is off.
 local function anchorCell(cell)
   local px, py = Radar.Project(cell.cx - state.ox, cell.cy - state.oy, state.scale)
   if not px then return end
-  local u = pixel()
-  cell.bx, cell.by = Radar.Snap(px, u), Radar.Snap(py, u)
+  if Radar.SeamOn() then
+    cell.bx, cell.by = px, py
+  else
+    local u = pixel()
+    cell.bx, cell.by = Radar.Snap(px, u), Radar.Snap(py, u)
+  end
   cell.field:ClearAllPoints()
   cell.field:SetPoint("CENTER", world, "CENTER", cell.bx, cell.by)
 end
@@ -659,6 +667,7 @@ function Radar.SeamOn() return opts().radarSeam ~= false end
 function Radar.SetSeam(on)
   if on == true then opts().radarSeam = nil elseif on == false then opts().radarSeam = false end
   for _, cell in pairs(cells) do
+    if cell.ready then anchorCell(cell) end
     if type(cell.fill) == "table" and type(cell.fill.tex) == "table" then
       for _, t in ipairs(cell.fill.tex) do snapping(t, Radar.SeamOn()) end
     end
@@ -667,8 +676,9 @@ function Radar.SetSeam(on)
   return Radar.SeamOn()
 end
 
--- Lays the picture of the unwalkable ground out in a pool: one texture over the whole cell, on whole screen pixels (so neighbours share their edges and no seam shows), in
--- pixels from the cell's middle. `fill` is { file, left, right, top, bottom } or nil.
+-- Lays the picture of the unwalkable ground out in a pool: one texture over the whole cell. With seam fix on, uses exact cell bounds (no mismatched half-cell
+-- snap in unscaled frame pixels) and CLAMP wrap mode so neighbouring fill quads meet without dark double-alpha overlap lines, 1-px gaps, or texture-edge bleed.
+-- `fill` is { file, left, right, top, bottom } or nil.
 local function layFill(pool, fill, cx, cy, scale, u)
   pool.n = 0
   if type(fill) ~= "table" or type(fill.file) ~= "string" then return end
@@ -676,11 +686,15 @@ local function layFill(pool, fill, cx, cy, scale, u)
   local ax, ay = Radar.Project(-h, -h, scale)
   local bx, by = Radar.Project(h, h, scale)
   if not (ax and bx and GN.GoodXY(fill[1], fill[2]) and GN.GoodXY(fill[3], fill[4])) then return end
-  local x0, x1, y0, y1 = Radar.Snap(min(ax, bx), u), Radar.Snap(max(ax, bx), u), Radar.Snap(min(ay, by), u), Radar.Snap(max(ay, by), u)
+  local seamOn = Radar.SeamOn()
+  local x0, x1, y0, y1 = min(ax, bx), max(ax, bx), min(ay, by), max(ay, by)
+  if not seamOn then
+    x0, x1, y0, y1 = Radar.Snap(x0, u), Radar.Snap(x1, u), Radar.Snap(y0, u), Radar.Snap(y1, u)
+  end
   if x1 <= x0 or y1 <= y0 then return end
   local t = texture(pool)
-  t:SetTexture(fill.file)
-  snapping(t, Radar.SeamOn())
+  t:SetTexture(fill.file, "CLAMP", "CLAMP")
+  snapping(t, seamOn)
   t:SetVertexColor(pool.color[1], pool.color[2], pool.color[3], 1)
   t:SetTexCoord(fill[1], fill[2], fill[3], fill[4])
   t:SetSize(x1 - x0, y1 - y0)
@@ -808,7 +822,11 @@ local function seen(cell, reach)
   return (cell.cx - state.px) ^ 2 + (cell.cy - state.py) ^ 2 <= reach
 end
 -- Shows the ready cells that can be seen and hides the ones that cannot (setting `cull`); a call to SetShown only when a cell changes.
+-- Skips scanning when neither the view centre, zoom, nor cell set has changed.
 local function cull()
+  local px, py, zoom = state.px, state.py, Radar.Scale()
+  if not cullDirty and cullX == px and cullY == py and cullZoom == zoom then return end
+  cullX, cullY, cullZoom, cullDirty = px, py, zoom, false
   local reach = Radar.CullOn() and cullReach() or nil
   for _, cell in pairs(cells) do
     if cell.ready and not cell.building then
@@ -861,6 +879,7 @@ local function runCells(src, map)
       cell.field:SetAlpha(cell.fade)
       setLayerAlphas(cell)
       cell.field:SetShown(seen(cell, Radar.CullOn() and cullReach() or nil))
+      cullDirty = true
       if under then under.field:Hide() end -- the sharp cell takes the place of the stretched one at once
     else
       cells[pick.key] = nil
@@ -1353,7 +1372,7 @@ hide = function()
   trim(leadBeads, 0)
   hideTargets()
   if Radar.Marks then Radar.Marks.Hide() end
-  routeAt, last = nil, nil
+  routeAt, lastX, lastY = nil, nil, nil
   worlds[1]:Hide()
   worlds[2]:Hide()
 end
@@ -1458,11 +1477,11 @@ local function update(dt)
     state.map, state.key, state.ox, state.oy, state.scale = map, key, ex, ey, Radar.LAYOUT_SCALE
   end
   -- speed, for laying out the cells ahead first
-  if last and step > 0 then
+  if lastX and step > 0 then
     local k = min(1, step * 2)
-    vx, vy = vx + ((wx - last[1]) / step - vx) * k, vy + ((wy - last[2]) / step - vy) * k
+    vx, vy = vx + ((wx - lastX) / step - vx) * k, vy + ((wy - lastY) / step - vy) * k
   end
-  last = { wx, wy }
+  lastX, lastY = wx, wy
   state.px, state.py = ex, ey
   -- the cells to keep: worked out again when the player enters another cell or the zoom changes (zooming in keeps the cells that are still near, zooming out adds the ones outside;
   -- no cell is laid out again for a zoom)

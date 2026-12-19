@@ -127,7 +127,8 @@ function C.help()
   P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
   P("  set a pin on the world map: autopath from you to the pin (remove the pin or /gn stop to end it)")
   P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
-  P("  corpse [auto on|off]   route to your corpse (automatic when you release as a ghost);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
+  P("  corpse [auto on|off|prep on|off]   route to your corpse (automatic when you release as a ghost; prep pre-bakes a loose path in the background);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
+  P("  beacon [on|off|pin on|off|hud on|off|radius N|alpha N]   on-screen active quest/node marker (native 3D pin sync + radial HUD ring + radar highlight)")
   P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
@@ -144,7 +145,7 @@ function C.help()
   P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram, portals and teleports (no numbers: your map pin)")
   P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
   P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
-  P("  test [all|suite|list|group|words]   all testing: the core tests (with the focus list), every test, the manual suite window, one group or the tests named by the words")
+  P("  test [all|verbose|list|group|words]   unified test suite: fast regression + edge cases by default, all tests, verbose output, one group, or matching words")
   P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
   P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | quick")
   P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram | noteleport | nolift   switch a ride type off for the trip planner (nolift: routes);  help   this list")
@@ -209,11 +210,9 @@ end
 function C.menu() if GN.Menu then GN.Menu.Open() end end
 -- /gn options: the page in the game's Options (under AddOns) with the arrow, radar, trip, performance and tool settings
 function C.options() if GN.Options then GN.Options.Open() end end
--- /gn test [all | suite | list | data | engine | jobs | nav | api | trip | edge | options | report | env | game | words]: all testing in one command (tools/AutoTest.lua,
--- tools/Suite.lua). Nothing runs the tests without it, so garbage after it is read as words that match no test and answered with a chat line.
+-- /gn test [all | verbose | list | data | engine | jobs | nav | api | trip | edge | options | report | env | game | words]: unified testing (tools/AutoTest.lua).
 function C.test(args)
   local word = (args or ""):lower():match("^%s*(.-)%s*$")
-  if word == "suite" then if GN.Suite then GN.Suite.Open() end return end
   if not GN.Auto then return end
   if word == "list" then return GN.Auto.List() end
   GN.Auto.Run(word)
@@ -299,9 +298,15 @@ function C.corpse(args)
     if value == "on" or value == "off" then GN.Goals.SetCorpseAuto(value == "on") end
     return P("corpse: the automatic route after you release is %s (/gn corpse auto on|off)", GN.Goals.CorpseAuto() and "on" or "off")
   end
+  if word == "prep" then
+    if value == "on" or value == "off" then GN.Goals.SetCorpsePrep(value == "on") end
+    local c = GN.Goals.CorpseCache()
+    local warm = c and c.route and format(", cached %.0f yd route ready", c.route.length or 0) or ""
+    return P("corpse: loose background pre-caching is %s%s (/gn corpse prep on|off)", GN.Goals.CorpsePrepOn() and "on" or "off", warm)
+  end
   local ok, why = GN.Goals.Corpse()
   if not ok then return P("corpse: %s", why) end
-  P("corpse: routing to your body (/gn stop to cancel)")
+  P("corpse: %s (/gn stop to cancel)", why == "cached" and "instant loose route ready to your body" or "routing to your body")
 end
 
 -- /gn quest [on|off|source auto|native|questie]: route to the focused quest now, or set how the focused quest is followed (tools/Quest.lua)
@@ -687,6 +692,33 @@ function C.mesh(args)
   Overlay.Refresh()
 end
 function C.clear() GN.Reset() end
+function C.beacon(args)
+  local B = GN.Beacon
+  if not B then return P("beacon module not loaded") end
+  local a, b = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
+  if a == "on" then B.SetOn(true); return P("beacon: ON") end
+  if a == "off" then B.SetOn(false); return P("beacon: OFF") end
+  if a == "pin" then
+    if b == "on" then B.SetPin(true) elseif b == "off" then B.SetPin(false) else B.SetPin(not B.PinOn()) end
+    return P("beacon native 3D pin sync: %s", B.PinOn() and "ON" or "OFF")
+  end
+  if a == "hud" then
+    if b == "on" then B.SetHud(true) elseif b == "off" then B.SetHud(false) else B.SetHud(not B.HudOn()) end
+    return P("beacon HUD ring: %s", B.HudOn() and "ON" or "OFF")
+  end
+  if a == "radius" then
+    local ok, v = B.SetRadius(b)
+    if not ok then return P("beacon radius: %s (%d..%d)", tostring(v), B.RADIUS_MIN, B.RADIUS_MAX) end
+    return P("beacon HUD radius: %d px", v)
+  end
+  if a == "alpha" then
+    local ok, v = B.SetAlpha(b)
+    if not ok then return P("beacon alpha: %s (0.1..1.0)", tostring(v)) end
+    return P("beacon HUD alpha: %.2f", v)
+  end
+  P("beacon: %s (native 3D pin %s, HUD ring %s, radius %d px, alpha %.2f)", B.On() and "ON" or "OFF", B.PinOn() and "ON" or "OFF", B.HudOn() and "ON" or "OFF", B.Radius(), B.Alpha())
+end
+
 function C.overlay() Overlay.Retry(); P("overlay restarted") end
 function C.cache(args)
   local n = tonumber(args)

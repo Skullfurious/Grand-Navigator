@@ -26,13 +26,13 @@ Each waypoint is snapped onto the mesh. Where layers stack at a spot (a bridge o
 ## `/diag`
 Runs every check that can run from here and opens the report (also saved to `GrandNavigatorDB.diag`): client API, data, position source (map position vs UnitPosition), axis frame, projection maths, action bar, tile decode time and memory, the layers under you, the five built-in test routes against their offline results, a route from where you stand, and a list of any camera or cursor functions the client exposes.
 
-## `/gn test` (all testing)
-One command for every test. Checks that need nobody to judge them, next to the manual Test suite.
-- `/gn test` runs the **core set**: every test except the extended ones, and any extended test the focus list names (`Auto.focus` at the top of `tools/AutoTest.lua`: words matched against `group / name`, empty by default, set to whatever the work in hand needs).
-- `/gn test all` runs everything, the extended tests too: the three long routes (Chillwind Camp, the Ironforge tram exit, Stonetalon Peak), the route-option sweep, the route-style comparison, the long walk that checks the line never wraps round you, and the Teldrassil / Darkshore walk.
-- `/gn test <group>` runs one group (data, engine, jobs, nav, api, trip, edge, options, report, env, game); `/gn test <words>` runs every test whose name contains the words, extended ones included (`/gn test gnomeregan`).
-- `/gn test list` names the tests (extended ones marked `*`); `/gn test suite` opens the manual Suite window.
-- The bar's **Tests** button does the same: left-click the core set, right-click everything. The menu and the options page have the same buttons.
+## `/gn test` (unified test suite)
+One command and one button for all testing.
+- `/gn test` runs the **fast curated in-game suite** (~21 non-redundant regression + edge-case checks covering baseline EK/KA walks, lifts, caves, water shores, closed pits, steep faces, bridged gaps, combat/secret-value safety, bounded repair, trips, hostile input, taint, and live client health) plus `Auto.focus`. Output is compact (header, per-group pass counts, and only `FAIL`/`WARN` lines).
+- `/gn test all` runs every test across all groups (long routes, option sweeps, full nav/options coverage).
+- `/gn test verbose [sel]` includes the full per-check listing and slowest timings.
+- `/gn test <group>` runs one group (`data`, `engine`, `jobs`, `nav`, `api`, `trip`, `edge`, `options`, `report`, `env`, `game`); `/gn test <words>` runs matching tests; `/gn test list` lists all tests (`+` = default fast suite, `*` = extended).
+- The bar's **Tests** button does the same: left-click runs the fast suite, right-click runs all tests.
 
 Time. A run's report lists the seconds of each group and the fifteen slowest tests, with how much of each was fixed sleeping (`t.sleep`) and how much waiting for a condition (`t.wait`). The groups that check results and not frame cost (engine, edge, trip, api, options, nav, and the one jobs test that waits for a long search) run their jobs on a budget of 25 ms a frame (`Auto.TEST_BUDGET`, `GN.testBudget`) in place of the 2.5 ms a player's game gives them, so a search of seconds of work takes seconds and not minutes. The tests that look at frame behaviour (jobs, env, game, and the two tests named in `Auto.real`) run on the real budget. While those tests run the game may stutter; stand still and watch the report.
 
@@ -80,7 +80,7 @@ The client gives no player height, so the layer is inferred: one layer under you
 
 - A pin set on the World Map becomes the destination at once and the route from where you stand to it is drawn. The drawn line follows you as you walk and shows what is left. If you stay more than 8 yd off it for about 0.3 s, a stretch of about 150 yd ahead of you is searched again; if that fails the whole route is planned again. It stops on arrival (5 yd) or with `/gn stop` / the Stop button. Removing the pin stops the route.
 - A far destination is also checked against a trip (flights, boats, zeppelins, the tram, portals); if the trip is clearly faster it is followed leg by leg (`/gn trip` lists the legs).
-- `/gn info [note]` (or `/gn bad`) / Route info button: writes position, facing, floor state, the on-screen route (every point with the mesh layers under it), the polygons around you and the straight-line audit to the copy window and to `GrandNavigatorDB.bad`. `/reload` afterwards so the file is written.
+- `/gn info [note]` (or `/gn bad`) / Route info button: opens a compact snapshot (status, position, floor, mesh under you + 6 yd hazards, destination, options, route summary + local point window around you, last 3 searches) to copy. Full route points stay saved in `GrandNavigatorDB.bad`. `/reload` afterwards if you want the saved file read offline.
 - `/gn mesh [yards|off] [tri|outline] [all|own]`: mesh view on the minimap, World Map and OpenMap. Outline is the default; `tri` draws every triangle.
 
 ## Offline checks

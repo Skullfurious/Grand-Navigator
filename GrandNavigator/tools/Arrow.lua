@@ -13,7 +13,8 @@ local atan2 = math.atan2 or function(y, x) return math.atan(y / x) + ((x < 0) an
 local Arrow = {}
 GN.Arrow = Arrow
 
-Arrow.AHEAD = 15                 -- yards along the drawn line that the arrow aims at
+Arrow.AHEAD = 15                 -- yards along the drawn line that the arrow aims at on open terrain
+Arrow.AHEAD_STAIR = 5            -- tighter lookahead on spiral staircases, switchbacks, and steep climbs
 Arrow.BEHIND = math.rad(100)     -- an aim further than this from straight ahead dims the arrow
 Arrow.DIM_ALPHA = 0.35           -- how bright the arrow is while dimmed (1 = fully bright)
 Arrow.FADE_OUT, Arrow.FADE_IN = 1.2, 1.0 -- seconds the whole way between bright and dimmed: going dim, coming back
@@ -138,6 +139,40 @@ function Arrow.Ease(cur, want, dt)
   return cur + step
 end
 
+-- Adaptive lookahead: keeps Arrow.AHEAD (15 yd) on straight/open ground, but tightens down toward Arrow.AHEAD_STAIR (5 yd) when the upcoming
+-- path bends sharply (circular staircases, hairpins) or climbs/descends steeply so the arrow follows the steps instead of pointing across a pillar.
+function Arrow.SmartAhead(points, ahead)
+  ahead = ahead or Arrow.AHEAD
+  if type(points) ~= "table" or #points < 3 then return ahead end
+  local walked, turnSum, dzSum = 0, 0, 0
+  local prevAng
+  for i = 1, #points - 1 do
+    local a, b = points[i], points[i + 1]
+    if type(a) ~= "table" or type(b) ~= "table" or not GN.Finite(a.x) or not GN.Finite(a.y) or not GN.Finite(b.x) or not GN.Finite(b.y) then break end
+    local dx, dy = b.x - a.x, b.y - a.y
+    local len = sqrt(dx * dx + dy * dy)
+    if len > 0.25 then
+      local ang = atan2(dy, dx)
+      if prevAng then
+        local d = (ang - prevAng + pi) % (2 * pi) - pi
+        turnSum = turnSum + abs(d)
+      end
+      prevAng = ang
+    end
+    if a.z and b.z and GN.Finite(a.z) and GN.Finite(b.z) then
+      local frac = len > 0 and min(1, max(0, (ahead - walked) / len)) or 1
+      dzSum = dzSum + abs(b.z - a.z) * frac
+    end
+    walked = walked + len
+    if walked >= ahead then break end
+  end
+  local curveFactor = min(1, max(0, (turnSum - 0.55) / 0.85)) -- ramps 0 -> 1 between ~32 deg and ~80 deg cumulative turn
+  local climbFactor = min(1, max(0, (dzSum - 1.5) / 2.5))      -- ramps 0 -> 1 between 1.5 yd and 4.0 yd climb/drop
+  local tight = max(curveFactor, climbFactor)
+  if tight <= 0 then return ahead end
+  return ahead - (ahead - Arrow.AHEAD_STAIR) * tight
+end
+
 -- What the arrow shows now: nil (hidden) plus the reason (a key of Arrow.WHY), or { rel, dist, mode = "route" | "straight", dim, tx, ty (the point aimed at) }.
 -- dest is Nav.dest, route is GN.lastRoute, (px, py, map) the player, facing the player's facing.
 function Arrow.Compute(dest, route, map, px, py, facing)
@@ -147,7 +182,7 @@ function Arrow.Compute(dest, route, map, px, py, facing)
   if not GN.GoodXY(px, py) then return nil, "position" end
   local tx, ty, mode, left
   if route and route.ok and route.map == dest.map and type(route.points) == "table" and #route.points >= 2 then
-    tx, ty = Arrow.Aim(route.points, Arrow.AHEAD)
+    tx, ty = Arrow.Aim(route.points, Arrow.SmartAhead(route.points, Arrow.AHEAD))
     mode, left = "route", route.length
   end
   if not tx then tx, ty, mode = dest.x, dest.y, "straight" end

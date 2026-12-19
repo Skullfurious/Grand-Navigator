@@ -79,8 +79,12 @@ local function opts(log)
 end
 
 -- Where the player stands along the route drawn now: distance off it, the length still to walk, and the index of the next point.
-local function along(points, px, py, i0, i1)
-  local best, bi, bq = math.huge, nil, nil
+-- Optional pz (player's known floor z) penalizes vertically overlapping segments (spiral staircases, stacked bridges) so route progression
+-- never snaps onto a turn directly above or below the player. Optional maxArc caps cumulative arc length scanned from i0.
+Nav.FLOOR_Z = 3.5 -- yards of vertical slack before a stacked route segment is penalized
+local function along(points, px, py, i0, i1, pz, maxArc)
+  local bestScore, best, bi, bq = math.huge, math.huge, nil, nil
+  local arc = 0
   for i = i0 or 1, i1 or #points - 1 do
     local a, b = points[i], points[i + 1]
     if not (a.kind == "drop" and b.kind == "land") then
@@ -89,15 +93,29 @@ local function along(points, px, py, i0, i1)
       local u = l2 > 0 and ((px - a.x) * dx + (py - a.y) * dy) / l2 or 0
       if u < 0 then u = 0 elseif u > 1 then u = 1 end
       local qx, qy = a.x + dx * u, a.y + dy * u
-      local d = sqrt((px - qx) ^ 2 + (py - qy) ^ 2)
-      if d < best then best, bi, bq = d, i, { x = qx, y = qy, z = a.z + (b.z - a.z) * u, wet = a.wet } end
+      local qz = (a.z or 0) + ((b.z or 0) - (a.z or 0)) * u
+      local ex, ey = px - qx, py - qy
+      local d = sqrt(ex * ex + ey * ey)
+      local score = d
+      if pz and a.z and b.z then
+        local dz = abs(qz - pz)
+        if dz > Nav.FLOOR_Z then score = score + (dz - Nav.FLOOR_Z) * 4 end
+      end
+      if score < bestScore then
+        bestScore, best, bi, bq = score, d, i, { x = qx, y = qy, z = qz, wet = a.wet }
+      end
+      if maxArc then
+        arc = arc + sqrt(l2)
+        if arc >= maxArc and bi then break end
+      end
     end
   end
   if not bi then return nil end
-  local left = sqrt((points[bi + 1].x - bq.x) ^ 2 + (points[bi + 1].y - bq.y) ^ 2)
+  local lx, ly = points[bi + 1].x - bq.x, points[bi + 1].y - bq.y
+  local left = sqrt(lx * lx + ly * ly)
   for i = bi + 1, #points - 1 do
     local a, b = points[i], points[i + 1]
-    if not (a.kind == "drop" and b.kind == "land") then left = left + sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) end
+    if not (a.kind == "drop" and b.kind == "land") then local dx, dy = b.x - a.x, b.y - a.y; left = left + sqrt(dx * dx + dy * dy) end
   end
   return best, left, bi, bq
 end
@@ -324,23 +342,31 @@ local function plan(first)
     if res.ok then
       d.failed, d.misses, d.retryAt = nil, nil, nil
       d.planMs = floor((Nav.job and Nav.job.cpu) or took * 1000) -- the work the search did (ms): the wait for frames is not what it costs
-      d.baseRatio = (dist > Nav.STALE_MIN and res.length) and res.length / dist or nil -- what a search reaches from here: the line is stale when it falls well short of it
       -- Keep the line already drawn while it is still about as short as the new one: a new plan from a slightly different spot reshapes
-      -- the first corners every few yards, which looks like jitter. The drawn line is only trimmed to where the player now stands.
+      -- the first corners or flips between equal-length detours, which looks like jitter. When the walker is still within Nav.OFF of the
+      -- existing line and the new plan saves less than 4% (min 4 yd), the old line stands and further freshness checks back off.
       local old = not first and GN.lastRoute
       if old and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
         local _, ppx, ppy = GN.PlayerWorld()
         local obase = old.base or old.points
         local off, left, bi, q = along(obase, ppx, ppy)
-        if off and off <= 3 and left <= res.length + 4 then
-          local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
-          for i = bi + 1, #obase do kept[#kept + 1] = obase[i] end
-          old.points, old.length = kept, left
-          Overlay.Set("route", kept, { map = res.map, dots = "ends", thick = 1.2, plain = true })
-          d.freshAt = GetTime() + Nav.FRESH_BACKOFF -- the search found nothing better: the line stands, and it is not asked again at once
+        local margin = max(4, (res.length or 0) * 0.04)
+        if off and off <= Nav.OFF and (left + off) <= res.length + margin then
+          if off <= 3 then
+            local kept = { { x = q.x, y = q.y, z = q.z, wet = q.wet } }
+            for i = bi + 1, #obase do kept[#kept + 1] = obase[i] end
+            old.points, old.length = kept, left
+            Overlay.Set("route", kept, { map = res.map, dots = "ends", thick = 1.2, plain = true })
+          end
+          if dist > Nav.STALE_MIN and res.length then
+            local rRatio = res.length / dist
+            if not d.baseRatio or rRatio > d.baseRatio then d.baseRatio = rRatio end
+          end
+          d.freshAt = GetTime() + Nav.FRESH_BACKOFF -- the search found nothing clearly better: the line stands, and it is not asked again at once
           return
         end
       end
+      d.baseRatio = (dist > Nav.STALE_MIN and res.length) and res.length / dist or nil -- what a search reaches from here: the line is stale when it falls well short of it
       res.goalKey = d.map .. ":" .. d.x .. ":" .. d.y
       Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 1.2, plain = true })
       res.base = res.points -- the planned line as searched; the drawn line (res.points) follows the player, the score is measured against this one
@@ -421,6 +447,7 @@ end
 function Nav.GoTo(map, x, y, z, src)
   if type(map) ~= "number" or not GN.GoodXY(x, y) then return false, "bad_args" end
   if z ~= nil and not GN.GoodNumber(z) then z = nil end
+  if GN.Goals and GN.Goals.CancelCorpsePrep then GN.Goals.CancelCorpsePrep() end
   if src ~= "trip" and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
   Overlay.Clear("route")
@@ -434,6 +461,64 @@ function Nav.GoTo(map, x, y, z, src)
   GN.API.Fire("destination", GN.API.Current() and GN.API.Current().destination)
   plan(true)
   Nav.Install()
+  return true
+end
+
+-- Instant switch to a pre-recorded loose background corpse path (zero wait on release): stitches the player's current graveyard spot
+-- and exact corpse coordinates onto the cached route, draws it immediately, and only triggers a quiet background refinement if an endpoint shifted.
+function Nav.UseCachedCorpse(map, cx, cy, cached, px, py)
+  if type(map) ~= "number" or not GN.GoodXY(cx, cy) or type(cached) ~= "table" or type(cached.points) ~= "table" or #cached.points < 2 then
+    return false
+  end
+  if GN.Goals and GN.Goals.CancelCorpsePrep then GN.Goals.CancelCorpsePrep() end
+  if GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
+  if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
+  if Nav.job then GN.Cancel(Nav.job); Nav.job = nil end
+  Nav.planToken = (Nav.planToken or 0) + 1
+  planning = false
+  if status.state == "calc" then Nav.Status(nil) end
+
+  local pts = {}
+  local cpts = cached.points
+  local first, last = cpts[1], cpts[#cpts]
+  local startShift = (px and py) and sqrt((px - first.x) ^ 2 + (py - first.y) ^ 2) or 0
+  local endShift = sqrt((cx - last.x) ^ 2 + (cy - last.y) ^ 2)
+  if px and py and startShift > 3 then
+    pts[#pts + 1] = { x = px, y = py, z = first.z or 0 }
+  end
+  for i = 1, #cpts do
+    local p = cpts[i]
+    pts[#pts + 1] = { x = p.x, y = p.y, z = p.z, kind = p.kind, wet = p.wet, lift = p.lift, liftSecs = p.liftSecs }
+  end
+  if endShift > 3 then
+    pts[#pts + 1] = { x = cx, y = cy, z = last.z or 0 }
+  end
+  local length = 0
+  for i = 2, #pts do
+    local a, b = pts[i - 1], pts[i]
+    if not (a.kind == "drop" and b.kind == "land") then
+      local dx, dy = b.x - a.x, b.y - a.y
+      length = length + sqrt(dx * dx + dy * dy)
+    end
+  end
+  local d = { map = map, x = cx, y = cy, src = "corpse" }
+  Nav.dest = d
+  Nav.fromPin = false
+  GN.DB().dest = { map = map, x = cx, y = cy, src = "corpse" }
+  local key = map .. ":" .. cx .. ":" .. cy
+  local route = {
+    ok = true, map = map, goalKey = key, points = pts, base = pts, length = length, length3d = length,
+    provisional = (startShift > 25 or endShift > 25) or nil, loose = true, cachedCorpse = true, ms = 0,
+  }
+  GN.lastRoute = route
+  Overlay.Set("route", pts, { map = map, dots = "ends", thick = 1.2, plain = true })
+  GN.API.Fire("destination", GN.API.Current() and GN.API.Current().destination)
+  GN.API.Fire("route", GN.API.Current())
+  Nav.Install()
+  -- If either end shifted noticeably from the pre-recorded cache, quietly refine in the background while the player is already running.
+  if startShift > 25 or endShift > 25 then
+    plan(false)
+  end
   return true
 end
 
@@ -453,6 +538,7 @@ function Nav.Stop(quiet)
   planning = false
   Nav.calcSince = nil
   if status.state == "calc" then Nav.Status(nil) end -- the orange "calculating" line must not outlive the search it showed
+  if GN.Beacon and GN.Beacon.ClearPin then GN.Beacon.ClearPin() end
   Overlay.Clear("route")
   if had then GN.API.Fire("destination", nil) end
 end
@@ -484,7 +570,11 @@ Nav.STALE_SLACK, Nav.STALE_YD2, Nav.STALE_MIN = 0.08, 20, 60
 Nav.FRESH_FAR, Nav.FRESH_MS, Nav.FRESH_BACKOFF = 3000, 1000, 45
 -- Whether the line (`line` yards from the walker, who is `off` yards from it) is stale for a pin `straight` yards away.
 local function stale(d, line, off, straight)
-  if off > Nav.BLEND and straight <= Nav.FRESH_MAX and line > Nav.STALE_RATIO * straight + Nav.STALE_YD then return true end
+  if off > Nav.BLEND and straight <= Nav.FRESH_MAX then
+    -- a legitimate obstacle detour already has a high baseRatio; only treat the line as stale when it exceeds that detour plus slack
+    local ratio = d.baseRatio and max(Nav.STALE_RATIO, d.baseRatio + Nav.STALE_SLACK) or Nav.STALE_RATIO
+    if line > ratio * straight + Nav.STALE_YD then return true end
+  end
   if straight < Nav.STALE_MIN or straight > Nav.FRESH_FAR or (d.planMs or 0) > Nav.FRESH_MS then return false end
   return line > (math.max(1, d.baseRatio or 1) + Nav.STALE_SLACK) * straight + Nav.STALE_YD2
 end
@@ -781,10 +871,12 @@ function Nav.Install()
       return
     end
     local base = route.base or route.points
-    -- the segments around where you were last: the line may pass close to itself (hairpins, bridges), so look near the last position first
+    -- the segments around where you were last: the line may pass close to itself (hairpins, spiral stairs, bridges), so stay within a tight
+    -- local arc window and prefer segments matching the player's known floor z before falling back to a full scan
+    local fz = GN.Floor and GN.Floor.state and GN.Floor.state.known and GN.Floor.state.z or nil
     local lo = math.max(1, (route.bi or 1) - 1)
-    local off, left, bi, q = along(base, px, py, lo, math.min(#base - 1, lo + 40))
-    if not off or off > Nav.OFF then off, left, bi, q = along(base, px, py) end
+    local off, left, bi, q = along(base, px, py, lo, math.min(#base - 1, lo + 40), fz, 28)
+    if not off or off > Nav.OFF then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
     if not off or map ~= d.map then Nav.score = 0; if combat then return end return plan(false) end
     route.bi = bi
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
@@ -862,6 +954,7 @@ end)
 Nav.pinEvents = {} -- the last few pin events the client sent (shown in the route info report)
 local lastPin
 GN.On("USER_WAYPOINT_UPDATED", function()
+  if GN.Beacon and GN.Beacon.IsOwnPin and GN.Beacon.IsOwnPin() then return end
   local pin = GN.MapPin and GN.MapPin()
   if pin then
     -- Another addon that also sets a pin on a map click makes the client send this event twice for one spot: the second does not start the route again.

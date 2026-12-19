@@ -15,6 +15,7 @@ local EDGE = 0.94
 local MAX_LINES, MAX_DOTS, MAX_LABELS = 420, 240, 90
 
 local layers = {}   -- name -> { points, color, thick, labels }
+local layerVer = 0  -- incremented whenever a layer or draw style changes, so idle minimap/world frames skip redundant redraws
 local failed = false -- set when a draw pass errors; the overlay stays off until Overlay.Retry
 Overlay.layers = layers
 Overlay.labels = false
@@ -46,17 +47,19 @@ function Overlay.Set(name, points, opts)
   layers[name] = { points = points, map = opts.map, color = opts.color or COLORS[name] or COLORS.other,
     -- every line is thin and flat with a dot at each end; only the draft (waypoints being placed) shows a dot at every point
     thick = opts.thick or (name == "draft" and 2 or 1.2), dots = opts.dots == nil and (name == "draft" or "ends") or opts.dots, plain = opts.plain == nil and name ~= "draft" or opts.plain, labels = opts.labels }
+  layerVer = layerVer + 1
   note("set", name, #points .. " points")
   Overlay.Refresh()
 end
 function Overlay.Clear(name)
-  if layers[name] then note("clear", name) end
+  if layers[name] then layerVer = layerVer + 1; note("clear", name) end
   layers[name] = nil
   Overlay.Refresh()
 end
 function Overlay.ClearAll()
   local n = 0
   for k in pairs(layers) do layers[k] = nil n = n + 1 end
+  layerVer = layerVer + 1
   note("clearall", "*", n .. " layers")
   Overlay.Refresh()
 end
@@ -162,6 +165,7 @@ function Overlay.SetWorldEnds(on)
   if type(on) ~= "boolean" then return false, "on or off" end
   if not (db and db.opts) then return false, "no saved variables yet" end
   db.opts.worldEnds = on or nil
+  layerVer = layerVer + 1
   Overlay.dirty = true -- the world map redraws on its next pass
   return on
 end
@@ -170,6 +174,7 @@ function Overlay.SetLook(name)
   if not (db and db.opts) then return false end
   if name ~= "solid" and name ~= "dots" and name ~= "dashes" then return false end
   db.opts.look = name ~= "solid" and name or nil
+  layerVer = layerVer + 1
   Overlay.dirty = true -- both maps redraw on their next pass
   return true
 end
@@ -307,16 +312,27 @@ local function ClipCircle(ax, ay, bx, by, R)
   t0, t1 = max(t0, 0), min(t1, 1)
   return ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1
 end
+-- Clips segment (ax, ay)-(bx, by) to the box [-hw, hw] x [-hh, hh] (Liang-Barsky, zero allocation). Returns clipped ends or nil.
 local function ClipBox(ax, ay, bx, by, hw, hh)
   local t0, t1 = 0, 1
   local dx, dy = bx - ax, by - ay
-  for _, p in ipairs({ { -dx, ax + hw }, { dx, hw - ax }, { -dy, ay + hh }, { dy, hh - ay } }) do
-    local pp, q = p[1], p[2]
-    if pp == 0 then if q < 0 then return nil end
+  for side = 1, 4 do
+    local pp, q
+    if side == 1 then pp, q = -dx, ax + hw
+    elseif side == 2 then pp, q = dx, hw - ax
+    elseif side == 3 then pp, q = -dy, ay + hh
+    else pp, q = dy, hh - ay end
+    if pp == 0 then
+      if q < 0 then return nil end
     else
       local r = q / pp
-      if pp < 0 then if r > t1 then return nil end if r > t0 then t0 = r end
-      else if r < t0 then return nil end if r < t1 then t1 = r end end
+      if pp < 0 then
+        if r > t1 then return nil end
+        if r > t0 then t0 = r end
+      else
+        if r < t0 then return nil end
+        if r < t1 then t1 = r end
+      end
     end
   end
   return ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1
@@ -371,17 +387,29 @@ end
 -- The way the player faces, in radians; 0 when the client hides it (a secret value in combat) or does not give it.
 function Overlay.Facing() return GN.Facing() or 0 end
 
+local miniMemo = {}
 local function DrawMini(map, wx, wy)
-  Clear(mini)
-  Clear(meshMini)
   Overlay.PlayerArrow()
   local okR, radius = pcall(C_Minimap.GetViewRadius)
-  if not (okR and type(radius) == "number" and radius > 0) then return end
+  if not (okR and type(radius) == "number" and radius > 0) then Clear(mini); Clear(meshMini); miniMemo.ver = nil; return end
   local facing = 0
   if GetCVar("rotateMinimap") == "1" then facing = Overlay.Facing() end
-  local cf, sf = cos(facing), sin(facing)
-  local square = GetMinimapShape and GetMinimapShape() == "SQUARE"
+  local square = GetMinimapShape and GetMinimapShape() == "SQUARE" and true or false
   local hw, hh = mini.frame:GetWidth() / 2, mini.frame:GetHeight() / 2
+  local look = Overlay.Look()
+  local mver = meshpool.ver or 0
+  -- Skip rebuilding minimap lines/dots when neither the player, minimap view, nor layers changed.
+  if miniMemo.ver == layerVer and miniMemo.mver == mver and miniMemo.map == map and miniMemo.radius == radius
+    and miniMemo.facing == facing and miniMemo.square == square and miniMemo.hw == hw and miniMemo.hh == hh
+    and miniMemo.look == look and miniMemo.labels == Overlay.labels and miniMemo.dotSize == Overlay.dotSize
+    and miniMemo.mesh == Overlay.mesh and abs(miniMemo.wx - wx) < 0.05 and abs(miniMemo.wy - wy) < 0.05 then
+    return
+  end
+  miniMemo.ver, miniMemo.mver, miniMemo.map, miniMemo.wx, miniMemo.wy = layerVer, mver, map, wx, wy
+  miniMemo.radius, miniMemo.facing, miniMemo.square, miniMemo.hw, miniMemo.hh = radius, facing, square, hw, hh
+  miniMemo.look, miniMemo.labels, miniMemo.dotSize, miniMemo.mesh = look, Overlay.labels, Overlay.dotSize, Overlay.mesh
+  Clear(mini)
+  Clear(meshMini)
   local function Raw(x, y) return Overlay.MiniFromOffset(x - wx, y - wy, facing, radius, hw, hh) end
   local function Inside(px, py)
     local u, v = px / hw, py / hh
@@ -392,7 +420,7 @@ local function DrawMini(map, wx, wy)
     if square then return ClipBox(ax, ay, bx, by, hw * EDGE, hh * EDGE) end
     return ClipCircle(ax, ay, bx, by, hw * EDGE)
   end
-  mini.max = Overlay.Look() ~= "solid" and 1500 or nil -- (a dashed line is many short ones)
+  mini.max = look ~= "solid" and 1500 or nil -- (a dashed line is many short ones)
   -- mesh view first, so paths lie over it
   if Overlay.mesh and meshpool.edges and meshpool.map == map then
     for _, e in ipairs(meshpool.edges) do
@@ -728,7 +756,7 @@ function Overlay.DrawWorldMesh(map, wx, wy)
 end
 
 -- Frames ---------------------------------------------------------------------------------------------------------------------
-local elapsed, worldElapsed, worldViewKey, worldDirty, openMapWatched = 0, 0, nil, false, false
+local elapsed, worldElapsed, worldViewKey, worldDrawnVer, worldDirty, openMapWatched = 0, 0, nil, nil, false, false
 
 local function Active() return next(layers) ~= nil or Overlay.mesh ~= nil end
 
@@ -767,7 +795,7 @@ local function Draw(dt)
     viewKey = format("%.4f|%.1f|%.1f|%s|%d|%d", wmv:GetCanvasScale() or 1, cv and cv:GetWidth() or 0, cv and cv:GetHeight() or 0, tostring(wmv.GetMapID and wmv:GetMapID()),
       type(cl) == "number" and floor(cl * 2) or 0, type(ct) == "number" and floor(ct * 2) or 0) -- (a pan moves the canvas under the dashes' visible window)
   end
-  local viewMoved = viewKey ~= worldViewKey or worldDirty or Overlay.dirty
+  local viewMoved = viewKey ~= worldViewKey or worldDirty or Overlay.dirty or worldDrawnVer ~= layerVer
   worldViewKey, worldDirty, Overlay.dirty = viewKey, false, nil
   if OpenMapAPI and OpenMapAPI.RegisterCallback and not openMapWatched then
     -- OpenMap moves and re-hosts its stitched view without changing the canvas's scale or size: it says so, and the line is redrawn at once
@@ -776,8 +804,9 @@ local function Draw(dt)
     pcall(OpenMapAPI.RegisterCallback, Overlay, "OpenMap_ViewChanged", mark)
     pcall(OpenMapAPI.RegisterCallback, Overlay, "OpenMap_StitchedChanged", mark)
   end
-  if worldElapsed > 0.1 or viewMoved then
+  if viewMoved or (wmv and wmv:IsShown() and worldElapsed > 0.5) then
     worldElapsed = 0
+    worldDrawnVer = layerVer
     DrawWorld(map)
     Overlay.DrawWorldMesh(map, wx, wy)
   end

@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Grand Navigator Data: Zephras Isle
+## Group: GrandNavigator
+## Category: Grand Navigator
+## Notes: Navigation tiles of the Zephras Isle for Grand Navigator (33 tiles in 2 files), loaded while the continent loads or when a route first needs them. Generated offline; do not edit.
+## Author: skullfurious
+## Version: 0.2.0
+## LoadOnDemand: 1
+## Dependencies: GrandNavigator
+
+B1_2.lua
+B2_2.lua

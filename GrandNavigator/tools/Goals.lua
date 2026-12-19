@@ -48,6 +48,13 @@ function Goals.SetCorpseAuto(on)
   return Goals.CorpseAuto()
 end
 
+-- Whether a loose corpse-walk path from the nearest graveyard is slowly pre-calculated in the background while alive (default on).
+function Goals.CorpsePrepOn() return GN.DB().opts.corpsePrep ~= false end
+function Goals.SetCorpsePrep(on)
+  if on == false then GN.DB().opts.corpsePrep = false; Goals.CancelCorpsePrep() else GN.DB().opts.corpsePrep = nil end
+  return Goals.CorpsePrepOn()
+end
+
 -- Puts the saved settings in force (login, and the tests after they change something).
 function Goals.Apply()
   local o = GN.DB().opts
@@ -78,7 +85,7 @@ end
 
 -- Zone names as the game spells them, found by asking the client about every map once. Map types: 3 zone, 4 dungeon, 5 micro (a part of a city).
 local zoneIndex
-local MAP_ID_MAX = 2500
+local MAP_ID_MAX = 3500
 local TYPE_RANK = { [3] = 1, [4] = 2, [5] = 3, [2] = 4 }
 function Goals.ForgetZones() zoneIndex = nil end
 local function buildZones()
@@ -258,6 +265,106 @@ function Goals.CorpsePoint()
   return map, x, y
 end
 
+-- Loose background corpse-walk pre-caching ------------------------------------------------------------------------------------------
+-- While alive and moving around the open world, a slow low-priority job (GN.RunLow, 0.5 ms slice, weighted loose A*) pre-computes
+-- a rough route from the nearest known graveyard/Spirit Healer to the player's area. On death/release, switching to that cached path
+-- is instant (< 1 ms) instead of waiting several seconds for a cold continent search from the graveyard.
+Goals.CORPSE_PREP_EVERY = 10     -- seconds between background freshness checks
+Goals.CORPSE_PREP_MOVE = 90      -- yards moved before refreshing the loose cached path
+Goals.CORPSE_PREP_MATCH = 160    -- yards tolerance for matching graveyard start and corpse end on release
+Goals.CORPSE_PREP_HWEIGHT = 1.25 -- weighted heuristic: 3x-5x fewer expansions, loose enough to stay cheap
+local GY_DEDUP_YD = 60
+local GY_MAX_PER_MAP = 64
+
+local corpsePrepJob = nil
+local corpseCache = nil -- { map, gx, gy, tx, ty, route, at }
+local deathSpot = nil   -- { map, x, y, z, at }
+
+function Goals.CorpseCache() return corpseCache end
+function Goals.CancelCorpsePrep()
+  if corpsePrepJob then GN.Cancel(corpsePrepJob); corpsePrepJob = nil end
+end
+
+-- Records a graveyard spawn location learned when releasing as a ghost (works on every map, including custom zones without QuestieDB).
+function Goals.RecordGraveyard(map, x, y)
+  if type(map) ~= "number" or not GN.GoodXY(x, y) then return false end
+  local db = GN.DB()
+  db.graveyards = db.graveyards or {}
+  local list = db.graveyards[map]
+  if not list then list = {}; db.graveyards[map] = list end
+  for i = 1, #list do
+    local g = list[i]
+    if (g[1] - x) ^ 2 + (g[2] - y) ^ 2 <= GY_DEDUP_YD * GY_DEDUP_YD then return false end
+  end
+  list[#list + 1] = { floor(x + 0.5), floor(y + 0.5) }
+  while #list > GY_MAX_PER_MAP do table.remove(list, 1) end
+  return true
+end
+
+-- Nearest known graveyard/Spirit Healer on `map` within 2500 yd of (x, y), from learned graveyards and Services (QuestieDB).
+function Goals.NearestGraveyard(map, x, y)
+  if type(map) ~= "number" or not GN.GoodXY(x, y) then return nil end
+  local best, bestD2 = nil, 2500 * 2500
+  local gys = GN.DB().graveyards
+  local list = gys and gys[map]
+  if type(list) == "table" then
+    for i = 1, #list do
+      local g = list[i]
+      if type(g) == "table" and GN.GoodXY(g[1], g[2]) then
+        local dx, dy = g[1] - x, g[2] - y
+        local d2 = dx * dx + dy * dy
+        if d2 < bestD2 then best, bestD2 = { x = g[1], y = g[2], src = "learned" }, d2 end
+      end
+    end
+  end
+  if GN.Services and GN.Services.NearestSpirit then
+    local sp = GN.Services.NearestSpirit(map, x, y)
+    if sp and sp.dist * sp.dist < bestD2 then
+      best, bestD2 = { x = sp.x, y = sp.y, name = sp.name, src = "spirit" }, sp.dist * sp.dist
+    end
+  end
+  return best
+end
+
+-- Starts a slow, loose low-priority search from nearest graveyard -> (tx, ty). Safe to call periodically or on PLAYER_DEAD.
+function Goals.CorpsePrepStep(forceMap, forceX, forceY)
+  if not (Goals.CorpsePrepOn() and Goals.CorpseAuto()) then return false end
+  if corpsePrepJob then return false end
+  if not forceMap and (GN.Restricted and GN.Restricted() or GN.IsGhost()) then return false end
+  if GN.Strained and GN.Strained() then return false end
+  if not forceMap and GN.Busy and GN.Busy() then return false end
+  if not forceMap and Nav and Nav.IsCarried and Nav.IsCarried() then return false end
+  local map, tx, ty = forceMap, forceX, forceY
+  if not map then map, tx, ty = GN.PlayerWorld() end
+  if not (map and GN.GoodXY(tx, ty) and GN.Mesh and GN.Mesh.Has(map)) then return false end
+  local gy = Goals.NearestGraveyard(map, tx, ty)
+  if not gy then
+    if GN.Services and GN.Services.WarmLow then GN.Services.WarmLow() end
+    return false
+  end
+  local gdx, gdy = tx - gy.x, ty - gy.y
+  if gdx * gdx + gdy * gdy < 50 * 50 then return false end -- standing right next to the graveyard: no pre-bake needed
+  if corpseCache and corpseCache.map == map
+    and (corpseCache.gx - gy.x) ^ 2 + (corpseCache.gy - gy.y) ^ 2 <= 40 * 40
+    and (corpseCache.tx - tx) ^ 2 + (corpseCache.ty - ty) ^ 2 <= Goals.CORPSE_PREP_MOVE * Goals.CORPSE_PREP_MOVE then
+    return false
+  end
+  local snapMap, snapGx, snapGy, snapTx, snapTy = map, gy.x, gy.y, tx, ty
+  corpsePrepJob = GN.RunLow(function()
+    GN.Mark("corpse prep")
+    return GN.Search.Find(snapMap, { x = snapGx, y = snapGy }, { x = snapTx, y = snapTy }, {
+      loose = true, hweight = Goals.CORPSE_PREP_HWEIGHT, single = true, steepUp = GN.Search.STEEP_UP, roads = false, comfort = 1,
+      limit = 25000, maxMs = 2000,
+    })
+  end, function(ok, res)
+    corpsePrepJob = nil
+    if ok and res and res.ok and res.points and #res.points >= 2 then
+      corpseCache = { map = snapMap, gx = snapGx, gy = snapGy, tx = snapTx, ty = snapTy, route = res, at = GetTime and GetTime() or 0 }
+    end
+  end)
+  return true
+end
+
 function Goals.Corpse(quiet)
   local dead = GN.IsGhost() or (UnitIsDead and UnitIsDead("player") == true)
   local map, x, y = Goals.CorpsePoint()
@@ -265,38 +372,82 @@ function Goals.Corpse(quiet)
     if not quiet then return false, dead and "the client shows no corpse on this map" or "you are alive: there is no corpse to find" end
     return false
   end
+  -- Instant switch if a loose background corpse path covers this graveyard -> corpse pair.
+  local pmap, px, py = GN.PlayerWorld()
+  local c = corpseCache
+  if c and c.map == map and pmap == map and GN.GoodXY(px, py) and Nav.UseCachedCorpse then
+    local dStart = (c.gx - px) ^ 2 + (c.gy - py) ^ 2
+    local dEnd = (c.tx - x) ^ 2 + (c.ty - y) ^ 2
+    local lim2 = Goals.CORPSE_PREP_MATCH * Goals.CORPSE_PREP_MATCH
+    if dStart <= lim2 and dEnd <= lim2 and Nav.UseCachedCorpse(map, x, y, c.route, px, py) then
+      Goals.Decorate("your corpse", Goals.CORPSE_ARRIVE)
+      return true, "cached"
+    end
+  end
   local ok, err = Nav.GoTo(map, x, y, nil, "corpse")
   if not ok then return false, "cannot route there: " .. tostring(err) end
   Goals.Decorate("your corpse", Goals.CORPSE_ARRIVE)
   return true
 end
 
--- Releasing at the graveyard makes you a ghost (PLAYER_ALIVE); the position is not always ready that moment, so the route is asked for a second
--- later and again a few seconds after that. A route the player set is never replaced; the one the focused quest started by itself is, because the way back to
--- the body comes first.
+-- Releasing at the graveyard makes you a ghost (PLAYER_ALIVE); the position is not always ready that moment, so the route is asked for quickly
+-- when a pre-recorded loose path is warm (0.35 s) or after 1 s otherwise. A route the player set is never replaced; the one the focused quest
+-- started by itself is, because the way back to the body comes first.
 local function ghostNow() return GN.IsGhost() end
 local function autoCorpse(tries)
   if not Goals.CorpseAuto() or not ghostNow() then return end
+  local pmap, px, py = GN.PlayerWorld()
+  if pmap and GN.GoodXY(px, py) then Goals.RecordGraveyard(pmap, px, py) end
   if Nav.dest and Nav.dest.src ~= "quest" then return end
-  if Goals.Corpse(true) then
-    P("corpse: routing to your body (/gn stop to cancel, /gn corpse auto off to stop this)")
+  local ok, mode = Goals.Corpse(true)
+  if ok then
+    if mode == "cached" then
+      P("corpse: instant loose route ready to your body (/gn stop to cancel, /gn corpse auto off to stop this)")
+    else
+      P("corpse: routing to your body (/gn stop to cancel, /gn corpse auto off to stop this)")
+    end
   elseif tries < 3 and GN.Global("C_Timer") and GN.Global("C_Timer").After then
     GN.Global("C_Timer").After(3, function() autoCorpse(tries + 1) end)
   end
 end
 function Goals.AutoCorpse() autoCorpse(0) end
 
+local function onDead()
+  local map, px, py = GN.PlayerWorld()
+  if map and GN.GoodXY(px, py) then
+    deathSpot = { map = map, x = px, y = py, at = GetTime and GetTime() or 0 }
+    -- Kick off a quiet background refresh right on the death screen before the player even clicks Release Spirit.
+    Goals.CorpsePrepStep(map, px, py)
+  end
+end
+
 local function onLife()
   if ghostNow() then
+    local pmap, px, py = GN.PlayerWorld()
+    if pmap and GN.GoodXY(px, py) then Goals.RecordGraveyard(pmap, px, py) end
     local ct = GN.Global("C_Timer")
-    if ct and ct.After then ct.After(1, Goals.AutoCorpse) else Goals.AutoCorpse() end
+    local delay = (corpseCache and corpseCache.map == (pmap or (deathSpot and deathSpot.map))) and 0.35 or 1
+    if ct and ct.After then ct.After(delay, Goals.AutoCorpse) else Goals.AutoCorpse() end
   elseif Nav.dest and Nav.dest.src == "corpse" then
     P("corpse: you are alive again")
     Nav.Stop(true)
   end
 end
+GN.On("PLAYER_DEAD", onDead)
 GN.On("PLAYER_ALIVE", onLife)
 GN.On("PLAYER_UNGHOST", onLife)
+GN.On("PLAYER_REGEN_DISABLED", Goals.CancelCorpsePrep)
+
+if CreateFrame then
+  local prepAcc = 0
+  local pf = CreateFrame("Frame")
+  pf:SetScript("OnUpdate", GN.Timed("corpse prep check", function(_, dt)
+    prepAcc = prepAcc + (dt or 0)
+    if prepAcc < Goals.CORPSE_PREP_EVERY then return end
+    prepAcc = 0
+    Goals.CorpsePrepStep()
+  end))
+end
 
 GN.On("PLAYER_LOGIN", Goals.Apply)
 

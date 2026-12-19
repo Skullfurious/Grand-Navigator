@@ -16,6 +16,170 @@ local sqrt, abs, floor, huge = math.sqrt, math.abs, math.floor, math.huge
 Floor.JUMP = 70   -- yards between two samples beyond which the trail is cut (hearth, teleport, summon, loading screen)
 Floor.SNAP = 3    -- yards of mesh edge tolerated under the player
 Floor.SHAFT = 5   -- yards from a lift's shaft within which the player may be riding it
+Floor.TRAIL_STEP = 1.0 -- yards between recorded 2D trail breadcrumbs for backward floor replay
+Floor.TRAIL_MAX = 200  -- maximum breadcrumb points kept in the rolling trail
+Floor.TRAIL_LEAD = 4   -- extra matched trail steps the winning layer must beat every other layer by
+Floor.TRAIL_MISSES = 3 -- consecutive missed trail steps before a candidate floor is dropped during replay
+
+local trail = { map = nil, n = 0, x = {}, y = {} }
+Floor.trail = trail
+
+local function resetTrail(map)
+  trail.map, trail.n = map, 0
+end
+
+local function recordTrail(map, x, y)
+  if trail.map ~= map then resetTrail(map) end
+  local n = trail.n
+  if n > 0 then
+    local dx, dy = x - trail.x[n], y - trail.y[n]
+    local d2 = dx * dx + dy * dy
+    if d2 < Floor.TRAIL_STEP * Floor.TRAIL_STEP then return end
+    if d2 > Floor.JUMP * Floor.JUMP then resetTrail(map); n = 0 end
+  end
+  if n >= Floor.TRAIL_MAX * 2 then
+    local keep = Floor.TRAIL_MAX
+    local nx, ny = {}, {}
+    for i = 1, keep do nx[i], ny[i] = trail.x[n - keep + i], trail.y[n - keep + i] end
+    trail.x, trail.y, n = nx, ny, keep
+  end
+  n = n + 1
+  trail.n, trail.x[n], trail.y[n] = n, x, y
+end
+
+-- Step-distance-bounded search from gid along mesh links using shared portal midpoints instead of polygon centers:
+-- walking 1.4 yd across a 15-yd-wide terrace triangle has ~1.4 yd portal distance (never falsely lost), while wrapping around a full
+-- spiral staircase turn still has 30-45 yd of portal-chain distance and never bleeds onto stacked floors above or below.
+local function stepReach(map, gid, startX, startY, stepBudget, allowDrops, limit)
+  local t0, p0 = Mesh.Of(map, gid)
+  if not t0 then return { [gid] = 0 } end
+  local sx, sy, sz = startX, startY, select(3, Mesh.Centre(t0, p0))
+  if not sx then sx, sy, sz = Mesh.Centre(t0, p0) end
+  local dist = { [gid] = 0 }
+  local qg, qx, qy, qz = { gid }, { sx }, { sy }, { sz }
+  local head, tail, count = 1, 1, 0
+  while head <= tail and count < limit do
+    local g = qg[head]
+    local gx, gy, gz = qx[head], qy[head], qz[head]
+    head = head + 1
+    count = count + 1
+    local dg = dist[g]
+    if dg <= stepBudget then
+      local t, p = Mesh.Of(map, g)
+      if t then
+        for k = t.ls[p], t.ls[p + 1] - 1 do
+          local w = t.nb[k]
+          local x1, y1, x2, y2, z1, z2 = Mesh.Portal(t, k)
+          local px, py, pz
+          if x1 then
+            px, py = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+            pz = (z1 and z2) and ((z1 + z2) * 0.5) or gz
+          else
+            local tw, pw = Mesh.Of(map, w)
+            if tw then px, py, pz = Mesh.Centre(tw, pw) end
+          end
+          if px then
+            local dx, dy, dz = px - gx, py - gy, pz - gz
+            local nd = dg + sqrt(dx * dx + dy * dy + dz * dz)
+            if nd <= stepBudget and (not dist[w] or nd < dist[w]) then
+              dist[w] = nd
+              tail = tail + 1
+              qg[tail], qx[tail], qy[tail], qz[tail] = w, px, py, pz
+            end
+          end
+        end
+        if allowDrops then
+          local dl = t.drops[p]
+          if dl then
+            for _, d in ipairs(dl) do
+              local w = d.to
+              local tw, pw = Mesh.Of(map, w)
+              if tw and (not dist[w] or dg + 1 < dist[w]) then
+                local wx, wy, wz = Mesh.Centre(tw, pw)
+                dist[w] = dg + 1
+                tail = tail + 1
+                qg[tail], qx[tail], qy[tail], qz[tail] = w, wx, wy, wz
+              end
+            end
+          end
+        end
+      end
+    end
+    if count % 64 == 0 then GN.Slice() end
+  end
+  return dist
+end
+
+-- Backward 2D trail replay: when multiple stacked layers exist under (x, y) (for example on a circular staircase after a combat lock or reload),
+-- walk backward along the recorded 2D breadcrumb trail from each candidate layer simultaneously using tight surface connectivity. Layers that hit
+-- a wall or dead end drop out until only the true layer remains. Returns the winning layer's candidates, or nil if still ambiguous.
+local function resolveFromTrail(map, layers, x, y)
+  if #layers < 2 or trail.map ~= map or trail.n < Floor.TRAIL_LEAD + 1 then return nil end
+  local newest
+  for k = trail.n, 1, -1 do
+    local dx, dy = trail.x[k] - x, trail.y[k] - y
+    if dx * dx + dy * dy <= 4 then newest = k break end
+  end
+  if not newest or newest < Floor.TRAIL_LEAD + 1 then return nil end
+  local nL = #layers
+  local cur, matched, misses, active = {}, {}, {}, nL
+  for i = 1, nL do
+    cur[i] = layers[i].cands[1].gid
+    matched[i], misses[i] = 0, 0
+  end
+  local lastX, lastY = x, y
+  local k = newest - 1
+  local maxSteps = 120
+  while k >= 1 and active >= 1 and maxSteps > 0 do
+    maxSteps = maxSteps - 1
+    if active == 1 then
+      local bestOther, actPts = 0, 0
+      for i = 1, nL do
+        if cur[i] then actPts = matched[i] elseif matched[i] > bestOther then bestOther = matched[i] end
+      end
+      if actPts >= bestOther + Floor.TRAIL_LEAD then break end
+    end
+    local tx, ty = trail.x[k], trail.y[k]
+    local step = sqrt((tx - lastX) ^ 2 + (ty - lastY) ^ 2)
+    local ext = Mesh.Candidates(map, tx, ty, nil, Floor.SNAP, true)
+    local budget = math.max(step * 1.6 + 3.0, 5.5)
+    for i = 1, nL do
+      if cur[i] then
+        local dist = stepReach(map, cur[i], lastX, lastY, budget, false, 200)
+        local bestG, bestD = nil, huge
+        for _, c in ipairs(ext) do
+          local d = dist[c.gid]
+          if d and d < bestD then bestG, bestD = c.gid, d end
+        end
+        if bestG then
+          cur[i], matched[i], misses[i] = bestG, matched[i] + 1, 0
+        else
+          misses[i] = misses[i] + 1
+          if misses[i] >= Floor.TRAIL_MISSES then
+            cur[i] = nil
+            active = active - 1
+          end
+        end
+      end
+    end
+    lastX, lastY = tx, ty
+    k = k - 1
+    GN.Slice()
+  end
+  local bestI, secondPts = 1, -1
+  for i = 1, nL do
+    if matched[i] > matched[bestI] then
+      secondPts = matched[bestI]
+      bestI = i
+    elseif i ~= bestI and matched[i] > secondPts then
+      secondPts = matched[i]
+    end
+  end
+  if matched[bestI] >= secondPts + Floor.TRAIL_LEAD then
+    return layers[bestI].cands
+  end
+  return nil
+end
 
 -- The floors at the stops of a lift whose shaft the player stands in (the board points Search uses for the ride), or nil when there is none.
 local function liftShaft(map, x, y)
@@ -134,24 +298,62 @@ function Floor.Update(map, x, y)
   local layers = Mesh.Layers(cands)
   local moved = prevX and sqrt((x - prevX) ^ 2 + (y - prevY) ^ 2) or huge
   if prevMap ~= map or #state.hyp == 0 or moved > Floor.JUMP then
+    resetTrail(map)
+    recordTrail(map, x, y)
     setHyp(map, cands, #layers == 1 and "single" or "reset")
     if prevX == nil and #layers > 1 then Floor.Recall(map, x, y) end -- the first sample after a /reload or login: where the last session left the player
     record()
     return state
   end
   if moved < 0.4 and not state.wasOff then return state end
+  local wasOff = state.wasOff
   state.wasOff = false
-  -- Follow the hypotheses to the new position. The candidates include the nearest polygon of every other layer within SNAP yards, so a player
-  -- standing in the margin of their own layer (next to a wall, where only another layer has a polygon under the exact point) is not moved
-  -- to that other layer.
-  local ext = Mesh.Candidates(map, x, y, nil, Floor.SNAP, true)
+  recordTrail(map, x, y)
+  -- Follow the hypotheses to the new position along the mesh surface using a portal-chain path-length budget so walking on a circular staircase
+  -- or wide ramp stays locked on the continuous floor without bleeding onto stacked turns. When only one layer exists directly under (x, y) and
+  -- it is reachable from our current hypothesis, prefer cands over ext so a 2-3 yd nearby cliff/ledge never creates fake ambiguity.
+  local falling = GN.Env and GN.Env.falling and GN.Env.falling() and true or false
+  local budget = wasOff and math.max(moved * 1.8 + 8, 12) or math.max(moved * 1.8 + 4.0, 6.5)
+  local prevKnown, prevZ = state.known, state.z
   local keep, kept = {}, {}
-  local radius = moved + 6
-  for _, h in ipairs(state.hyp) do
-    local seen = reach(map, h.gid, x, y, radius, 700)
-    for _, c in ipairs(ext) do
-      if seen[c.gid] and not kept[c.gid] then kept[c.gid] = true; keep[#keep + 1] = c end
+  local function followWith(candList, allowDrops, lim)
+    for _, h in ipairs(state.hyp) do
+      local dist = stepReach(map, h.gid, prevX, prevY, budget, allowDrops, lim)
+      local bestByLayer = {}
+      for _, c in ipairs(candList) do
+        local d = dist[c.gid]
+        if d then
+          local zKey = floor(c.z / 3 + 0.5)
+          local prev = bestByLayer[zKey]
+          if not prev or d < prev.d then bestByLayer[zKey] = { c = c, d = d } end
+        end
+      end
+      for _, entry in pairs(bestByLayer) do
+        local c = entry.c
+        if not kept[c.gid] then kept[c.gid] = true; keep[#keep + 1] = c end
+      end
     end
+  end
+  -- Try exact candidates under (x, y) first; only widen to SNAP-extended neighbors if nothing under (x, y) connected (e.g. hugging a wall).
+  followWith(cands, falling or wasOff, 320)
+  if #keep == 0 then
+    local ext = Mesh.Candidates(map, x, y, nil, Floor.SNAP, true)
+    followWith(ext, falling or wasOff, 320)
+    if #keep == 0 and not (falling or wasOff) then
+      -- Fallback: player stepped off a ledge or took a drop between samples
+      budget = math.max(moved * 1.8 + 10, 14)
+      followWith(ext, true, 450)
+    end
+  end
+  -- If the floor was known and multiple layers connected in one short non-falling step (e.g. near a ramp split), keep the continuous layer
+  -- whose height matches our previous z within vertical step reach (max(3.5, moved * 1.8)).
+  if prevKnown and prevZ and not falling and #keep > 1 then
+    local zLim = math.max(3.5, moved * 1.8)
+    local near = {}
+    for _, c in ipairs(keep) do
+      if abs(c.z - prevZ) <= zLim then near[#near + 1] = c end
+    end
+    if #near > 0 and #near < #keep then keep = near end
   end
   if #keep == 0 then
     setHyp(map, cands, "lost")
@@ -159,6 +361,23 @@ function Floor.Update(map, x, y)
     local was = state.how
     setHyp(map, keep, state.known and "follow" or (was == "reset" or was == "lost") and "follow" or was)
     if state.how == "single" then state.how = "follow" end
+  end
+  -- If still ambiguous across stacked floors, replay the recent 2D breadcrumb trail backward to eliminate dead-end layers (spiral stairs, bridges).
+  if not state.known and #state.hyp >= 2 then
+    local openLayers = Mesh.Layers(state.hyp)
+    local won = resolveFromTrail(map, openLayers, x, y)
+    if won then setHyp(map, won, "trail") end
+  end
+  -- Passive 3D range bracketing against visible stationary NPCs narrows remaining stacked floors without requiring interaction.
+  if not state.known and GN.Anchors and GN.Anchors.Band then
+    local limits = GN.Anchors.Band(map, x, y)
+    if limits then
+      local sel = {}
+      for _, h in ipairs(state.hyp) do
+        if GN.Anchors.BandAllows(limits, h.z) then sel[#sel + 1] = h end
+      end
+      if #sel > 0 and #sel < #state.hyp then setHyp(map, sel, "band") end
+    end
   end
   -- Player anchors near here narrow it further.
   if not state.known then

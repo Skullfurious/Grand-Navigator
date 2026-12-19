@@ -20,16 +20,13 @@ local function cmd(line) GN.Cmd(line) end
 -- Button definitions: label, group, width, tip = { title, text, command, right = "what a right-click does" }, click(btn, mouse), lit() ------
 local DEFS = {
   { id = "info", label = "Route info", group = "debug", w = 72,
-    tip = { "Route info", "Writes down the route on screen for reference: it saves where you stand, which way you face, your floor, every point of the route and the mesh around you, and opens it as text to copy. /reload afterwards so the saved file can be read.", "/gn info [note]" },
+    tip = { "Route info", "Opens a compact route snapshot (position, floor, mesh under you, active route local window, recent searches) ready to copy. Full data is also saved in GrandNavigatorDB.bad.", "/gn info [note]" },
     click = function() cmd("info") end },
   { id = "status", label = "Status", group = "debug", w = 48,
     tip = { "Status", "Prints what is loaded (map data, shortcut table, transport data), the destination, the trip being followed and the last trip checks and searches. The same lines open every route info report.", "/gn status" },
     click = function() cmd("status") end },
-  { id = "suite", label = "Test suite", group = "debug", w = 66,
-    tip = { "Test suite", "Runs a list of hard routes one by one (cities that are walled in, long walks, flights, boats, trams, water), draws each on the maps, times it and asks whether it is right. Anything wrong gets a note. At the end the whole run is written as a log to copy.", "/gn test suite" },
-    click = function() if GN.Suite then GN.Suite.Open() end end },
   { id = "auto", label = "Tests", group = "debug", w = 44,
-    tip = { "Tests", "Runs the checks that need nobody to judge them: route lengths and step counts against recorded values, the search deadline, frame-sliced jobs and cancel, a simulated walk (follow the line, repair, a boat ride, cancel, watchdog), the trip planner and the bad-route report. Ends in a report to copy that also lists where the time went. Stand still while it runs. A click runs the core tests and the focus list; right-click runs every test, the long routes and sweeps too.", "/gn test [all | suite | list | group | words]", right = "Run every test" },
+    tip = { "Tests", "Runs the unified fast in-game test suite (core regression + edge cases) and opens a compact copyable report (counts + FAIL/WARN only). Stand still while it runs. Right-click runs every test across all groups.", "/gn test [all | verbose | list | group | words]", right = "Run all tests" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "test all" or "test") end },
   { id = "switches", label = "Switches", group = "debug", w = 58,
     tip = { "Trip switches", "Shows or hides the test switches that stop the trip planner from using flight paths, zeppelins, boats or the Deeprun Tram. The button lights up while the switches are shown or while any of them is on.", "(no command)" },

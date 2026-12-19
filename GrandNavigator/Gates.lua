@@ -62,26 +62,62 @@ function Gates.Plan(map, from, to, ban)
   local gs, ge = m.byTile[ts], m.byTile[te]
   if not gs or not ge then return nil, "off_graph" end
   local isGoal = {}
-  for _, id in ipairs(ge) do local g = m.gates[id]; if not ban[id] then isGoal[id] = sqrt((g[1] - to.x) ^ 2 + (g[2] - to.y) ^ 2) * START_DETOUR end end
-  local dist, parent, via, open, closed = {}, {}, {}, {}, {}
-  local f = {}
-  local function h(id) local g = m.gates[id]; return sqrt((g[1] - to.x) ^ 2 + (g[2] - to.y) ^ 2) end
+  local tx, ty = to.x, to.y
+  for _, id in ipairs(ge) do
+    local g = m.gates[id]
+    if not ban[id] then
+      local dx, dy = g[1] - tx, g[2] - ty
+      isGoal[id] = sqrt(dx * dx + dy * dy) * START_DETOUR
+    end
+  end
+  local dist, parent, via, closed = {}, {}, {}, {}
+  local hk, hf, hn = {}, {}, 0
+  local function push(id, fv)
+    hn = hn + 1
+    local i = hn
+    while i > 1 do
+      local p = floor(i / 2)
+      if hf[p] <= fv then break end
+      hk[i], hf[i] = hk[p], hf[p]
+      i = p
+    end
+    hk[i], hf[i] = id, fv
+  end
+  local function pop()
+    local rk, rf = hk[1], hf[1]
+    local k, fv = hk[hn], hf[hn]
+    hk[hn], hf[hn] = nil, nil
+    hn = hn - 1
+    if hn > 0 then
+      local i = 1
+      while true do
+        local c = i * 2
+        if c > hn then break end
+        if c < hn and hf[c + 1] < hf[c] then c = c + 1 end
+        if hf[c] >= fv then break end
+        hk[i], hf[i] = hk[c], hf[c]
+        i = c
+      end
+      hk[i], hf[i] = k, fv
+    end
+    return rk, rf
+  end
+  local function h(id) local g = m.gates[id]; local dx, dy = g[1] - tx, g[2] - ty; return sqrt(dx * dx + dy * dy) end
   for _, id in ipairs(gs) do if not ban[id] then
     local g = m.gates[id]
-    dist[id] = sqrt((g[1] - from.x) ^ 2 + (g[2] - from.y) ^ 2) * START_DETOUR
+    local dx, dy = g[1] - from.x, g[2] - from.y
+    local d0 = sqrt(dx * dx + dy * dy) * START_DETOUR
+    dist[id] = d0
     via[id] = ts
-    f[id] = dist[id] + h(id)
-    open[#open + 1] = id
+    push(id, d0 + h(id))
   end end
   local bestTotal, bestGate = huge, nil
   local pops = 0
-  while #open > 0 do
+  while hn > 0 do
     pops = pops + 1
-    if pops % 4 == 0 then GN.Slice() end -- each step scans the whole open list
-    local bi, bf = 1, f[open[1]]
-    for i = 2, #open do local v = f[open[i]]; if v < bf then bi, bf = i, v end end
+    if pops % 16 == 0 then GN.Slice() end
+    local a, bf = pop()
     if bf >= bestTotal then break end
-    local a = open[bi]; open[bi] = open[#open]; open[#open] = nil
     if not closed[a] then
       closed[a] = true
       if isGoal[a] and dist[a] + isGoal[a] < bestTotal then bestTotal, bestGate = dist[a] + isGoal[a], a end
@@ -90,9 +126,8 @@ function Gates.Plan(map, from, to, ban)
         if not closed[b] then
           local nd = dist[a] + e[2]
           if not dist[b] or nd < dist[b] then
-            if not dist[b] then open[#open + 1] = b end
             dist[b], parent[b], via[b] = nd, a, e[3]
-            f[b] = nd + h(b)
+            push(b, nd + h(b))
           end
         end
       end

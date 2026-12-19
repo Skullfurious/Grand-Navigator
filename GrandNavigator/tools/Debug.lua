@@ -497,13 +497,22 @@ function Debug.Diag()
     diagBusy = false
     if not ok then fail("diag", "stopped early: " .. tostring(err)) end
     local counts = { PASS = 0, WARN = 0, FAIL = 0, INFO = 0 }
-    local out = { "Grand Navigator diagnostics  " .. date("%Y-%m-%d %H:%M:%S"), "" }
+    local issues = {}
     for _, r in ipairs(R) do
       counts[r[1]] = counts[r[1]] + 1
-      out[#out + 1] = format("[%s] %s%s", r[1], r[2], r[3] ~= "" and (": " .. r[3]) or "")
+      if r[1] == "FAIL" or r[1] == "WARN" then
+        issues[#issues + 1] = format("  [%s] %s%s", r[1], r[2], r[3] ~= "" and (": " .. r[3]) or "")
+      end
     end
-    out[#out + 1] = ""
-    out[#out + 1] = format("%d pass, %d warn, %d fail, %d info", counts.PASS, counts.WARN, counts.FAIL, counts.INFO)
+    local v, b = GetBuildInfo()
+    local out = {
+      format("GN diag v%s client %s b%s | %s | %dP %dW %dF", tostring(GN.version), tostring(v), tostring(b), date("%Y-%m-%d %H:%M:%S"), counts.PASS, counts.WARN, counts.FAIL),
+    }
+    if #issues > 0 then
+      for _, line in ipairs(issues) do out[#out + 1] = line end
+    else
+      out[#out + 1] = "All checks passed."
+    end
     local text = table.concat(out, "\n")
     local db = GN.DB()
     db.diag = { at = date("%Y-%m-%d %H:%M:%S"), build = select(4, GetBuildInfo()), text = text }
@@ -520,49 +529,49 @@ end
 -- line to the next point stays on the mesh. Opens as text and is saved to GrandNavigatorDB.bad (last 20) for offline analysis.
 local function deg(rad) return rad * 180 / math.pi end
 
--- A general health snapshot: what is loaded, what is being followed, the recent decisions. Used by /gn status, the Status button and every route info report.
+-- Compact health snapshot: loaded data, destination, job/trip state, last 3 searches, and errors (if any).
 function Debug.StatusLines()
   local out = {}
   local function L(f, ...) out[#out + 1] = format(f, ...) end
   local map = GN.PlayerWorld()
   local n, polys = GN.Mesh.Loaded(map or 0)
-  L("status: v%s  map %s  mesh %s  tiles in memory %d (%d polys)  Lua %.1f MB (all addons), Grand Navigator %s", tostring(GN.version), tostring(map), tostring(map and GN.Mesh.Has(map)), n, polys, collectgarbage("count") / 1024, GN.AddonMemory() and format("%.1f MB", GN.AddonMemory()) or "?")
+  L("status: v%s map=%s mesh=%s tiles=%d(%dp) mem=%sMB", tostring(GN.version), tostring(map), tostring(map and GN.Mesh.Has(map)), n, polys, GN.AddonMemory() and format("%.0f", GN.AddonMemory()) or format("%.0f", collectgarbage("count") / 1024))
   local gl = GN.Gates and { GN.Gates.Has(0), GN.Gates.Has(1) }
-  L("shortcut table: %s   coarse graph: %s   transport data: %s", gl and (tostring(gl[1]) .. "/" .. tostring(gl[2]) .. " (EK/KA)") or "no module", GN.Coarse and (tostring(GN.Coarse.Has(0)) .. "/" .. tostring(GN.Coarse.Has(1))) or "no module", tostring(GN.Transport and GN.Transport.Has and GN.Transport.Has()))
+  L("shortcut table: %s | coarse: %s | transport: %s", gl and (tostring(gl[1]) .. "/" .. tostring(gl[2])) or "none", GN.Coarse and (tostring(GN.Coarse.Has(0)) .. "/" .. tostring(GN.Coarse.Has(1))) or "none", tostring(GN.Transport and GN.Transport.Has and GN.Transport.Has()))
   if GN.Transport and GN.Transport.Known then
     local k, c = GN.Transport.Known(), 0
     for _ in pairs(k) do c = c + 1 end
-    L("flight masters known: %d%s", c, c == 0 and " (none stored: every master is assumed known)" or "")
     local fp = GN.Transport.FlightPaths and GN.Transport.FlightPaths()
-    if fp then
-      L("flight paths unlocked (%d): %s", #fp.known, #fp.known > 0 and table.concat(fp.known, "; ") or "none recorded")
-      if #fp.assumed > 0 then L("flight paths assumed unlocked (no flight map opened there yet): %s", table.concat(fp.assumed, ", ")) end
-    end
+    L("flight masters known: %d | flight paths unlocked: %d%s", c, fp and #fp.known or 0, fp and #fp.assumed > 0 and format(" (%d assumed)", #fp.assumed) or "")
   end
   local d = GN.Nav and GN.Nav.dest
-  L("destination: %s", d and format("%s %d, %d (%s)%s", tostring(d.map), d.x, d.y, tostring(d.src), d.failed and (" FAILED " .. tostring(d.reason)) or "") or "none")
   local f = GN.Transport and GN.Transport.Following and GN.Transport.Following()
   local nv = GN.Nav
-  if nv and nv.calcSince then L("CALCULATING NOW: %.1f s so far for %s %d, %d (a search stops after 25 s of its own work)", GetTime() - nv.calcSince, tostring(nv.calcDest.map), nv.calcDest.x, nv.calcDest.y) else L("calculating: nothing running") end
+  L("destination: %s | route score: %s | trip being followed: %s",
+    d and format("map %s %d,%d (%s)%s", tostring(d.map), d.x, d.y, tostring(d.src), d.failed and (" FAIL:" .. tostring(d.reason)) or "") or "none",
+    GN.Nav and GN.Nav.score and (GN.Nav.score .. "/100") or "-",
+    f and format("leg %s/%s", tostring(f.i), tostring(f.legs and #f.legs)) or "none")
   if GN.JobInfo then
-    local n, age = GN.JobInfo()
+    local jn, age = GN.JobInfo()
     local pr = GN.Search and GN.Search.progress
-    L("jobs running: %d, oldest %.1f s%s", n, age, pr and n > 0 and format("; last search progress: %d steps after %.1f s (%.1f s ago)", pr.expansions, pr.ms / 1000, (GN.clock() - pr.at) / 1000) or "")
+    local calc = nv and nv.calcSince and format(" calc=%.1fs", GetTime() - nv.calcSince) or ""
+    L("jobs running: %d (age %.1fs)%s%s", jn, age, calc, pr and jn > 0 and format(" step=%d/%.1fs", pr.expansions, pr.ms / 1000) or "")
   end
-  L("route score: %s", GN.Nav and GN.Nav.score and (GN.Nav.score .. " / 100") or "no route")
-  L("trip being followed: %s", f and format("leg %s of %s", tostring(f.i), tostring(f.legs and #f.legs)) or "none")
-  for _, t in ipairs(GN.tripLog or {}) do L("  trip check %s: %s, walk about %s, trip %s (%s, %d legs), planned in %s ms", t.at, t.dist >= 0 and (t.dist .. " yd") or "other continent", t.walk >= 0 and (t.walk .. "s") or "-", tostring(t.trip and (t.trip .. "s") or "-"), t.why, t.legs, tostring(t.ms or "?")) end
   local perf = GN.perf or {}
-  for i = math.max(1, #perf - 4), #perf do
-    local p = perf[i]
-    L("  search %s %s %d yd, %d ms, exp %s%s", p.at, p.ok and "ok" or tostring(p.reason), p.dist, p.ms, tostring(p.exp), p.stitched and " (from the shortcut table)" or "")
+  if #perf > 0 then
+    local parts = {}
+    for i = math.max(1, #perf - 2), #perf do
+      local p = perf[i]
+      parts[#parts + 1] = format("%s:%s(%dyd,%dms,%dexp)", p.at, p.ok and "ok" or tostring(p.reason), p.dist, p.ms, p.exp or 0)
+    end
+    L("searches(last %d): %s", #parts, table.concat(parts, " | "))
   end
-  -- errors the add-on caught in itself (GN.Fail): this session's, then the last saved ones from earlier sessions
-  L("errors caught since load: %d (%d different)", GN.errorCount or 0, #(GN.errors or {}))
-  for _, e in ipairs(GN.errors or {}) do L("  %s %s x%d: %s", e.at, e.name, e.count, e.msg) end
-  local saved = GN.DB().errors
-  if saved and #saved > 0 and #(GN.errors or {}) == 0 then
-    for _, e in ipairs(saved) do L("  earlier session %s %s x%s (v%s): %s", tostring(e.at), tostring(e.name), tostring(e.count), tostring(e.v), tostring(e.msg)) end
+  if (GN.errorCount or 0) > 0 then
+    L("errors caught since load: %d (%d unique)", GN.errorCount or 0, #(GN.errors or {}))
+    for i = math.max(1, #(GN.errors or {}) - 3), #(GN.errors or {}) do
+      local e = GN.errors[i]
+      L("  %s %s x%d: %s", e.at, e.name, e.count, e.msg)
+    end
   end
   return out
 end
@@ -573,15 +582,14 @@ function Debug.RouteInfo(note)
   GN.Run(function()
     local out, rec = {}, { at = date("%Y-%m-%d %H:%M:%S"), note = note, map = map, x = r1(px), y = r1(py) }
     local function L(fmt, ...) out[#out + 1] = select("#", ...) > 0 and format(fmt, ...) or fmt end
-    local v, b, _, toc = GetBuildInfo()
-    L("Grand Navigator ROUTE INFO report  %s  v%s  client %s build %s", rec.at, GN.version, tostring(v), tostring(b))
+    local v, b = GetBuildInfo()
+    L("GN ROUTE INFO report %s v%s client %s b%s", rec.at, GN.version, tostring(v), tostring(b))
     if note and note ~= "" then L("note: %s", note) end
     for _, line in ipairs(Debug.StatusLines()) do L("%s", line) end
-    -- player
+    -- player & floor
     local facing = GetPlayerFacing and GetPlayerFacing() or nil
     local cw = facing and (360 - deg(facing)) % 360 or nil
-    rec.facing = facing and r1(facing) or nil
-    rec.facingCW = cw and r1(cw) or nil
+    rec.facing, rec.facingCW = facing and r1(facing) or nil, cw and r1(cw) or nil
     local flags = {}
     for _, f in ipairs({ "IsSwimming", "IsFalling", "IsMounted", "IsFlying", "IsIndoors", "IsStealthed" }) do
       if _G[f] and _G[f]() then flags[#flags + 1] = f:sub(3) end
@@ -589,75 +597,72 @@ function Debug.RouteInfo(note)
     local gus = GN.Global("GetUnitSpeed")
     local speed = gus and select(2, gus("player"))
     if issecretvalue and issecretvalue(speed) then speed = nil end
-    L("YOU ARE AT map coordinates %s (the numbers under your minimap)", GN.Zone(map, px, py) or "unknown")
-    L("position: map %s  x %.2f  y %.2f   facing %s rad (%s deg clockwise from north)  speed %s yd/s  %s", tostring(map), px, py,
-      facing and format("%.3f", facing) or "?", cw and format("%.0f", cw) or "?", speed and format("%.1f", speed) or "?", #flags > 0 and table.concat(flags, ",") or "on foot")
-    L("zone: %s / %s", tostring(GetRealZoneText and GetRealZoneText() or "?"), tostring(GetSubZoneText and GetSubZoneText() or "?"))
+    L("position: map %s %.1f,%.1f [%s] | %s/%s | face %sdeg | %syd/s | %s",
+      tostring(map), px, py, GN.Zone(map, px, py) or "?",
+      tostring(GetRealZoneText and GetRealZoneText() or "?"), tostring(GetSubZoneText and GetSubZoneText() or "?"),
+      cw and format("%.0f", cw) or "?", speed and format("%.1f", speed) or "?", #flags > 0 and table.concat(flags, ",") or "foot")
     Floor.Update(map, px, py)
     local fs = Floor.state
     local hz = {}
     for _, h in ipairs(fs.hyp) do hz[#hz + 1] = format("%.1f", h.z) end
-    L("floor: %s (%s), %s layer(s), z %s, hypotheses at z %s", fs.known and "known" or "AMBIGUOUS", tostring(fs.how), tostring(fs.layers), fs.known and format("%.1f", fs.z) or "-", table.concat(hz, " / "))
+    L("floor: %s(%s) %sL z=%s hyp=[%s]", fs.known and "known" or "AMBIG", tostring(fs.how), tostring(fs.layers), fs.known and format("%.1f", fs.z) or "-", table.concat(hz, "/"))
     rec.floor = { known = fs.known, how = fs.how, layers = fs.layers, z = fs.z and r1(fs.z), hyp = hz }
-    -- mesh under and around the player
+    -- mesh directly under player + compact 6-yd hazard counts (cliff/steep/water)
     if Mesh.Has(map) then
-      local seen, polys = {}, {}
-      local function sample(sx, sy, tag)
-        for _, c in ipairs(Mesh.Candidates(map, sx, sy, nil, 0)) do
+      local under, seen = {}, {}
+      for _, c in ipairs(Mesh.Candidates(map, px, py, nil, 0)) do
+        if not seen[c.gid] then
+          seen[c.gid] = true
+          local t, pp = Mesh.Of(map, c.gid)
+          if t then
+            local fl = (Mesh.Cliff(t, pp) and "C" or "") .. (Mesh.Steep(t, pp) and "S" or "") .. (Mesh.Water(t, pp) and "W" or "")
+            under[#under + 1] = format("%d@z%.1f(%dv,%dnb%s)", c.gid, c.z, t.ps[pp + 1] - t.ps[pp], t.ls[pp + 1] - t.ls[pp], fl ~= "" and ("," .. fl) or "")
+          end
+        end
+      end
+      local nCliff, nSteep, nWater = 0, 0, 0
+      for k = 0, 7 do
+        local a = k * math.pi / 4
+        for _, c in ipairs(Mesh.Candidates(map, px + 6 * math.cos(a), py + 6 * math.sin(a), nil, 0)) do
           if not seen[c.gid] then
             seen[c.gid] = true
             local t, pp = Mesh.Of(map, c.gid)
             if t then
-              local cx, cy, cz = Mesh.Centre(t, pp)
-              polys[#polys + 1] = { gid = c.gid, z = r1(c.z), cx = r1(cx), cy = r1(cy), cz = r1(cz), cliff = Mesh.Cliff(t, pp) and true or false, steep = Mesh.Steep(t, pp) and true or false,
-                water = Mesh.Water(t, pp) and true or false, verts = t.ps[pp + 1] - t.ps[pp], links = t.ls[pp + 1] - t.ls[pp], drops = t.drops[pp] and #t.drops[pp] or 0, tag = tag,
-                dist = r1(sqrt((cx - px) ^ 2 + (cy - py) ^ 2)) }
+              if Mesh.Cliff(t, pp) then nCliff = nCliff + 1 end
+              if Mesh.Steep(t, pp) then nSteep = nSteep + 1 end
+              if Mesh.Water(t, pp) then nWater = nWater + 1 end
             end
           end
         end
       end
-      sample(px, py, "under you")
-      for _, rr in ipairs({ 3, 6, 10 }) do
-        for k = 0, 7 do
-          local a = k * math.pi / 4
-          sample(px + rr * math.cos(a), py + rr * math.sin(a), "ring " .. rr)
-        end
-        GN.Slice()
-      end
-      table.sort(polys, function(a, b) return a.dist < b.dist end)
-      L("mesh around you (%d polygons within about 10 yd; z = surface height at the sample, cz = polygon centre height):", #polys)
-      for i, q in ipairs(polys) do
-        if i > 40 then break end
-        L("  poly %d  z %.1f  centre %.1f,%.1f z %.1f  %.1f yd away  verts %d links %d drops %d  %s%s%s  (%s)", q.gid, q.z, q.cx, q.cy, q.cz, q.dist, q.verts, q.links, q.drops,
-          q.cliff and "CLIFF " or "", q.steep and "steep " or "", q.water and "water " or "", q.tag)
-      end
-      rec.polys = polys
+      local haz = (nCliff + nSteep + nWater > 0) and format(" | 6yd: cliff=%d steep=%d water=%d", nCliff, nSteep, nWater) or ""
+      L("mesh under: %s%s", #under > 0 and table.concat(under, " ") or "NONE", haz)
     else
-      L("no mesh data for map %s", tostring(map))
+      L("mesh: no data for map %s", tostring(map))
     end
     -- destination, options, waypoints
     local nav = GN.Nav and GN.Nav.dest
-    if nav then L("destination (autopath): map %s (world %.1f, %.1f)  %s", GN.Zone(map, nav.x, nav.y) or "?", nav.x, nav.y, nav.failed and "(last plan FAILED: " .. tostring(nav.reason) .. (nav.cliffRoute and format("; a route of %.0f yd exists with cliffs allowed", nav.cliffRoute) or "") .. ")" or "") rec.dest = { x = r1(nav.x), y = r1(nav.y), reason = nav.reason, cliffRoute = nav.cliffRoute } end
-    L("route options: style %s, cliffs allowed %s, drops %s, avoid water %s; mesh view %s %s", GN.Search.StyleName(), tostring(GN.Test.opts.cliffs), tostring(GN.Test.opts.drops), tostring(GN.Test.opts.noWater),
-      tostring(Overlay.mesh), tostring(Overlay.meshStyle))
+    if nav then
+      L("dest: %s (%.1f,%.1f) src=%s%s", GN.Zone(map, nav.x, nav.y) or "?", nav.x, nav.y, tostring(nav.src),
+        nav.failed and (" FAIL=" .. tostring(nav.reason) .. (nav.cliffRoute and format(" (cliffRoute=%.0fyd)", nav.cliffRoute) or "")) or "")
+      rec.dest = { x = r1(nav.x), y = r1(nav.y), reason = nav.reason, cliffRoute = nav.cliffRoute }
+    end
+    L("route options: style %s | cliffs=%s drops=%s noWater=%s", GN.Search.StyleName(), tostring(GN.Test.opts.cliffs), tostring(GN.Test.opts.drops), tostring(GN.Test.opts.noWater))
     rec.opts = { style = GN.Search.StyleName(), cliffs = GN.Test.opts.cliffs, drops = GN.Test.opts.drops, noWater = GN.Test.opts.noWater }
     if #GN.Test.wps > 0 then
       local w = {}
-      for i, q in ipairs(GN.Test.wps) do w[i] = format("%d: %.1f,%.1f z %.1f L%s/%s", i, q.x, q.y, q.z, tostring(q.layer), tostring(q.layers)) end
-      L("test waypoints: %s", table.concat(w, "  "))
+      for i, q in ipairs(GN.Test.wps) do w[i] = format("#%d(%.0f,%.0f,%.0f L%s/%s)", i, q.x, q.y, q.z, tostring(q.layer), tostring(q.layers)) end
+      L("waypoints: %s", table.concat(w, " "))
     end
-    -- the route on screen
+    -- active route: summary + local window around player (full points stay saved in GrandNavigatorDB.bad)
     local route = GN.lastRoute
     if route and route.points and #route.points > 0 then
       local pts = route.points
-      L("route on screen: %.0f yd, %d points%s", route.length or 0, #pts, route.audit and (", audit " .. GN.Audit.Summary(route.audit)) or "")
       local okShape, shape = GN.PCall(GN.Audit.Shape, map, pts)
       if okShape and shape then
-        L("route shape: %s", GN.Audit.ShapeText(shape))
         rec.shape = { bends = shape.bends, bendPer100 = r1(shape.bendPer100), steep20 = r1(shape.steep20 * 100), steep35 = r1(shape.steep35 * 100), road = shape.road and r1(shape.road * 100) or nil, climb = r1(shape.climb) }
       end
-      local cp = {}
-      -- nearest segment
+      L("route: %.0fyd %dpts%s%s", route.length or 0, #pts, route.audit and (" | audit:" .. GN.Audit.Summary(route.audit)) or "", (okShape and shape) and (" | " .. GN.Audit.ShapeText(shape)) or "")
       local bestI, bestD, bestT = 1, math.huge, 0
       for i = 1, #pts - 1 do
         local a, bpt = pts[i], pts[i + 1]
@@ -670,87 +675,65 @@ function Debug.RouteInfo(note)
           if d < bestD then bestI, bestD, bestT = i, d, t end
         end
       end
-      L("you are %.1f yd from the route, nearest segment %d>%d (%.0f%% along it)", bestD, bestI, bestI + 1, bestT * 100)
       local nxt = pts[bestI + 1]
       if nxt then
         local east, north = GN.Vec(nxt.x - px, nxt.y - py)
         local brg = (deg(math.atan2(east, north))) % 360
         local turn = cw and ((brg - cw + 540) % 360 - 180) or nil
-        L("next route point %d at map %s (world %.1f,%.1f z %.1f) (%s): %.1f yd away, bearing %.0f deg%s", bestI + 1, GN.Zone(map, nxt.x, nxt.y) or "?", nxt.x, nxt.y, nxt.z, tostring(nxt.kind or "corner"), sqrt(east * east + north * north), brg,
-          turn and format(", %s %.0f deg from where you face", turn >= 0 and "turn right" or "turn left", abs(turn)) or "")
-        rec.next = { i = bestI + 1, x = r1(nxt.x), y = r1(nxt.y), z = r1(nxt.z), kind = nxt.kind, dist = r1(sqrt(east * east + north * north)), bearing = r1(brg) }
-        -- straight line from you to that point
         local zNow = fs.known and fs.z or nil
         if not zNow then
           local cands = Mesh.Candidates(map, px, py, nxt.z, Floor.SNAP)
           zNow = cands[1] and cands[1].z or nxt.z
         end
         local a = GN.Audit.Path(map, { { x = px, y = py, z = zNow }, { x = nxt.x, y = nxt.y, z = nxt.z } }, 1)
-        L("straight line from you to that point: %s", GN.Audit.Summary(a))
+        L("seg %d>%d (%.0f%%, %.1fyd off) -> #%d(%.1f,%.1f,%.1f %s) %.1fyd brg=%.0fdeg%s | direct:%s",
+          bestI, bestI + 1, bestT * 100, bestD, bestI + 1, nxt.x, nxt.y, nxt.z, tostring(nxt.kind or "pt"),
+          sqrt(east * east + north * north), brg, turn and format(" %s%.0f", turn >= 0 and "R" or "L", abs(turn)) or "", GN.Audit.Summary(a))
+        rec.next = { i = bestI + 1, x = r1(nxt.x), y = r1(nxt.y), z = r1(nxt.z), kind = nxt.kind, dist = r1(sqrt(east * east + north * north)), bearing = r1(brg) }
         rec.lineToNext = { samples = a.samples, off = a.off, longestOff = a.longestOff, first = a.first }
       end
-      L("route points (index, map coordinates | world x y z kind | layers under the point, z of each, cliff polygons):")
-      for i, q in ipairs(pts) do
+      local cp = {}
+      for i, q in ipairs(pts) do cp[i] = { r1(q.x), r1(q.y), r1(q.z), q.kind } end
+      -- Local point window around player (start, [bestI-2..bestI+5], end) to keep paste compact
+      local showIdx, seenIdx = {}, {}
+      local function addIdx(i) if i >= 1 and i <= #pts and not seenIdx[i] then seenIdx[i] = true; showIdx[#showIdx + 1] = i end end
+      addIdx(1)
+      for i = bestI - 2, bestI + 5 do addIdx(i) end
+      addIdx(#pts)
+      table.sort(showIdx)
+      L("pts(local %d/%d):", #showIdx, #pts)
+      for _, i in ipairs(showIdx) do
+        local q = pts[i]
         local zs, cliffs = {}, 0
         if Mesh.Has(map) then
-          local cands = Mesh.Candidates(map, q.x, q.y, nil, 0.3)
-          for _, c in ipairs(cands) do
+          for _, c in ipairs(Mesh.Candidates(map, q.x, q.y, nil, 0.3)) do
             zs[#zs + 1] = format("%.1f", c.z)
             local t, pp = Mesh.Of(map, c.gid)
             if t and Mesh.Cliff(t, pp) then cliffs = cliffs + 1 end
           end
         end
-        cp[i] = { r1(q.x), r1(q.y), r1(q.z), q.kind }
-        L("  %d  map %s | world %.2f  %.2f  %.2f  %s | %s%s%s", i, GN.Zone(map, q.x, q.y) or "?", q.x, q.y, q.z, q.kind or "", #zs > 0 and table.concat(zs, "/") or "NO MESH",
-          cliffs > 0 and (" CLIFF x" .. cliffs) or "", i == bestI + 1 and "  <- next" or "")
-        if i % 8 == 0 then GN.Slice() end
+        L("  #%d %.1f,%.1f,%.1f%s L=%s%s%s", i, q.x, q.y, q.z, q.kind and (" " .. q.kind) or "",
+          #zs > 0 and table.concat(zs, "/") or "NONE", cliffs > 0 and (" CLIFFx" .. cliffs) or "", i == bestI + 1 and " <-next" or "")
       end
       rec.route = { length = route.length and r1(route.length), points = cp, audit = route.audit and { samples = route.audit.samples, off = route.audit.off } or nil }
     else
-      L("no route on screen")
-    end
-    rec.layerHistory = Overlay.WhyText(25)
-    L("overlay layer history (what drew or removed each layer, newest last):")
-    for line in rec.layerHistory:gmatch("[^\n]+") do L("  " .. line) end
-    L("recent searches (newest last; ms = time until the route came back, exp = search steps, mem = KB of Lua memory the search used; Lua total now %.0f KB):", collectgarbage("count"))
-    for _, p in ipairs(GN.perf or {}) do
-      L("  %s %s  %d yd straight, route %s yd, %d ms, exp %s of limit %s (heuristic x%.2f), tiles %s, mem %d KB%s%s", p.at, p.ok and "ok" or tostring(p.reason), p.dist, tostring(p.len), p.ms, tostring(p.exp), tostring(p.limit), p.hw or 1, tostring(p.tiles), p.memKB or 0, p.cliffs and " (cliffs retry)" or "", p.climbed and " (climbs steep ground)" or "")
-    end
-    L("recent map pins (map the pin sits on, its position there, the zone under it, where Menethil Harbor lies on that map):")
-    local shownPins = 0
-    for i = #GN.DB().log, 1, -1 do
-      local r = GN.DB().log[i]
-      if r.kind == "pin" then
-        L("  %s uiMap %s (%s) at %s, %s under %s -> world %s, %s ; Menethil on that map is %s, %s", tostring(r.at), tostring(r.uiMap), tostring(r.mapName), tostring(r.mu), tostring(r.mv), tostring(r.under), tostring(r.x), tostring(r.y), tostring(r.menethilU), tostring(r.menethilV))
-        shownPins = shownPins + 1
-        if shownPins >= 4 then break end
+      L("route: none")
+      local why = Overlay.WhyText(5)
+      if why and why ~= "" then
+        L("overlay(last 5):")
+        for line in why:gmatch("[^\n]+") do L("  " .. line) end
       end
     end
-    L("pin events the client sent (a repeat within 0.3 s at the same spot starts no second route):")
-    for _, e in ipairs(GN.Nav and GN.Nav.pinEvents or {}) do
-      if e.cleared then L("  %s pin removed", e.at) else L("  %s pin on map %s at world %s, %s%s", e.at, tostring(e.map), tostring(e.x), tostring(e.y), e.repeated and "  (repeat, ignored)" or "") end
-    end
-    do
-      local A = GN.Arrow
-      if A then
-        local now = GetTime()
-        if A.last then L("arrow: showing (%s, %d yd)", A.last.mode, math.floor((A.last.dist or 0) + 0.5))
-        elseif A.why then
-          L("arrow: %s - %s%s", A.held and "held through a gap" or "hidden", A.WHY[A.why] or tostring(A.why), (not A.held and A.hiddenAt) and format(" (for %.0f s)", now - A.hiddenAt) or "")
-        else L("arrow: not run yet") end
-        local log = A.Log()
-        if #log > 0 then
-          L("arrow log (every change, newest last):")
-          for i = max(1, #log - 11), #log do L("  %s", log[i]) end
-        end
-      end
+    local A = GN.Arrow
+    if A then
+      if A.last then L("arrow: %s %dyd", A.last.mode, math.floor((A.last.dist or 0) + 0.5))
+      elseif A.why then L("arrow: %s (%s)", A.held and "held" or "hidden", A.WHY[A.why] or tostring(A.why)) end
     end
     if GN.Radar and GN.Radar.On() then
-      local fills, walls, route, ready, masked, textures = GN.Radar.Drawn()
-      L("radar: on, %d cells ready with %d contour lines and %d wall lines, %d route lines, %g pixels a yard, size %d, fill %g, walls %g, floors %g, contours %g, streets %g, view %+d east %+d north, edge fade %s (%d of %d textures masked)", ready, fills, walls, route, GN.Radar.Scale(), GN.Radar.Size(), GN.Radar.Fill(), GN.Radar.Walls(), GN.Radar.Floors(), GN.Radar.Contours(), GN.Radar.Streets(), (GN.Radar.GetPan()), select(2, GN.Radar.GetPan()), GN.Radar.FadeOn() and "on" or "off", masked, textures)
+      local fills, walls, routeN, ready = GN.Radar.Drawn()
+      L("radar: on cells=%d lines=%d/%d route=%d scale=%g size=%d", ready, fills, walls, routeN, GN.Radar.Scale(), GN.Radar.Size())
     end
-    -- the walk so far if recording
-    if Rec.Active() then L("walk recorder is running ('%s')", tostring(Rec.Name())) end
+    if Rec.Active() then L("walk rec: '%s'", tostring(Rec.Name())) end
     local text = table.concat(out, "\n")
     rec.text = text
     local db = GN.DB()
@@ -758,8 +741,8 @@ function Debug.RouteInfo(note)
     db.bad[#db.bad + 1] = rec
     while #db.bad > 20 do table.remove(db.bad, 1) end
     GN.Log("badroute", { map = map, x = rec.x, y = rec.y, facingCW = rec.facingCW, note = note, floorKnown = fs.known, routePoints = route and route.points and #route.points or 0, offRoute = rec.next and rec.next.dist })
-    GN.ShowText("Grand Navigator: route info (Ctrl+A, Ctrl+C to copy; also saved)", text)
-    P("route info saved (%d lines). It is in the copy window and in GrandNavigatorDB.bad: /reload so Claude can read it", #out)
+    GN.ShowText("Grand Navigator: route info (Ctrl+A, Ctrl+C to copy)", text)
+    P("route info saved (%d lines; copy window open and saved in GrandNavigatorDB.bad)", #out)
   end, function(ok, err) if not ok then P("route info error: %s", tostring(err)) end end)
 end
 

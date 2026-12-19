@@ -55,12 +55,13 @@ The TOC loads, in order:
 | `tools/Overlay.lua` | 891 | Draws routes, dots, mesh, player arrow on the maps |
 | `tools/Test.lua` | 399 | The waypoint path and the route switches |
 | `tools/Nav.lua` | 914 | Autopath: destination, planning loop, status line, pin handling |
-| `tools/Goals.lua` | 440 | Goals besides the pin: `/gn way`, corpse route, arrival distance, tolerance, tracker line |
+| `tools/Goals.lua` | 440 | Goals besides the pin: `/gn way`, corpse route (with loose background pre-caching, `opts.corpsePrep` and `GrandNavigatorDB.graveyards`), arrival distance, tolerance, tracker line |
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 311 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 245 | `/gn near`: nearest repair vendor, inn, flight master and so on |
 | `tools/Places.lua` | 344 | What the radar marks: NPC grid per continent (read in a job), which quests a giver offers you now, the quest log's turn-ins and objectives, the four switches |
 | `tools/Arrow.lua` | 410 | Direction arrow on the screen |
+| `tools/Beacon.lua` | 280 | 1.60.2-safe hybrid on-screen active quest/node marker (`/gn beacon`: native UserWaypoint 3D pin sync + radial HUD ring + radar highlight; saved options `beacon`, `beaconPin`, `beaconHud`, `beaconRadius`, `beaconAlpha`) |
 | `tools/Party.lua` | 235 | Arrows on the party members' portraits |
 | `tools/Radar.lua` | 1178 | The radar's display engine: cells, wall and contour line segments, mask, route, settings; knows nothing of navigation |
 | `tools/RadarSource.lua` | 70 | The radar's only link to navigation: player place, the lines of a cell from the atlas, routes |
@@ -75,8 +76,7 @@ The TOC loads, in order:
 | `media/arrow_*.tga` | - | Sprite sheets for the arrow (classic, dart, chevron, circle): 1024 x 1024, slots of 128 px, 7 per row (the art is 896 px wide at the top left), 48 frames used, 7.5 degrees apart, frame 0 pointing down the screen, counter-clockwise, frame 24 straight ahead |
 | `tools/Debug.lua` | 865 | `/debug`, `/diag`, walk recorder, memory report, status lines |
 | `tools/Commands.lua` | 683 | `/gn` slash commands (`GN.Commands` is the table) |
-| `tools/Suite.lua` | 430 | In-game suite of hard routes |
-| `tools/AutoTest.lua` | 4549 | Automatic tests, run in game and outside it |
+| `tools/AutoTest.lua` | 5300 | Unified in-game & offline test suite |
 | `tools/Bar.lua` | 295 | Action bar |
 
 The data addons (`GrandNavigator_Data_*`) are load-on-demand: five of them, so the AddOns list shows the main addon and five entries under it. The client reads a whole addon in one call that a job cannot split, so `Preload.lua` asks for the player's continent (its tiles, the gate table and the atlas) when the player enters the world, while the loading screen is up; if that is off, or a route reaches another continent, the main addon loads the addon when a tile of it is first needed (`Mesh.LoadMap`, `Gates`, `Atlas.LoadMap`).
@@ -151,7 +151,7 @@ The full table of keys, with what writes each and how large it gets, is in `docs
 - **Offline.** The addon files can also be loaded against a stubbed client outside the game, where regression routes, trip plans and the suite cases run; this is maintainer tooling and not part of this repository.
 - **Automatic, in game and offline.** `tools/AutoTest.lua` holds the automatic tests (`/gn test`, the Tests button). A test is a function run in its own coroutine inside a job, so it can wait for frames; a crash or a failed check is recorded and the next test runs, and every test's cleanup restores what it changed. The nav tests replace `GN.PlayerWorld` and the speed functions with a simulated player, walk it along the planned line and check that the autopath follows, repairs, waits while carried, cancels and times out. The same file runs outside the game with a simulated clock. See `docs/TEST_KIT.md`.
 - **Static and fuzz checks** (maintainer tooling, not part of this repository): syntax, unused locals, functions nobody calls, global writes at load, garbage into every public call and slash command, memory and load time per file, and a check that every command, API call, saved option and module is documented.
-- **In game.** `/diag` checks the client API, data, position source and projection. The Suite window runs the hard routes and records the player's verdict.
+- **In game.** `/diag` checks the client API, data, position source and projection. `/gn test` runs the unified fast regression + edge-case suite with a compact copyable report.
 
 ## 9. Known gaps
 - A route whose walk is far longer than the straight line (a pin behind a lake or ridge, e.g. Chillwind Camp to a spot 865 yd away that needs a 2,475 yd walk) costs about 120k search steps: the straight-line estimate points into the obstacle, so the search fills most of the corridor. Weighted estimates, a tile-chain estimate and the precomputed shortcuts were tried offline (2026-12-04); none cut the steps by more than 20% without lengthening the route. A finer precomputed patch graph (about 130 yd cells instead of 533 yd tiles) would give a narrower corridor and is the remaining option.

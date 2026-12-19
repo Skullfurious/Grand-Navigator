@@ -36,7 +36,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | Command | What it does |
 |---|---|
 | `a`, `b`, `draw add\|undo\|clear\|route\|check\|save N\|load N\|list` | The hand-made waypoint path. |
-| `test [all\|suite\|list\|group\|words]` | All testing in one command. Plain `test` runs the core tests and the tests named by the focus list (`Auto.focus`). `all` runs every test, the extended ones (long routes, option sweeps) too. `suite` opens the manual Suite window. `list` lists the tests. A group (data, engine, jobs, nav, api, trip, edge, options, report, env, game) or words run the tests they name. |
+| `test [all\|verbose\|list\|group\|words]` | Unified test suite. Plain `test` runs the fast curated in-game regression + edge-case set (~21 tests) with a compact report (counts + FAIL/WARN only). `all` runs every test across all groups. `verbose` includes per-check details. `list` lists all tests. A group (`data`, `engine`, `jobs`, `nav`, `api`, `trip`, `edge`, `options`, `report`, `env`, `game`) or words run matching tests. |
 | `quick` | The five-route printout. |
 | `diag` (`/diag`) | Runs every check and opens the report (saved in `GrandNavigatorDB.diag`). |
 | `debug` (`/debug`) | Starts recording; again to stop and open the log (saved in `GrandNavigatorDB.debug`). |

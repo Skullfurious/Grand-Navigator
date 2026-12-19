@@ -1,25 +1,17 @@
--- Grand Navigator automatic tests: checks that run by themselves, one after another, and end in a report to copy (and saved in GrandNavigatorDB.auto).
--- They sit next to the manual Test suite (tools/Suite.lua), which needs a person to judge each route. These need nobody to judge anything: every check
--- has a number or a yes/no behind it. The same file also runs outside the game, so a change can be checked there
--- before it is played in game.
+-- Grand Navigator in-game & offline test suite (tools/AutoTest.lua).
+-- One unified suite: /gn test runs the fast curated regression + edge-case set (~21 tests) with a compact, token-minimal report
+-- (counts + FAIL/WARN only). Offline harnesses and /gn test <group> / /gn test all can still run every group in full.
 --
---   /gn test            the core set (every test but the extended ones, below) plus the tests Auto.focus names; left-click on the bar button
---   /gn test all        every test, the extended ones too (long routes, option sweeps); right-click on the bar button
+--   /gn test            fast in-game regression + edge-case suite (plus Auto.focus); left-click on the Tests button
+--   /gn test all        every test across all groups (extended routes and option sweeps too); right-click on Tests
 --   /gn test <group>    only data, engine, jobs, nav, api, trip, edge, options, report, env or game
---   /gn test <words>    every test whose group or name contains the words (for example /gn test gnomeregan), extended ones included
---   /gn test list       the tests
---   /gn test suite      the manual test suite window (tools/Suite.lua): hard routes, each judged by a person
---
--- Groups: data (what is loaded), engine (routes with recorded lengths and step counts, partial routes, the search deadline), jobs (frame slicing, cancel,
--- errors), nav (the autopath's helpers and a simulated walk: following a line, repair, being carried, cancel, watchdog), trip (the trip planner),
--- edge (broken points and options, garbage into every public call, pins in the sea or on another map, pins set in a rush, odd trip questions: nothing may
--- throw, hang or leave a route behind), options (every route option, the ride switches in every combination, known flight masters, waypoint mode and the
--- bar's switches), report (status lines and the bad-route report), env (memory, tiles, frame rate),
--- game (what only the client shows: the addon list, the preload, a long search against the frame budget, memory; run it right after /reload).
+--   /gn test verbose [sel]  include full per-check output and timing breakdown
+--   /gn test <words>    every test whose group or name contains the words
+--   /gn test list       list tests (* = extended, + = in default fast suite)
 --
 -- The nav group moves a simulated player: GN.PlayerWorld and the speed functions are replaced while it runs and put back afterwards, so stand still and do
--- not set a pin while it runs. Your own destination is paused and restored. Baselines (lengths and steps) were recorded on 2026-12-04 by the offline
--- outside the game; when the engine changes on purpose, rerun the tests and update CASES.
+-- not set a pin while it runs. Your own destination is paused and restored. Baselines (lengths and steps) were recorded on 2026-12-04 offline;
+-- when the engine changes on purpose, rerun the tests and update CASES.
 
 local GN = GrandNavigator
 local Auto = { tests = {}, groups = { "data", "engine", "jobs", "nav", "api", "trip", "edge", "options", "report", "env", "game" } }
@@ -47,7 +39,33 @@ local EXTENDED = {
   ["route styles: each gives a sound route and Balanced keeps to the road more than Fastest"] = true,
   ["simulated walk: taking another way than the line never wraps the line round you"] = true,
 }
-local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group = group, name = name, fn = fn, slow = slow or EXTENDED[name] } end
+-- Curated fast in-game regression + edge-case suite (default for /gn test and the Tests button): covers basic routing on both continents,
+-- key multi-layer/water/pit/steep/lift/bridge edge cases, combat/secret safety, nav repair, trips, hostile input, taint, and live client health
+-- without running 130+ slow redundant sweeps that already run offline.
+local CORE_SUITE = {
+  ["map data and precomputed tables"] = true,
+  ["tile decode"] = true,
+  ["route: Stormwind to Goldshire"] = true,
+  ["route: Crossroads to Ratchet"] = true,
+  ["lifts: a route rides the Undercity lifts, reaches the bankers behind their counter, and /gn nolift walks instead"] = true,
+  ["a goal with no height over a cave is taken to be in the cave"] = true,
+  ["a goal in water under a wall ends on the shore above it, not after a swim round the headland"] = true,
+  ["a goal in a small closed pit is reached by a jump from the rim, without searching the world"] = true,
+  ["a route up a steep face is marked as risky, and a walkable one is taken when there is one (Stranglethorn Cape)"] = true,
+  ["a gap in the precomputed mesh that other engines walk across is bridged (Felwood corpse route)"] = true,
+  ["a job runs in slices and hands back its result"] = true,
+  ["combat, instances and hidden values pause Grand Navigator"] = true,
+  ["simulated walk: the line follows you and ends at the pin"] = true,
+  ["simulated walk: leaving the line starts a bounded repair"] = true,
+  ["an XY to XY route on one map"] = true,
+  ["Alliance: Stormwind to Auberdine uses a ride"] = true,
+  ["broken points are refused with a reason, never an error or a hang"] = true,
+  ["the bad-route report builds and is saved"] = true,
+  ["the client's own functions are untouched"] = true,
+  ["the addon list: the data addons sit inside the Grand Navigator group and load on demand"] = true,
+  ["memory: Grand Navigator's addons together, after a full collect"] = true,
+}
+local function def(group, name, fn, slow) Auto.tests[#Auto.tests + 1] = { group = group, name = name, fn = fn, slow = slow or EXTENDED[name], core = CORE_SUITE[name] or false } end
 
 -- The focused list ------------------------------------------------------------------------------------------------------------------
 -- Words (lower case) matched against "group / name": a plain /gn test runs the core set and also every extended test that contains one of them. It is changed to
@@ -1698,7 +1716,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   local L = labels(items)
   t.check(items[1].kind == "title", "the menu starts with a title")
   t.check(#items <= 12, "the menu is short", tostring(#items))
-  for _, want in ipairs({ "Show the arrow", "Show the radar", "Options...", "Radar Settings...", "Route info", "Status", "Test suite", "Reset all routes" }) do
+  for _, want in ipairs({ "Show the arrow", "Show the radar", "Options...", "Radar Settings...", "Route info", "Status", "Tests", "Reset all routes" }) do
     t.check(L[want], "has " .. want)
   end
   local bad = 0
@@ -1716,7 +1734,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   local seen = { title = 0, button = 0, check = 0, divider = 0 }
   local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
   M.Fill(node(), M.Entries())
-  t.check(seen.title == 1 and seen.button >= 7 and seen.check == 3 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
+  t.check(seen.title == 1 and seen.button >= 6 and seen.check == 3 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
   -- check boxes ask the client to keep the menu open
   swap(t, "MenuResponse", { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 })
   local responses = {}
@@ -4310,7 +4328,7 @@ def("options", "options page: it is registered in the client's settings, every c
   local errors = GN.errorCount or 0
   local kinds = { check = 0, button = 0, cycle = 0, slider = 0 }
   for _, c in ipairs(page.controls) do kinds[c.kind] = (kinds[c.kind] or 0) + 1 end
-  t.check(kinds.check >= 14 and kinds.cycle >= 6 and kinds.slider >= 4 and kinds.button >= 8, "it has check boxes, cycle buttons, sliders and buttons", format("%d, %d, %d, %d", kinds.check, kinds.cycle, kinds.slider, kinds.button))
+  t.check(kinds.check >= 14 and kinds.cycle >= 6 and kinds.slider >= 4 and kinds.button >= 7, "it has check boxes, cycle buttons, sliders and buttons", format("%d, %d, %d, %d", kinds.check, kinds.cycle, kinds.slider, kinds.button))
   -- every check box flips its setting (the stub's boxes keep no tick, so each answers as the client's would after the click)
   local flipped, boxes = 0, 0
   for _, c in ipairs(page.controls) do
@@ -5164,56 +5182,68 @@ local progress -- { done, total, group, name, pass, warn, fail } while a run is 
 -- The state of the run for the bar's progress line: nil when no run is going.
 function Auto.Progress() return running and progress or nil end
 
-local function buildReport(results, secs, selection, timings)
+local function buildReport(results, secs, selection, timings, verbose)
   local counts = { PASS = 0, WARN = 0, FAIL = 0, SKIP = 0, INFO = 0 }
-  for _, r in ipairs(results) do counts[r.status] = counts[r.status] + 1 end
+  local byGroup, gOrder = {}, {}
+  for _, r in ipairs(results) do
+    counts[r.status] = counts[r.status] + 1
+    local g = byGroup[r.group]
+    if not g then g = { PASS = 0, WARN = 0, FAIL = 0, SKIP = 0 }; byGroup[r.group] = g; gOrder[#gOrder + 1] = r.group end
+    if g[r.status] ~= nil then g[r.status] = g[r.status] + 1 end
+  end
   local v, b = GetBuildInfo()
+  local mem = GN.AddonMemory and GN.AddonMemory() or (collectgarbage("count") / 1024)
   local out = {}
   local function L(f, ...) out[#out + 1] = select("#", ...) > 0 and format(f, ...) or f end
-  L("Grand Navigator automatic tests  %s  v%s  client %s build %s  (%s, %.0f s)", date("%Y-%m-%d %H:%M:%S"), tostring(GN.version), tostring(v), tostring(b), selection, secs)
-  L("%d pass, %d warn, %d fail, %d skipped", counts.PASS, counts.WARN, counts.FAIL, counts.SKIP)
-  if counts.FAIL + counts.WARN > 0 then
-    L("")
-    L("Needs a look:")
+  L("GN test (%s) v%s client %s b%s | %dP %dW %dF %dS | %.1fs | %.0fMB", selection, tostring(GN.version), tostring(v), tostring(b), counts.PASS, counts.WARN, counts.FAIL, counts.SKIP, secs, mem or 0)
+  local gparts = {}
+  for _, name in ipairs(gOrder) do
+    local g = byGroup[name]
+    gparts[#gparts + 1] = format("%s:%dP%s%s", name, g.PASS, g.WARN > 0 and ("/" .. g.WARN .. "W") or "", g.FAIL > 0 and ("/" .. g.FAIL .. "F") or "")
+  end
+  if #gparts > 0 then L("Groups: %s", table.concat(gparts, "  ")) end
+  if counts.FAIL > 0 then
+    L("FAIL:")
     for _, r in ipairs(results) do
-      if r.status == "FAIL" or r.status == "WARN" then L("  [%s] %s / %s: %s", r.status, r.group, r.name, r.text) end
+      if r.status == "FAIL" then L("  [FAIL] %s / %s: %s", r.group, r.name, r.text) end
     end
   end
-  if timings and #timings > 0 then
-    -- where the time went: the seconds of each group, then the slowest tests with how much of each was fixed sleeping and how much waiting for a condition
-    local byGroup, order = {}, {}
-    for _, e in ipairs(timings) do
-      local g = byGroup[e.group]
-      if not g then g = { secs = 0, slept = 0, n = 0 }; byGroup[e.group] = g; order[#order + 1] = e.group end
-      g.secs, g.slept, g.n = g.secs + e.secs, g.slept + e.slept, g.n + 1
+  if counts.WARN > 0 then
+    L("WARN:")
+    for _, r in ipairs(results) do
+      if r.status == "WARN" then L("  [WARN] %s / %s: %s", r.group, r.name, r.text) end
     end
-    L("")
-    L("Time by group (seconds; slept = fixed waits inside the tests):")
-    for _, name in ipairs(order) do local g = byGroup[name]; L("  %-8s %4d tests %7.1f s, %6.1f s of it slept", name, g.n, g.secs, g.slept) end
-    local sorted = {}
-    for i, e in ipairs(timings) do sorted[i] = e end
-    table.sort(sorted, function(a, b) return a.secs > b.secs end)
-    L("Slowest tests (seconds; slept, waited):")
-    for i = 1, math.min(15, #sorted) do local e = sorted[i]; L("  %6.1f s  %s / %s  (%.1f slept, %.1f waited)", e.secs, e.group, e.name, e.slept, e.waited) end
   end
-  L("")
-  local lastName
-  for _, r in ipairs(results) do
-    local head = r.group .. " / " .. r.name
-    if head ~= lastName then L("%s", head); lastName = head end
-    L("  [%s] %s", r.status, r.text)
+  if verbose then
+    if timings and #timings > 0 then
+      local sorted = {}
+      for i, e in ipairs(timings) do sorted[i] = e end
+      table.sort(sorted, function(a, b) return a.secs > b.secs end)
+      L("Slowest:")
+      for i = 1, math.min(10, #sorted) do local e = sorted[i]; L("  %5.1fs %s / %s", e.secs, e.group, e.name) end
+    end
+    local lastName
+    for _, r in ipairs(results) do
+      local head = r.group .. " / " .. r.name
+      if head ~= lastName then L("%s", head); lastName = head end
+      L("  [%s] %s", r.status, r.text)
+    end
   end
   return table.concat(out, "\n"), counts
 end
 
--- Auto.Run(selection, done): selection is nil or "core" (the core set and the focused extended tests), "all" ("full" too), a group name, or words found in test names. done(text, counts) is called at the end.
-function Auto.Run(selection, done)
+-- Auto.Run(selection, done, verbose): selection is nil/"core"/"suite" (the fast curated regression + edge-case set + Auto.focus),
+-- "all" ("full"), a group name, or words found in test names. Prefix with "verbose " for full per-check output.
+function Auto.Run(selection, done, verbose)
   if running then return P("automatic tests are already running") end
   GN.ProfReset()
   local blocked, why = GN.Restricted()
   if blocked then return P("automatic tests cannot run in %s: the client hides the player's position there", why == "combat" and "combat" or "an instance") end
   selection = (selection and selection ~= "") and selection:lower() or "core"
+  if selection == "verbose" then verbose, selection = true, "core"
+  elseif selection:sub(1, 8) == "verbose " then verbose, selection = true, selection:sub(9):match("^%s*(.-)%s*$"); if selection == "" then selection = "core" end end
   if selection == "full" then selection = "all" end
+  if selection == "suite" then selection = "core" end
   local isGroup = false
   for _, g in ipairs(Auto.groups) do if g == selection then isGroup = true end end
   local words
@@ -5229,7 +5259,7 @@ function Auto.Run(selection, done)
       if named(tst, words) then list[#list + 1] = tst end
     elseif isGroup then
       if tst.group == selection then list[#list + 1] = tst end
-    elseif selection == "all" or not tst.slow or named(tst, Auto.focus) then
+    elseif selection == "all" or tst.core or named(tst, Auto.focus) then
       list[#list + 1] = tst
     end
   end
@@ -5237,7 +5267,7 @@ function Auto.Run(selection, done)
   running = true
   Auto.last = nil
   progress = { done = 0, total = #list, group = "", name = "starting", pass = 0, warn = 0, fail = 0, t0 = GetTime() }
-  P("automatic tests (%s): %d tests. Stand still and do not set a pin until the report opens.", selection, #list)
+  P("tests (%s): %d tests. Stand still until the report opens.", selection, #list)
   local results, timings = {}, {}
   local t0 = GetTime()
   -- the results so far are kept in the saved variables too: a run cut short (logged out, disconnected) leaves what it had in GrandNavigatorDB.autoPartial
@@ -5277,21 +5307,26 @@ function Auto.Run(selection, done)
     GN.testBudget = nil
     GN.DB().autoPartial = nil
     if not ok then results[#results + 1] = { status = "FAIL", group = "runner", name = "runner", text = "stopped early: " .. tostring(err) } end
-    local text, counts = buildReport(results, GetTime() - t0, selection, timings)
+    local text, counts = buildReport(results, GetTime() - t0, selection, timings, verbose)
     GN.DB().auto = { at = date("%Y-%m-%d %H:%M:%S"), version = GN.version, text = text }
     GN.Log("auto", { selection = selection, pass = counts.PASS, warn = counts.WARN, fail = counts.FAIL, skip = counts.SKIP })
     Auto.last = { text = text, counts = counts }
-    P("automatic tests: %d pass, %d warn, %d fail, %d skipped (report window open; saved in GrandNavigatorDB.auto)", counts.PASS, counts.WARN, counts.FAIL, counts.SKIP)
-    if GN.ShowText then GN.ShowText("Grand Navigator: automatic tests (Ctrl+A, Ctrl+C to copy; also saved)", text) end
+    P("tests (%s): %dP %dW %dF %dS (report open; saved in GrandNavigatorDB.auto)", selection, counts.PASS, counts.WARN, counts.FAIL, counts.SKIP)
+    if GN.ShowText then GN.ShowText("Grand Navigator: tests (Ctrl+A, Ctrl+C to copy)", text) end
     if done then done(text, counts) end
   end)
 end
 
 function Auto.List()
-  P("tests (* = extended: only in /gn test all, by name or group, or when named by the focus list: %s):", #Auto.focus > 0 and table.concat(Auto.focus, ", ") or "empty")
+  P("tests (+ = default fast suite, * = extended only in /gn test all; focus: %s):", #Auto.focus > 0 and table.concat(Auto.focus, ", ") or "empty")
   for _, g in ipairs(Auto.groups) do
     local n, names = 0, {}
-    for _, tst in ipairs(Auto.tests) do if tst.group == g then n = n + 1; names[#names + 1] = tst.name .. (tst.slow and "*" or "") end end
+    for _, tst in ipairs(Auto.tests) do
+      if tst.group == g then
+        n = n + 1
+        names[#names + 1] = tst.name .. (tst.core and "+" or (tst.slow and "*" or ""))
+      end
+    end
     P("  %s (%d): %s", g, n, table.concat(names, "; "))
   end
 end

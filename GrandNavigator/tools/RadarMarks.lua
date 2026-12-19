@@ -175,6 +175,36 @@ local function paint(map, wx, wy, scale)
   trimTo(icons.tex, icons.n)
   trimTo(dots.tex, dots.n, dots.rim)
   trimTo(labels.fs, labels.n)
+  -- Active destination beacon on the radar (clamped to radar ring when beyond view radius so the active quest / tracked node stays visible).
+  local d = GN.Nav and GN.Nav.dest
+  if d and d.map == map and GN.GoodXY(d.x, d.y) and iconA > 0 and (not GN.Beacon or GN.Beacon.On()) then
+    local ax, ay = Radar.Project(d.x - wx, d.y - wy, scale)
+    if ax then
+      local dist = sqrt(ax * ax + ay * ay)
+      local clamped = false
+      if dist > R then
+        ax, ay, clamped = ax * (R / dist), ay * (R / dist), true
+      end
+      if not Marks.activeRim then
+        local ar = mw:CreateTexture(nil, "OVERLAY", nil, 5)
+        ar:SetColorTexture(1, 0.85, 0.15, 0.95)
+        ar:SetRotation(math.pi / 4)
+        local ad = mw:CreateTexture(nil, "OVERLAY", nil, 6)
+        ad:SetColorTexture(0.15, 0.92, 1, 1)
+        ad:SetRotation(math.pi / 4)
+        Marks.activeRim, Marks.activeDot = ar, ad
+      end
+      local sz = clamped and 10 or 12
+      Marks.activeRim:SetSize(sz + 4, sz + 4)
+      Marks.activeDot:SetSize(sz, sz)
+      Marks.activeRim:ClearAllPoints(); Marks.activeRim:SetPoint("CENTER", mw, "CENTER", ax, ay)
+      Marks.activeDot:ClearAllPoints(); Marks.activeDot:SetPoint("CENTER", mw, "CENTER", ax, ay)
+      Marks.activeRim:SetAlpha(iconA); Marks.activeDot:SetAlpha(iconA)
+      Marks.activeRim:Show(); Marks.activeDot:Show()
+    end
+  elseif Marks.activeRim then
+    Marks.activeRim:Hide(); Marks.activeDot:Hide()
+  end
 end
 
 -- Called by the radar every frame with where the player is: lays the marks out when due, and keeps the frame on the ground.
@@ -201,6 +231,7 @@ function Marks.Hide()
   trimTo(icons.tex, 0)
   trimTo(dots.tex, 0, dots.rim)
   trimTo(labels.fs, 0)
+  if Marks.activeRim then Marks.activeRim:Hide(); Marks.activeDot:Hide() end
   mr:Hide()
 end
 

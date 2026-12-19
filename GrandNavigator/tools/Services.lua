@@ -122,6 +122,42 @@ local function playerClassWord()
   return type(name) == "string" and name ~= "" and lower(name) or nil
 end
 
+-- Fast cached lookup of the nearest Spirit Healer on `map` from (px, py) for background corpse pre-caching.
+-- Does not build the index synchronously; returns { x, y, dist, name } or nil when not ready/none on map.
+function Services.NearestSpirit(map, px, py)
+  if not (index and type(map) == "number" and GN.GoodXY(px, py)) then return nil end
+  local f = QDB.Fit()
+  local mask = f and f.flags and f.flags.SPIRIT_HEALER
+  if type(mask) ~= "number" or mask <= 0 then return nil end
+  local mine = playerFaction()
+  local best, bestD2
+  for i = 1, #index do
+    local e = index[i]
+    if hasBit(e.flags, mask) and (not mine or not e.fac or e.fac == "AH" or e.fac == mine) then
+      for _, pt in ipairs(placesOf(e.id)) do
+        if pt.map == map then
+          local dx, dy = pt.x - px, pt.y - py
+          local d2 = dx * dx + dy * dy
+          if not bestD2 or d2 < bestD2 then best, bestD2 = { x = pt.x, y = pt.y, name = e.name, dist = sqrt(d2) }, d2 end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- Lazily warms the Services index inside a low-priority coroutine if QuestieDB is ready (used by background corpse pre-caching).
+function Services.WarmLow()
+  if index or building then return false end
+  if not QDB.Fit() then return false end
+  building = GN.RunLow(function()
+    GN.Mark("services warm")
+    local list = build()
+    if list then index = list end
+  end, function() building = nil end)
+  return true
+end
+
 -- Finding -------------------------------------------------------------------------------------------------------------------------------------------
 -- Looks for the nearest place for `query` ("repair", "trainer mining", "mining") from the player. Runs as a job over some frames; done(result) gets
 --   { ok = true, best = { id, name, sub, map, x, y, dist, kind }, others = { ...the next nearest... }, query = {kind, filter} }

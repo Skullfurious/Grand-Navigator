@@ -184,11 +184,10 @@ function Options.Build()
     "Draws a dot at the start and the end of the route on the world map. Off by default: the route line is enough, and a dot beside the game's own pin can look like a second waypoint. The minimap and the radar keep their dots.", 200)
   y = y - ROW
   y = y - 4
-  page:Button(panel, "Route Info", cx, y, 112, function() GN.Cmd("info") end, "Route Info", "Opens a report of your position, facing, route and the mesh around you, ready to copy.")
+  page:Button(panel, "Route Info", cx, y, 112, function() GN.Cmd("info") end, "Route Info", "Opens a compact route snapshot (position, floor, mesh, local route window) ready to copy.")
   page:Button(panel, "Status", cx + 120, y, 112, function() GN.Cmd("status") end, "Status", "Prints what is loaded and what the engine is doing.")
   y = y - 28
-  page:Button(panel, "Test Suite", cx, y, 112, function() if GN.Suite then GN.Suite.Open() end end, "Test Suite", "Opens the test suite window.")
-  page:Button(panel, "Tests", cx + 120, y, 112, function() GN.Cmd("test") end, "Tests", "Runs the core tests and the focus list. /gn test all runs everything.")
+  page:Button(panel, "Tests", cx, y, 112, function() GN.Cmd("test") end, "Tests", "Runs the unified fast in-game test suite (core regression + edge cases). /gn test all runs everything.")
 
   -- the bottom bar
   local rule = panel:CreateTexture(nil, "ARTWORK")

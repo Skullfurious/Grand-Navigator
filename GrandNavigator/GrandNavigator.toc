@@ -39,6 +39,7 @@ tools\Quest.lua
 tools\Services.lua
 tools\Places.lua
 tools\Arrow.lua
+tools\Beacon.lua
 tools\Party.lua
 tools\Radar.lua
 tools\RadarSource.lua
@@ -47,7 +48,6 @@ tools\UI.lua
 tools\RadarPanel.lua
 tools\Debug.lua
 tools\Commands.lua
-tools\Suite.lua
 tools\AutoTest.lua
 tools\Bar.lua
 tools\Menu.lua

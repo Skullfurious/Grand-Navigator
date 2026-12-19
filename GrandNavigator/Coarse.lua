@@ -240,34 +240,66 @@ function Coarse.Path(map, from, to, load)
   if not s or not e then return nil, "off_graph" end
   local exact = sExact and eExact and true or false -- false: an end is a guess (its tile is not decoded), and a walled-off patch there may have been picked
   if m.comp[s] ~= m.comp[e] then return nil, "disconnected", exact end
-  -- A* over tile centres
+  -- A* over tile centres (parallel-array binary min-heap)
   local ex, ey = m.nodes[e][1], m.nodes[e][2]
-  local g, parent, open, closed = { [s] = 0 }, {}, { s }, {}
-  local f = { [s] = sqrt((m.nodes[s][1] - ex) ^ 2 + (m.nodes[s][2] - ey) ^ 2) }
+  local nsx, nsy = m.nodes[s][1] - ex, m.nodes[s][2] - ey
+  local g, parent, closed = { [s] = 0 }, {}, {}
+  local hk, hf, hn = { s }, { sqrt(nsx * nsx + nsy * nsy) }, 1
+  local function push(id, fv)
+    hn = hn + 1
+    local i = hn
+    while i > 1 do
+      local p = floor(i / 2)
+      if hf[p] <= fv then break end
+      hk[i], hf[i] = hk[p], hf[p]
+      i = p
+    end
+    hk[i], hf[i] = id, fv
+  end
+  local function pop()
+    local rk = hk[1]
+    local k, fv = hk[hn], hf[hn]
+    hk[hn], hf[hn] = nil, nil
+    hn = hn - 1
+    if hn > 0 then
+      local i = 1
+      while true do
+        local c = i * 2
+        if c > hn then break end
+        if c < hn and hf[c + 1] < hf[c] then c = c + 1 end
+        if hf[c] >= fv then break end
+        hk[i], hf[i] = hk[c], hf[c]
+        i = c
+      end
+      hk[i], hf[i] = k, fv
+    end
+    return rk
+  end
   GN.Mark("coarse A*")
   local pops = 0
-  while #open > 0 do
+  while hn > 0 do
     pops = pops + 1
-    if pops % 8 == 0 then GN.Slice() end
-    local bi, bf = 1, f[open[1]]
-    for i = 2, #open do if f[open[i]] < bf then bi, bf = i, f[open[i]] end end
-    local a = open[bi]
-    open[bi] = open[#open]; open[#open] = nil
+    if pops % 32 == 0 then GN.Slice() end
+    local a = pop()
     if a == e then
       local path, k = {}, e
       while k do table.insert(path, 1, k); k = parent[k] end
       return path, g[e], exact
     end
-    closed[a] = true
-    local na = m.nodes[a]
-    for _, b in ipairs(m.adj[a]) do
-      if not closed[b] then
-        local nb = m.nodes[b]
-        local ng = g[a] + sqrt((na[1] - nb[1]) ^ 2 + (na[2] - nb[2]) ^ 2)
-        if not g[b] then open[#open + 1] = b end
-        if not g[b] or ng < g[b] then
-          g[b], parent[b] = ng, a
-          f[b] = ng + sqrt((nb[1] - ex) ^ 2 + (nb[2] - ey) ^ 2)
+    if not closed[a] then
+      closed[a] = true
+      local na = m.nodes[a]
+      local nax, nay = na[1], na[2]
+      for _, b in ipairs(m.adj[a]) do
+        if not closed[b] then
+          local nb = m.nodes[b]
+          local dx, dy = nax - nb[1], nay - nb[2]
+          local ng = g[a] + sqrt(dx * dx + dy * dy)
+          if not g[b] or ng < g[b] then
+            g[b], parent[b] = ng, a
+            local hx, hy = nb[1] - ex, nb[2] - ey
+            push(b, ng + sqrt(hx * hx + hy * hy))
+          end
         end
       end
     end

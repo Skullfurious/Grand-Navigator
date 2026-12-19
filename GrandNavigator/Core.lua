@@ -58,6 +58,7 @@ end
 -- GrandNavigatorDB.opts   switches and drafts (route options, noTransport[kind], the waypoint draft)
 -- GrandNavigatorDB.dest   the destination of the route in progress, so a /reload carries on with it
 -- GrandNavigatorDB.taxi   flight masters the player has opened the taxi map for (recorded by Transport.Refresh)
+-- GrandNavigatorDB.graveyards  learned graveyard spawn spots per map (for loose background corpse-walk pre-caching)
 -- GrandNavigatorDB.debug / .diag   text of the last /debug and /diag reports
 local LOG_MAX = 80
 function GN.DB()
@@ -138,6 +139,7 @@ end
 -- rule holds: the jobs top the frame up to GN.targetFrame ms (20 = 50 fps), or take GN.shareOfFrame of a longer frame, and are held to GN.budget all the same. The base is measured every frame from the
 -- length of the frame minus what the jobs used.
 GN.budget = 2.5
+GN.lowBudget = 0.5        -- ms cap for speculative low-priority background jobs (GN.RunLow)
 GN.minBudget = 1
 GN.targetFrame = 20
 GN.shareOfFrame = 0.2
@@ -313,6 +315,14 @@ end
 local rr = 1 -- the job that goes first this frame; it moves on every frame so a long search cannot starve the others (a route info report, a second search)
 local function step(dt)
   sliceStart = clock()
+  -- Foreground jobs always take priority over speculative background (job.low) jobs so background work never slows user routes.
+  local hasFg = false
+  for i = 1, #jobs do
+    local j = jobs[i]
+    if not j.cancelled and not j.low then hasFg = true break end
+  end
+  local inCombat = (InCombatLockdown and InCombatLockdown() == true) or (UnitAffectingCombat and UnitAffectingCombat("player") == true)
+  local skipLow = hasFg or GN.Strained() or inCombat
   local tried, n = 0, #jobs
   while tried < n and #jobs > 0 do
     if rr > #jobs then rr = 1 end
@@ -320,9 +330,12 @@ local function step(dt)
     if job.cancelled then
       table.remove(jobs, rr)
       jobEnded(job)
+    elseif job.low and skipLow then
+      rr = rr + 1
     else
       current = job
       sliceBudget = GN.FrameBudget(frameBase)
+      if job.low and not GN.testBudget and sliceBudget > GN.lowBudget then sliceBudget = GN.lowBudget end
       if GN.testBudget and GN.testBudget > sliceBudget then sliceBudget = GN.testBudget end
       resumeAt = clock()
       markName = job.mark or "other" -- each job carries its own phase from slice to slice, so one job's label is never put on another's
@@ -402,7 +415,21 @@ function GN.Run(fn, done)
   return job
 end
 
-function GN.Busy() return #jobs > 0 end
+-- Low-priority background job: yields completely whenever a foreground job is active, during combat, or under frame strain,
+-- and caps each frame slice to GN.lowBudget (0.5 ms) so it stays invisible to FPS.
+function GN.RunLow(fn, done)
+  local job = GN.Run(fn, done)
+  job.low = true
+  return job
+end
+
+function GN.Busy()
+  for i = 1, #jobs do
+    local j = jobs[i]
+    if not j.cancelled and not j.low then return true end
+  end
+  return false
+end
 
 -- For reports: how many jobs run and how long the oldest has run (seconds).
 function GN.JobInfo()

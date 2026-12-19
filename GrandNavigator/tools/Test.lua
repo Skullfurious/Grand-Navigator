@@ -207,9 +207,12 @@ local function component(map, gid, limit)
   return #q
 end
 
+local placeGen = 0
 -- Places a waypoint at (x, y) on map. src: "here" | "cmd". mode: "a" (first), "b" (last) or nil (append). Returns nothing; reports in chat.
 function Test.Place(map, x, y, src, mode)
+  local myPlace = placeGen
   GN.Run(function()
+    if myPlace ~= placeGen then return end
     if not Mesh.Has(map) then
       Test.stats.rejected = Test.stats.rejected + 1
       return P("no mesh data for map %s: nothing to place a waypoint on", tostring(map))
@@ -279,6 +282,7 @@ function Test.Place(map, x, y, src, mode)
     local layer = layers[idx]
     local best = layer.cands[1]
     for _, c in ipairs(layer.cands) do if c.d < best.d then best = c end end
+    if myPlace ~= placeGen then return end
     local w = { map = map, x = best.x, y = best.y, z = best.z, layer = idx, layers = #layers, src = src, kind = "wp", cx = x, cy = y, size = layer.size }
     Test.wps[at] = w
     Test.stats.accepted = Test.stats.accepted + 1
@@ -329,6 +333,7 @@ function Test.Clear(quiet)
   Test.last = nil
   Overlay.Clear("draft")
   gen = gen + 1
+  placeGen = placeGen + 1
   saveState()
   if not quiet then P("path cleared") end
 end

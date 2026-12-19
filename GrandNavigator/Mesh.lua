@@ -482,11 +482,41 @@ end
 
 function Mesh.Steep(t, p) return t.pa[p] % 8 >= 4 end
 -- Hard ground: steep polygons and anything of 40 degrees or more. A hillside of it that rises or falls more than a few yards is not a way anyone walks.
+-- Cached per polygon as a boolean without allocating a 7-element Mesh.Plane table (saves tens of thousands of allocations during A*).
 Mesh.HARD_SLOPE = 0.84
 function Mesh.Hard(t, p)
   if t.pa[p] % 8 >= 4 then return true end
-  local pl = Mesh.Plane(t, p)
-  return pl[4] * pl[4] + pl[5] * pl[5] >= Mesh.HARD_SLOPE ^ 2
+  local h = t.hard
+  local hs = Mesh.HARD_SLOPE
+  if h and t.hardSlope == hs then
+    local v = h[p]
+    if v ~= nil then return v end
+  else
+    h = {}; t.hard = h; t.hardSlope = hs
+  end
+  local hs2 = hs * hs
+  local pl = t.pl[p]
+  if pl then
+    local v = pl[4] * pl[4] + pl[5] * pl[5] >= hs2
+    h[p] = v
+    return v
+  end
+  local ps, pi, vx, vy, vz = t.ps, t.pi, t.vx, t.vy, t.vz
+  local a, b = ps[p], ps[p + 1] - 1
+  local j = pi[b]
+  local x1, y1, z1 = vx[j], vy[j], vz[j]
+  local nx, ny, nz = 0, 0, 0
+  for k = a, b do
+    local i = pi[k]
+    local x2, y2, z2 = vx[i], vy[i], vz[i]
+    nx = nx + (y1 - y2) * (z1 + z2)
+    ny = ny + (z1 - z2) * (x1 + x2)
+    nz = nz + (x1 - x2) * (y1 + y2)
+    x1, y1, z1 = x2, y2, z2
+  end
+  local v = abs(nz) >= 1e-9 and (nx * nx + ny * ny >= nz * nz * hs2) or false
+  h[p] = v
+  return v
 end
 function Mesh.Water(t, p) return t.pa[p] >= 8 end
 

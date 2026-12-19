@@ -7,7 +7,6 @@ local floor, byte, char, rep = math.floor, string.byte, string.char, string.rep
 local Roads = { DETOUR = 0.5, HW = 1.5 } -- bare ground costs half as much again as road (it was a fifth): at a fifth a route only took a road that was almost on its way
 GN.Roads = Roads
 
-local T = 1600 / 3
 local B64 = {}
 do
   local s = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -46,15 +45,22 @@ local function tileCells(name, map, key)
   return c
 end
 
-function Roads.Has(map) return (GN.RoadData ~= nil and GN.RoadData[map] ~= nil) or (GN.TrailData ~= nil and GN.TrailData[map] ~= nil) end
+local INV_T = 3 / 1600
+local INV_63 = 1 / 63
+-- Single-tile hot cache: A* expands neighbouring polygons inside the same tile >90% of the time, so caching the last decoded tile strings
+-- skips all table/key hash lookups on the inner edge loop. Automatically invalidated if GN.RoadData or GN.TrailData is replaced.
+local lastRD, lastTD, lastMap, lastR, lastC, lastHas, lastRoadCells, lastTrailCells
 
-function Roads.At(map, x, y)
+local function tilePair(map, r, c)
   local rd, td = GN.RoadData, GN.TrailData
+  if rd == lastRD and td == lastTD and map == lastMap and r == lastR and c == lastC then
+    return lastHas, lastRoadCells, lastTrailCells
+  end
   local roads, trails = rd and rd[map], td and td[map]
-  if not (roads or trails) then return nil end
-  local fx, fy = x / T, y / T
-  local fxi, fyi = floor(fx), floor(fy)
-  local r, c = 31 - fxi, 31 - fyi
+  if not (roads or trails) then
+    lastRD, lastTD, lastMap, lastR, lastC, lastHas, lastRoadCells, lastTrailCells = rd, td, map, r, c, false, false, false
+    return false, false, false
+  end
   local key
   if r >= -512 and r < 512 and c >= -512 and c < 512 then
     local ki = (r + 512) * 1024 + c + 512
@@ -63,32 +69,55 @@ function Roads.At(map, x, y)
   else
     key = r .. "_" .. c
   end
+  local rc, tc = false, false
+  if roads then
+    local m = decodedRoads[map]
+    rc = m and m[key]
+    if rc == nil then rc = tileCells("RoadData", map, key) end
+  end
+  if trails then
+    local m = decodedTrails[map]
+    tc = m and m[key]
+    if tc == nil then tc = tileCells("TrailData", map, key) end
+  end
+  lastRD, lastTD, lastMap, lastR, lastC, lastHas, lastRoadCells, lastTrailCells = rd, td, map, r, c, true, rc, tc
+  return true, rc, tc
+end
+
+function Roads.Has(map) return (GN.RoadData ~= nil and GN.RoadData[map] ~= nil) or (GN.TrailData ~= nil and GN.TrailData[map] ~= nil) end
+
+function Roads.At(map, x, y)
+  local fx, fy = x * INV_T, y * INV_T
+  local fxi, fyi = floor(fx), floor(fy)
+  local has, rc, tc = tilePair(map, 31 - fxi, 31 - fyi)
+  if not has then return nil end
   local a = floor((1 - (fx - fxi)) * 128)
   local b = floor((1 - (fy - fyi)) * 128)
   if a > 127 then a = 127 end
   if b > 127 then b = 127 end
   local at = a * 128 + b + 1
-  local cov = 0
-  if roads then
-    local m = decodedRoads[map]
-    local cells = m and m[key]
-    if cells == nil then cells = tileCells("RoadData", map, key) end
-    if cells then cov = byte(cells, at) end
-  end
-  if trails then
-    local m = decodedTrails[map]
-    local cells = m and m[key]
-    if cells == nil then cells = tileCells("TrailData", map, key) end
-    if cells then
-      local w = byte(cells, at)
-      if w > cov then cov = w end
-    end
+  local cov = rc and byte(rc, at) or 0
+  if tc then
+    local w = byte(tc, at)
+    if w > cov then cov = w end
   end
   return cov
 end
 
 function Roads.Factor(map, x, y, detour)
-  local cov = Roads.At(map, x, y)
-  if not cov then return 1 end
-  return 1 + (detour or Roads.DETOUR) * (1 - cov / 63)
+  local fx, fy = x * INV_T, y * INV_T
+  local fxi, fyi = floor(fx), floor(fy)
+  local has, rc, tc = tilePair(map, 31 - fxi, 31 - fyi)
+  if not has then return 1 end
+  local a = floor((1 - (fx - fxi)) * 128)
+  local b = floor((1 - (fy - fyi)) * 128)
+  if a > 127 then a = 127 end
+  if b > 127 then b = 127 end
+  local at = a * 128 + b + 1
+  local cov = rc and byte(rc, at) or 0
+  if tc then
+    local w = byte(tc, at)
+    if w > cov then cov = w end
+  end
+  return 1 + (detour or Roads.DETOUR) * (1 - cov * INV_63)
 end
