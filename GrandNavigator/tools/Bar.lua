@@ -229,13 +229,8 @@ function Bar.Build()
     acc = 0
     Bar.Update()
   end))
-  if pos and pos.hidden then frame:Hide() end
-  -- 2026-12-07: the tools moved into a right-click menu (the arrow or the minimap), so the bar is hidden once; its menu entry and /gn bar show it again
-  local o = GN.DB().opts
-  if not o.barMenu then
-    o.barMenu = 1
-    if frame:IsShown() then frame:Hide(); savePos(); P("the action bar is now in the right-click menu of the arrow and the minimap (the menu has a switch for the bar; /gn bar shows it)") end
-  end
+  -- Hidden by default; open explicitly with /gn bar show when needed for testing.
+  if not (pos and pos.hidden == false) then frame:Hide() end
   -- the progress line follows the run even while the bar itself is hidden
   local pd, pacc = CreateFrame("Frame"), 0
   pd:SetScript("OnUpdate", GN.Timed("bar progress", function(_, dt)

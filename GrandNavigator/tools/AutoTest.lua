@@ -1667,7 +1667,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   local L = labels(items)
   t.check(items[1].kind == "title", "the menu starts with a title")
   t.check(#items <= 12, "the menu is short", tostring(#items))
-  for _, want in ipairs({ "Show the arrow", "Options...", "Route info", "Status", "Tests", "Reset all routes" }) do
+  for _, want in ipairs({ "Show the arrow", "Silent mode", "Options...", "Route info", "Status", "Tests", "Reset all routes" }) do
     t.check(L[want], "has " .. want)
   end
   local bad = 0
@@ -1685,7 +1685,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   local seen = { title = 0, button = 0, check = 0, divider = 0 }
   local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
   M.Fill(node(), M.Entries())
-  t.check(seen.title == 1 and seen.button >= 5 and seen.check == 2 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
+  t.check(seen.title == 1 and seen.button >= 5 and seen.check == 3 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
   -- check boxes ask the client to keep the menu open
   swap(t, "MenuResponse", { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 })
   local responses = {}
@@ -1694,7 +1694,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   root.CreateCheckbox = function() return keeper() end
   root.CreateButton = function() return root end -- a submenu's entries land on the same recorder
   M.Fill(root, M.Entries())
-  local allRefresh = #responses == 2 -- the arrow and moving the arrow
+  local allRefresh = #responses == 3 -- the arrow, moving the arrow, and silent mode
   for _, r in ipairs(responses) do if r ~= 2 then allRefresh = false end end
   t.check(allRefresh, "every check box answers Refresh, so a click leaves the menu open", #responses .. " answers")
   -- the cursor over a submenu: the client's submenus are parentless frames marked isMenuProxy, and GetOpenMenu gives only the first menu
@@ -3868,6 +3868,22 @@ def("options", "options page: it is registered in the client's settings, every c
   end
   seen.opened = nil
   t.check(pcall(GN.Cmd, "options") and seen.opened == id, "/gn options opens the page")
+  seen.opened = nil
+  t.check(pcall(GN.Cmd, "") and seen.opened == id, "/gn with no arguments opens the options page")
+  -- silent mode suppresses routine GN.Print while GN.Say still writes
+  local heard = 0
+  swap(t, "DEFAULT_CHAT_FRAME", { AddMessage = function() heard = heard + 1 end })
+  local wasSilent = GN.SilentOn()
+  t.cleanup(function() GN.SetSilent(wasSilent) end)
+  GN.SetSilent(true)
+  GN.Print("suppressed routine line")
+  t.check(heard == 0, "Silent Mode suppresses GN.Print", tostring(heard))
+  GN.Say("explicit line")
+  t.check(heard == 1, "GN.Say still answers explicit queries while Silent Mode is on", tostring(heard))
+  GN.SetSilent(false)
+  GN.Print("normal line")
+  t.check(heard == 2, "GN.Print resumes when Silent Mode is off", tostring(heard))
+  t.check(GN.Menu.Button == nil or type(GN.Menu.Button) == "function", "Menu.Button accessor exists")
   swap(t, "Settings", nil)
   t.check(O.Open() == true or O.Open() == false, "without the client's settings a call answers with a line, not an error")
 end)

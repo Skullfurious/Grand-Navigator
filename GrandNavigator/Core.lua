@@ -25,9 +25,30 @@ function GN.Global(name)
   return _G[name]
 end
 
+-- Whether routine chat messages are silenced (saved as opts.silent = true). Explicit interactive replies use GN.Say.
+function GN.SilentOn()
+  local db = GrandNavigatorDB
+  return type(db) == "table" and type(db.opts) == "table" and db.opts.silent == true
+end
+function GN.SetSilent(on)
+  local o = GN.DB().opts
+  if on == true then o.silent = true else o.silent = nil end
+  return GN.SilentOn()
+end
+
+-- Always writes a line to chat (used for explicit user queries such as /gn help, /gn status, /gn silent).
+function GN.Say(fmt, ...)
+  local text = select("#", ...) > 0 and format(fmt, ...) or fmt
+  if GN.Debug and GN.Debug.on then GN.Debug.Add("print", (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
+  local chat = GN.Global("DEFAULT_CHAT_FRAME")
+  if chat then chat:AddMessage("|cff66ccffGN:|r " .. text) else print("GN: " .. text) end
+end
+
+-- Routine addon chat message; suppressed when Silent Mode is on (still recorded when /gn debug is active).
 function GN.Print(fmt, ...)
   local text = select("#", ...) > 0 and format(fmt, ...) or fmt
   if GN.Debug and GN.Debug.on then GN.Debug.Add("print", (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
+  if GN.SilentOn() then return end
   local chat = GN.Global("DEFAULT_CHAT_FRAME")
   if chat then chat:AddMessage("|cff66ccffGN:|r " .. text) else print("GN: " .. text) end
 end

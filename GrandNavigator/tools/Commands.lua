@@ -122,33 +122,35 @@ local C = {}
 GN.Commands = C -- the command table, read by the offline checks that every command is in the help text and answers bad input without an error
 
 function C.help()
-  P("commands (the bar at the top of the screen has a button for each):")
-  P("  a [x y] | b [x y|pin]   set the first / last waypoint (your spot, coordinates, or your map pin)")
-  P("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
-  P("  set a pin on the world map: autopath from you to the pin (remove the pin or /gn stop to end it)")
-  P("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
-  P("  corpse [auto on|off|prep on|off]   route to your corpse (automatic when you release as a ghost; prep pre-bakes a loose path in the background);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
-  P("  beacon [on|off|pin on|off|hud on|off|radius N|alpha N]   on-screen active quest/node marker (native 3D pin sync + radial HUD ring + radar highlight)")
-  P("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
-  P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
-  P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
-  P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  guard [on|off|share N]   the frame guard: how much of a frame searches may take (40% by default, at most 2.5 ms) and easing off after a hitch")
-  P("  preload [on|off|now]   load the data of your continent during loading screens (on by default); now loads it here and says how long the client took")
-  P("  options   open this addon's page in the game's Options (the arrow, the radar, trips, performance and tools in one place)")
-  P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
-  P("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
-  P("  ends [on|off]   dots at the two ends of a route on the world map (off by default; the route line is always drawn)")
-  P("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
-  P("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
-  P("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram, portals and teleports (no numbers: your map pin)")
-  P("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
-  P("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
-  P("  test [all|verbose|list|group|words]   unified test suite: fast regression + edge cases by default, all tests, verbose output, one group, or matching words")
-  P("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
-  P("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | quick")
-  P("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram | noteleport | nolift   switch a ride type off for the trip planner (nolift: routes);  help   this list")
-  P("  diag (also /diag)   run every check and open the report;   debug (also /debug)   start recording, again to stop and open the log")
+  local S = GN.Say
+  S("/gn opens Options. Commands:")
+  S("  a [x y] | b [x y|pin]   set the first / last waypoint (your spot, coordinates, or your map pin)")
+  S("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
+  S("  set a pin on the world map: autopath from you to the pin (remove the pin or /gn stop to end it)")
+  S("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
+  S("  corpse [auto on|off|prep on|off]   route to your corpse (automatic when you release as a ghost; prep pre-bakes a loose path in the background);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
+  S("  beacon [on|off|pin on|off|hud on|off|radius N|alpha N]   on-screen active quest/node marker (native 3D pin sync + radial HUD ring)")
+  S("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
+  S("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
+  S("  silent [on|off]   silence routine chat output from Grand Navigator (explicit queries like /gn help still show)")
+  S("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
+  S("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
+  S("  guard [on|off|share N]   the frame guard: how much of a frame searches may take (40% by default, at most 2.5 ms) and easing off after a hitch")
+  S("  preload [on|off|now]   load the data of your continent during loading screens (on by default); now loads it here and says how long the client took")
+  S("  options   open this addon's page in the game's Options (same as /gn)")
+  S("  menu   open the quick menu at the cursor (also right-click the minimap button or arrow)")
+  S("  look [solid|dots|dashes|next]   how route lines are drawn on the maps (solid is the default)")
+  S("  ends [on|off]   dots at the two ends of a route on the world map (off by default; the route line is always drawn)")
+  S("  why [n]   what drew or removed each overlay layer lately (use it when a route vanishes)")
+  S("  info [note]   route info: position, facing, route and mesh around you, saved and opened for copying (/gn bad does the same)")
+  S("  trip [x y] [go] [all] [noflight] [norides] [speed=N]   plan a trip with flights, boats, zeppelins, the tram, portals and teleports (no numbers: your map pin)")
+  S("  go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]   route from you to coordinates (no numbers: your map pin)")
+  S("  rec start [N] | stop | show N | list   record your walk (saved), compared with the mesh on stop")
+  S("  test [all|verbose|list|group|words]   unified test suite: fast regression + edge cases by default, all tests, verbose output, one group, or matching words")
+  S("  floor [N]   layers under you (lowest first), N forces one;  anchor   store your floor here;  track [on|off]")
+  S("  mesh [yards|off] | labels on|off | clear | overlay | bar [show|hide|reset] | pos | status | cache N | log [n] | export | quick")
+  S("  taxi   what the client says about flight paths now;  noflight | nozeppelin | noboat | notram | noteleport | nolift   switch a ride type off for the trip planner (nolift: routes);  help   this list")
+  S("  diag (also /diag)   run every check and open the report;   debug (also /debug)   start recording, again to stop and open the log")
 end
 
 -- Route styles: what each says to the player (the same sentences are the tooltip of the Style button).
@@ -207,8 +209,16 @@ function C.ends(args)
 end
 
 function C.menu() if GN.Menu then GN.Menu.Open() end end
--- /gn options: the page in the game's Options (under AddOns) with the arrow, radar, trip, performance and tool settings
+-- /gn options: the page in the game's Options (under AddOns) with the arrow, routing, beacon, trip, performance and tool settings
 function C.options() if GN.Options then GN.Options.Open() end end
+-- /gn silent [on|off]: suppresses routine chat output from Grand Navigator
+function C.silent(args)
+  local w = (args or ""):lower():match("^%s*(%S*)")
+  if w == "on" then GN.SetSilent(true)
+  elseif w == "off" then GN.SetSilent(false)
+  elseif w ~= "" then return GN.Say("silent: on or off (/gn silent on|off)") end
+  GN.Say("silent mode: %s (routine chat output is %s)", GN.SilentOn() and "ON" or "OFF", GN.SilentOn() and "hidden" or "shown")
+end
 -- /gn test [all | verbose | list | data | engine | jobs | nav | api | trip | edge | options | report | env | game | words]: unified testing (tools/AutoTest.lua).
 function C.test(args)
   local word = (args or ""):lower():match("^%s*(.-)%s*$")
@@ -708,11 +718,11 @@ end
 function GN.Cmd(line)
   local cmd, args = (line or ""):match("^%s*(%S*)%s*(.-)%s*$")
   cmd = cmd:lower()
-  if cmd == "" then cmd = "help" end
+  if cmd == "" then cmd = "options" end
   local fn = C[cmd]
-  if not fn then return P("unknown command '%s' (/gn help)", cmd) end
+  if not fn then return GN.Say("unknown command '%s' (/gn help)", cmd) end
   local ok, err = pcall(fn, args)
-  if not ok then P("error in /gn %s: %s", cmd, tostring(err)) end
+  if not ok then GN.Say("error in /gn %s: %s", cmd, tostring(err)) end
 end
 
 SLASH_GRANDNAVIGATOR1, SLASH_GRANDNAVIGATOR2 = "/gn", "/grandnav"
@@ -720,5 +730,5 @@ SlashCmdList["GRANDNAVIGATOR"] = function(msg) GN.Cmd(msg) end
 
 GN.On("PLAYER_LOGIN", function()
   local map = GN.PlayerWorld()
-  P("v%s loaded. /gn help, /diag, /debug; the action bar is at the top of the screen. Mesh data for this map: %s", GN.version, tostring(map and Mesh.Has(map) or false))
+  P("v%s loaded. /gn opens Options (/gn help for commands). Mesh data for this map: %s", GN.version, tostring(map and Mesh.Has(map) or false))
 end)

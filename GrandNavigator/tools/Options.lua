@@ -36,7 +36,7 @@ function Options.Build()
   local ROW = 24 -- the step from one check box to the next, in every column
 
   UI.Label(panel, "Grand Navigator Settings", 16, -14, "GameFontNormalHuge")
-  local hint = UI.Label(panel, "/gn [options | menu | arrow | beacon | corpse | guard | help]", 16, -44, "GameFontHighlightSmall")
+  local hint = UI.Label(panel, "/gn opens Options  |  /gn [help | menu | arrow | beacon | corpse | silent]", 16, -44, "GameFontHighlightSmall")
   hint:SetWidth(210)
   hint:SetWordWrap(true)
 
@@ -181,12 +181,12 @@ function Options.Build()
   y = y - 52
   UI.Header(panel, "Tools", cx, y, 232)
   y = y - 36
-  page:Check(panel, "Show The Action Bar", cx, y, function() return GN.Bar and GN.Bar.frame and GN.Bar.frame:IsShown() or false end, function(on) if GN.Bar then GN.Bar.Show(on) end end,
-    "Action Bar", "The small bar of tools. Everything on it is also on the right-click menu.", 200)
+  page:Check(panel, "Silent Mode (No Chat Output)", cx, y, function() return GN.SilentOn() end, function(on) GN.SetSilent(on) end,
+    "Silent Mode", "Silences routine chat output whenever Grand Navigator plans, updates, or clears routes. Explicit queries like /gn help or /gn silent still reply.", 200)
   y = y - ROW
   if GN.Menu then
-    page:Check(panel, "Right-Click Menu On Minimap", cx, y, function() return GN.Menu.MinimapOn() end, function(on) GN.Menu.SetMinimap(on) end, "Right-Click Menu On The Minimap",
-      "Right-clicking the minimap opens Grand Navigator's menu after the game's own. Turn it off to leave the minimap alone. Right-clicking the arrow opens it either way.", 200)
+    page:Check(panel, "Show Minimap Button", cx, y, function() return GN.Menu.MinimapOn() end, function(on) GN.Menu.SetMinimap(on) end, "Minimap Button",
+      "Shows a Grand Navigator button on the minimap (and in FlareUI's minimap drawer). Left-click opens Options; right-click opens the Quick Menu; drag to move around the rim.", 200)
     y = y - ROW
   end
   page:Check(panel, "Dots At Route Ends On World Map", cx, y, function() return GN.Overlay.WorldEnds() end, function(on) GN.Overlay.SetWorldEnds(on) end, "Dots At Route Ends On The World Map",

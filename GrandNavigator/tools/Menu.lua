@@ -10,17 +10,45 @@ GN.Menu = Menu
 
 local function cmd(line) GN.Cmd(line) end
 
-function Menu.MinimapOn() return GN.DB().opts.minimapMenu ~= false end
-function Menu.SetMinimap(on) if on then GN.DB().opts.minimapMenu = nil else GN.DB().opts.minimapMenu = false end return Menu.MinimapOn() end
+local minimapBtn
+local function placeMinimapButton()
+  if not (minimapBtn and Minimap) then return end
+  local angle = tonumber(GN.DB().opts.minimapAngle) or 215
+  local rad = math.rad(angle)
+  local cos, sin = math.cos(rad), math.sin(rad)
+  local w = (Minimap.GetWidth and Minimap:GetWidth() or 140) * 0.5 + 5
+  local h = (Minimap.GetHeight and Minimap:GetHeight() or 140) * 0.5 + 5
+  local shapeFn = GN.Global("GetMinimapShape")
+  local shape = shapeFn and shapeFn() or "ROUND"
+  local x, y
+  if shape == "SQUARE" then
+    local qx = math.max(-w, math.min(w, cos * w * 1.414))
+    local qy = math.max(-h, math.min(h, sin * h * 1.414))
+    x, y = qx, qy
+  else
+    x, y = cos * w, sin * h
+  end
+  minimapBtn:ClearAllPoints()
+  minimapBtn:SetPoint("CENTER", Minimap, "CENTER", x, y)
+end
 
--- The menu holds what is wanted at a glance: the arrow and the radar on or off, the arrow unlocked to move or locked, the buttons for the options page and the radar window, the two reports and the tests.
--- Everything else (the arrow's look, the route style and line look, the trip switches, the action bar, the minimap switch) is on the options page. It is one menu wherever it is opened (the arrow, the minimap, /gn menu).
+function Menu.MinimapOn() return GN.DB().opts.minimapMenu ~= false end
+function Menu.SetMinimap(on)
+  if on then GN.DB().opts.minimapMenu = nil else GN.DB().opts.minimapMenu = false end
+  if minimapBtn then minimapBtn:SetShown(Menu.MinimapOn()) end
+  return Menu.MinimapOn()
+end
+function Menu.Button() return minimapBtn end
+
+-- The menu holds what is wanted at a glance: the arrow on or off, unlocking the arrow, silent mode, Options, diagnostics and reset.
+-- Everything else is on the options page (/gn). Open via the minimap button (right-click), arrow (right-click), or /gn menu.
 function Menu.Entries()
   local A = GN.Arrow
   local out = { { kind = "title", text = "Grand Navigator " .. tostring(GN.version or "") } }
   if A then out[#out + 1] = { kind = "check", text = "Show the arrow", get = function() return A.On() end, set = function() A.SetOn(not A.On()) end } end
   -- ticked while the arrow can be dragged: unticking it locks the arrow where it is (the arrow's own hint points here)
   if A then out[#out + 1] = { kind = "check", text = "Move the arrow (untick to lock)", get = function() return A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end } end
+  out[#out + 1] = { kind = "check", text = "Silent mode", get = function() return GN.SilentOn() end, set = function() GN.SetSilent(not GN.SilentOn()) end }
   out[#out + 1] = { kind = "button", text = "Options...", fn = function() if GN.Options then GN.Options.Open() end end }
   out[#out + 1] = { kind = "divider" }
   out[#out + 1] = { kind = "button", text = "Route info", fn = function() cmd("info") end }
@@ -138,12 +166,60 @@ function Menu.Open()
   return false
 end
 
--- Right-click on the minimap. The client's own right-click (the tracking menu) has already run by the time this hook does, so it is closed first.
-local hooked = false
-local function hookMinimap()
-  if hooked or type(Minimap) ~= "table" or not Minimap.HookScript then return end
-  hooked = pcall(Minimap.HookScript, Minimap, "OnMouseUp", function(_, button)
-    if button == "RightButton" and Menu.MinimapOn() then Menu.Open() end
-  end)
+-- Standard minimap button: Left-click opens Options, Right-click opens the quick Menu, Drag moves around the rim.
+-- Works on Blizzard's minimap AND is automatically picked up by FlareUI's Minimap Button Bag / Sundial Drawer.
+local function buildMinimapButton()
+  if minimapBtn or not (CreateFrame and Minimap) then return end
+  local b = CreateFrame("Button", "GrandNavigatorMinimapButton", Minimap)
+  b:SetSize(31, 31)
+  b:SetFrameStrata("MEDIUM")
+  b:SetFrameLevel(8)
+  b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+  local overlay = b:CreateTexture(nil, "OVERLAY")
+  overlay:SetSize(53, 53)
+  overlay:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  overlay:SetPoint("TOPLEFT")
+  local bg = b:CreateTexture(nil, "BACKGROUND")
+  bg:SetSize(20, 20)
+  bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+  bg:SetPoint("CENTER")
+  local icon = b:CreateTexture(nil, "ARTWORK")
+  icon:SetSize(18, 18)
+  icon:SetTexture("Interface\\AddOns\\GrandNavigator\\media\\icon")
+  icon:SetPoint("CENTER")
+  b.icon = icon
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  b:RegisterForDrag("LeftButton")
+  b:SetScript("OnClick", GN.Guard("minimap btn", function(_, button)
+    if button == "RightButton" then Menu.Open() else if GN.Options then GN.Options.Open() end end
+  end))
+  b:SetScript("OnDragStart", GN.Guard("minimap drag", function(self)
+    self:SetScript("OnUpdate", function()
+      local getC = GN.Global("GetCursorPosition")
+      if not (getC and Minimap.GetCenter) then return end
+      local cx, cy = getC()
+      local scale = Minimap.GetEffectiveScale and Minimap:GetEffectiveScale() or 1
+      local mx, my = Minimap:GetCenter()
+      if not (mx and my and cx and cy and scale > 0) then return end
+      local dx, dy = cx / scale - mx, cy / scale - my
+      local atan2 = math.atan2 or function(y, x) return math.atan(y / x) + ((x < 0) and (y >= 0 and math.pi or -math.pi) or 0) end
+      GN.DB().opts.minimapAngle = math.floor(math.deg(atan2(dy, dx)) + 0.5)
+      placeMinimapButton()
+    end)
+  end))
+  b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+  b:SetScript("OnEnter", GN.Guard("minimap tip", function(self)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("Grand Navigator", 1, 1, 1)
+    GameTooltip:AddLine("Left-click: Open Options", 0.85, 0.85, 0.85)
+    GameTooltip:AddLine("Right-click: Quick Menu", 0.85, 0.85, 0.85)
+    GameTooltip:AddLine("Drag: Move around minimap", 0.65, 0.65, 0.65)
+    GameTooltip:Show()
+  end))
+  b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  minimapBtn = b
+  placeMinimapButton()
+  b:SetShown(Menu.MinimapOn())
 end
-GN.On("PLAYER_LOGIN", hookMinimap)
+GN.On("PLAYER_LOGIN", buildMinimapButton)
