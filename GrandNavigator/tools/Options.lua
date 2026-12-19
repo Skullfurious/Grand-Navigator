@@ -1,6 +1,5 @@
 -- Grand Navigator options page: one page in the game's Options, under AddOns ("Grand Navigator"), laid out like Grand Compass HUD's settings: a heading, three columns
--- under gold-ruled headings (the arrow; the radar; trips, performance and tools), a tooltip on every control and a bar of resets at the bottom. The radar's many other numbers
--- stay in the Radar Settings window (the button on this page opens it). It reads and writes the same settings as the commands and the menu.
+-- under gold-ruled headings (the arrow; routing & beacon; trips, performance and tools), a tooltip on every control and a bar of resets at the bottom.
 --   Options.Register()   makes the page and puts it in the client's settings (once, at login); returns true when the client took it
 --   Options.Build()      fills the page with its controls (once; done when it is first shown); returns the page frame
 --   Options.Open()       opens the client's Options on this page; returns true when it could
@@ -26,26 +25,18 @@ local function nameOf(list, id)
   return tostring(id)
 end
 
--- A slider for one of the radar's number settings (Radar.NUMBERS): its range, step and default come from there. `percent` shows it as a percent. Returns the slider.
-local function radarSlider(parent, name, text, x, y, width, percent, body)
-  local R = GN.Radar
-  local spec = R.NUMBERS[name]
-  local function fmt(v) if percent then return pct(v) end return string.format("%." .. spec[5] .. "f", v) end
-  return page:Slider(parent, text, x, y, width, spec[2], spec[3], spec[6], function() return R.Get(name) end, function(v) R.Set(name, v) end, fmt, spec[4], body, percent and 100 or 1)
-end
-
--- Fills the page. Column A: the arrow. Column B: the radar. Column C: trips, performance, tools. Returns the page frame.
+-- Fills the page. Column A: the arrow. Column B: routing & beacon. Column C: trips, performance, tools. Returns the page frame.
 function Options.Build()
   if built or not panel then return panel end
   built = true
   local UI = GN.UI
   page = UI.Page()
   Options.page = page
-  local A, R, P, T, S, O = GN.Arrow, GN.Radar, GN.Party, GN.Transport, GN.Search, GN.Overlay
+  local A, P, T, S, O, G, B, Q = GN.Arrow, GN.Party, GN.Transport, GN.Search, GN.Overlay, GN.Goals, GN.Beacon, GN.Quest
   local ROW = 24 -- the step from one check box to the next, in every column
 
   UI.Label(panel, "Grand Navigator Settings", 16, -14, "GameFontNormalHuge")
-  local hint = UI.Label(panel, "/gn [options | menu | radar | arrow | guard | help]", 16, -44, "GameFontHighlightSmall")
+  local hint = UI.Label(panel, "/gn [options | menu | arrow | beacon | corpse | guard | help]", 16, -44, "GameFontHighlightSmall")
   hint:SetWidth(210)
   hint:SetWordWrap(true)
 
@@ -110,36 +101,54 @@ function Options.Build()
     page:Button(panel, "Back To The Top", ax, y, 190, function() A.Reset() end, "Arrow Back To The Top", "Puts the arrow back at its first place, at the top of the screen.")
   end
 
-  -- Column B: the radar ------------------------------------------------------------------------------------------------------
+  -- Column B: routing & on-screen beacon -------------------------------------------------------------------------------------
   local bx = 228
-  UI.Header(panel, "Radar", bx, -72, 170)
+  UI.Header(panel, "Routing & Beacon", bx, -72, 170)
   y = -108
-  if R then
-    page:Check(panel, "Show The Radar", bx, y, function() return R.On() end, function(on) R.SetOn(on) end, "Show The Radar",
-      "A see-through line map over the game view, centred on you: walls, ground edges, contour lines and your route.", 140)
-    y = y - ROW - 4
-    radarSlider(panel, "scale", "Zoom", bx, y, 108, false, "How many pixels a yard takes. Larger shows less ground, bigger. The mouse wheel over the radar changes it too.")
-    y = y - 44
-    radarSlider(panel, "size", "Size", bx, y, 108, false, "How many pixels across the radar is. A larger radar draws more pieces; the change applies after you stop moving the slider.")
-    y = y - 44
-    radarSlider(panel, "alpha", "Opacity", bx, y, 108, true, "How solid the whole map is. The layers in Radar Settings keep their own opacity under this one.")
-    y = y - 44
-    local function rcheck(text, get, set, tipTitle, body)
-      page:Check(panel, text, bx, y, get, set, tipTitle, body, 140)
-      y = y - ROW
-    end
-    rcheck("Fade Toward The Edge", function() return R.FadeOn() end, function(on) R.SetFade(on) end, "Fade Out Toward The Edge", "Fades the map out toward the rim of the radar.")
-    rcheck("Drag The View", function() return R.DragOn() end, function(on) R.SetDrag(on) end, "Drag The View", "Holding the radar key (the backtick) and dragging with the left button moves the view up to 400 yards from you. It comes back after a few seconds.")
-    rcheck("Hide Cells Out Of View", function() return R.CullOn() end, function(on) R.SetCull(on) end, "Hide Cells Out Of View",
-      "Squares of the map that lie outside the circle are laid out but not drawn. Faster, and nothing shows that you would have seen. Turn it off to compare.")
-    rcheck("Merge Touching Walls", function() return R.MergeOn() end, function(on) R.SetMerge(on) end, "Merge Overlapping Walls",
-      "Wall pieces that lie on one line and touch or overlap are drawn as one piece (no end moves more than a quarter of a yard). Fewer pieces to draw; the map is laid out again when you change it.")
-    local detailNames = R.DETAILS
-    page:Cycle(panel, bx, y, 170, detailNames, function() return R.Detail() end, function(name) R.SetDetail(name) end, function(name) return "Detail: " .. name end, "Detail",
-      "Balanced leaves out every other faint contour line and the tiniest walls of other floors. Light leaves out more. Full draws everything. The main walls are never thinned.")
-    y = y - 28
-    page:Button(panel, "All Radar Settings...", bx, y, 170, function() if GN.RadarPanel then GN.RadarPanel.Toggle() end end, "All Radar Settings",
-      "Opens the window with every radar number: the opacity of each layer, line widths, icons, the arrow and cone, the budget and the diagnostics.")
+  local function bcheck(text, get, set, tipTitle, body)
+    page:Check(panel, text, bx, y, get, set, tipTitle, body, 145)
+    y = y - ROW
+  end
+  if G then
+    bcheck("Auto-Route To Corpse", function() return G.CorpseAuto() end, function(on) G.SetCorpseAuto(on) end,
+      "Auto-Route To Corpse", "Automatically routes back to your body when you release spirit.")
+    bcheck("Pre-Cache Corpse Path", function() return G.CorpsePrepOn() end, function(on) G.SetCorpsePrep(on) end,
+      "Background Loose Corpse Pre-Cache", "Quietly pre-computes a loose path from the nearest graveyard in the background for instant switching on release.")
+    bcheck("Show Distance Tracker", function() return G.TrackerOn() end, function(on) G.SetTracker(on) end,
+      "Distance Tracker", "Shows remaining yards and estimated travel time along the active route.")
+  end
+  if Q then
+    bcheck("Auto-Route Focused Quest", function() return Q.On() end, function(on) Q.SetOn(on) end,
+      "Auto-Route Focused Quest", "Automatically routes to your focused quest objective when no manual waypoint is active.")
+  end
+  if B then
+    bcheck("Show On-Screen Beacon", function() return B.On() end, function(on) B.SetOn(on) end,
+      "On-Screen Beacon", "Displays the active quest or destination marker on screen (native 3D pin + radial HUD ring).")
+    bcheck("Sync Native 3D Pin", function() return B.PinOn() end, function(on) B.SetPin(on) end,
+      "Sync Native 3D Pin", "Syncs Blizzard's open-world UserWaypoint/SuperTrack 3D beacon to the active goal.")
+    bcheck("Show Radial HUD Ring", function() return B.HudOn() end, function(on) B.SetHud(on) end,
+      "Radial HUD Ring", "Shows a directional reticle around screen center pointing toward your active goal.")
+    y = y - 6
+    page:Slider(panel, "Beacon Ring Radius", bx, y, 108, B.RADIUS_MIN, B.RADIUS_MAX, 5,
+      function() return B.Radius() end, function(v) B.SetRadius(v) end,
+      function(v) return string.format("%d px", math.floor(v + 0.5)) end, B.RADIUS_DEFAULT,
+      "Distance in pixels from screen center to the directional beacon ring.", 1)
+    y = y - 48
+    page:Slider(panel, "Beacon Opacity", bx, y, 108, 0.1, 1.0, 0.05,
+      function() return B.Alpha() end, function(v) B.SetAlpha(v) end, pct, B.ALPHA_DEFAULT,
+      "Opacity of the radial HUD beacon ring.", 100)
+    y = y - 48
+  end
+  if G and GN.Nav then
+    page:Slider(panel, "Arrive Distance (yd)", bx, y, 108, G.ARRIVE_MIN, G.ARRIVE_MAX, 1,
+      function() return GN.Nav.ARRIVE end, function(v) G.SetArrive(v) end,
+      function(v) return string.format("%d yd", math.floor(v + 0.5)) end, G.ARRIVE_DEFAULT,
+      "Yards from your destination that count as arrived.", 1)
+    y = y - 48
+    page:Slider(panel, "Replan Tolerance (yd)", bx, y, 108, G.OFF_MIN, G.OFF_MAX, 1,
+      function() return GN.Nav.OFF end, function(v) G.SetTolerance(v) end,
+      function(v) return string.format("%d yd", math.floor(v + 0.5)) end, G.OFF_DEFAULT,
+      "How many yards off the planned line you can drift before a new route is calculated.", 1)
   end
 
   -- Column C: trips, performance, tools ---------------------------------------------------------------------------------------
@@ -195,25 +204,11 @@ function Options.Build()
   rule:SetSize(628, 1)
   rule:SetColorTexture(unpack(UI.RULE))
   page:Button(panel, "Reset All Routes", 16, -588, 130, function() GN.Reset() end, "Reset All Routes", "Stops the route in progress and clears every line this addon has drawn.")
-  if R then
-    page:Button(panel, "Radar Defaults", 152, -588, 120, function() R.Defaults() end, "Radar Defaults", "Puts every radar setting back to its default. Where the radar sits on screen is kept.")
-  end
-  page:Button(panel, "Guard Defaults", 278, -588, 120, function() GN.SetGuard(true); GN.SetJobShare(GN.JOB_SHARE) end, "Frame Guard Defaults", "Turns the frame guard on and sets its share back to two fifths of a frame.")
+  page:Button(panel, "Guard Defaults", 152, -588, 120, function() GN.SetGuard(true); GN.SetJobShare(GN.JOB_SHARE) end, "Frame Guard Defaults", "Turns the frame guard on and sets its share back to two fifths of a frame.")
 
   panel:SetScript("OnShow", GN.Guard("options", function() page.Refresh() end))
   page.Refresh()
   return panel
-end
-
--- The Radar settings the page shows change from the mouse wheel and the Radar Settings window too; the page follows them while it is open.
-local function follow()
-  local R = GN.Radar
-  if not R then return end
-  local prev = R.OnSet
-  R.OnSet = function(...)
-    if prev then prev(...) end
-    if page and panel and panel:IsShown() then page.Refresh() end
-  end
 end
 
 -- Makes the page and gives it to the client's settings, under AddOns (again, when the client did not take it the first time). The controls are made when the page
@@ -225,7 +220,6 @@ function Options.Register()
     panel = CreateFrame("Frame")
     panel.name = Options.NAME
     panel:SetScript("OnShow", GN.Guard("options", function() Options.Build() end))
-    follow()
   end
   local settings = GN.Global("Settings")
   if type(settings) ~= "table" or not (settings.RegisterCanvasLayoutCategory and settings.RegisterAddOnCategory) then return false end

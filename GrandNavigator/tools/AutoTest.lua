@@ -265,55 +265,6 @@ def("data", "tile decode", function(t)
   t.check(bad == 0, "link edges lie on both polygons and the edge height is about the mean of its ends", format("%d bad of %d links (%d inside the tile)", bad, checked, nearTile))
 end)
 
-def("data", "atlas: walls, ground edges and contour lines come out of the baked Stormwind tiles", function(t)
-  local A = GN.Atlas
-  forgetErrors(t, "atlas")
-  quiet(t)
-  if not t.check(A and A.Has(0, -8830, 630), "the atlas has the Trade District") then return end
-  t.check(not A.Has(0, 30000, 30000) and not A.Has(5, -8830, 630) and not A.Has(0, 0 / 0, 1), "no atlas where none was baked, on another map or for a bad point")
-  local bx, by = math.floor(-8830 / 64), math.floor(630 / 64)
-  local b = A.Block(0, bx, by)
-  if not t.check(b and b.nw > 20 and #b.w == b.nw * 4, "the block has walls, four numbers each", b and tostring(b.nw) or "none") then return end
-  local x0, y0, bad = bx * 64, by * 64, 0
-  for i = 1, b.nw do
-    local k = i * 4
-    local w = b.w
-    if w[k - 3] < x0 - 0.01 or w[k - 3] > x0 + 64.01 or w[k - 1] < x0 - 0.01 or w[k - 1] > x0 + 64.01 or w[k - 2] < y0 - 0.01 or w[k - 2] > y0 + 64.01 or w[k] < y0 - 0.01 or w[k] > y0 + 64.01 then bad = bad + 1 end
-  end
-  t.check(bad == 0, "every wall lies inside its block", bad .. " of " .. b.nw)
-  local lineBad = 0
-  for _, list in ipairs({ b.contours, b.edges }) do
-    for _, line in ipairs(list) do
-      if line.n < 2 or #line ~= line.n * 2 then lineBad = lineBad + 1 end
-      for k = 1, line.n do
-        if line[2 * k - 1] < x0 - 0.01 or line[2 * k - 1] > x0 + 64.01 or line[2 * k] < y0 - 0.01 or line[2 * k] > y0 + 64.01 then lineBad = lineBad + 1 end
-      end
-    end
-  end
-  t.check(lineBad == 0, "every contour line and edge has its points inside its block", tostring(lineBad))
-  local file, fl, fr, ft, fb = A.FillImage(0, bx, by)
-  t.check(b.fill == 0 or b.fill == 1, "a block says whether it has fill, 0 or 1", tostring(b.fill))
-  t.check(type(file) == "string" and file:find("GrandNavigator_Data_Atlas_EK\\fill\\f", 1, true) and file:find("%.tga$") and fr - fl == 0.25 and fb - ft == 0.25 and fl >= 0 and fr <= 1 and ft >= 0 and fb <= 1, "the fill picture of a block is a part of a quarter of a side of a file in the data addon", tostring(file))
-  local f2, _, _, t2 = A.FillImage(0, bx + 1, by)
-  local f3, l3 = A.FillImage(0, bx, by + 1)
-  t.check(f2 == file and t2 ~= ft and f3 == file and l3 ~= fl, "neighbouring blocks share a file and take different parts of it (north is up, so the next block to the north is a row higher, the next to the west a column to the left)")
-  t.check(A.FillImage("x", 1, 1) == nil and A.FillImage(0, 0 / 0, 1) == nil and A.FillImage(0, 1.5, 1) == nil and A.FillImage(99, 1, 1) == nil, "no fill picture for rubbish or a map without data")
-  local sBad, w2Bad = 0, #b.w2 ~= b.nw2 * 4 and 1 or 0
-  for _, line in ipairs(b.streets) do if line.n < 2 or #line ~= line.n * 2 then sBad = sBad + 1 end end
-  t.check(sBad == 0 and w2Bad == 0 and A.FORMAT == 5, "the street lines and the walls of the other floors are well formed", sBad .. " lines, " .. w2Bad .. " wall lists")
-  local n0 = A.stats.blocks
-  A.Clear()
-  local again = A.Block(0, bx, by)
-  t.check(again and again.nw == b.nw and A.stats.blocks == n0 + 1, "a block is decoded again after the cache is cleared, the same")
-  t.check(A.Register(0, { format = A.FORMAT, tiles = {} }) == true and A.Register("x", {}) == false and A.Register(0, 5) == false and A.Register(0, { format = A.FORMAT, tiles = 5 }) == false, "registering takes a map and a table of tiles")
-  t.check(A.Register(0, { format = A.FORMAT + 1, tiles = {} }) == false and A.Register(0, { tiles = {} }) == false, "data of another format is refused")
-  local saved = A.regions[0].tiles["48_30"]
-  A.regions[0].tiles["99_99"] = true
-  t.check(A.Block(0, math.floor((-31 * 1600 / 3 - 800) / 64), 0) == nil, "a block outside the tiles has no data")
-  A.regions[0].tiles["99_99"] = nil
-  A.regions[0].tiles["48_30"] = saved
-end)
-
 def("data", "bridges: a thin polygon joins the two polygons either side of a gap, and a bridge for changed data is left out", function(t)
   local M = GN.Mesh
   local list = M.bridges and M.bridges[0]
@@ -1716,7 +1667,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   local L = labels(items)
   t.check(items[1].kind == "title", "the menu starts with a title")
   t.check(#items <= 12, "the menu is short", tostring(#items))
-  for _, want in ipairs({ "Show the arrow", "Show the radar", "Options...", "Radar Settings...", "Route info", "Status", "Tests", "Reset all routes" }) do
+  for _, want in ipairs({ "Show the arrow", "Options...", "Route info", "Status", "Tests", "Reset all routes" }) do
     t.check(L[want], "has " .. want)
   end
   local bad = 0
@@ -1734,7 +1685,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   local seen = { title = 0, button = 0, check = 0, divider = 0 }
   local function node() local n = {} for _, k in ipairs({ "Title", "Button", "Checkbox", "Divider" }) do n["Create" .. k] = function(self) local key = ({ Title = "title", Button = "button", Checkbox = "check", Divider = "divider" })[k]; seen[key] = seen[key] + 1; return node() end end return n end
   M.Fill(node(), M.Entries())
-  t.check(seen.title == 1 and seen.button >= 6 and seen.check == 3 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
+  t.check(seen.title == 1 and seen.button >= 5 and seen.check == 2 and seen.divider >= 2, "the entries are handed to the client's menu object", format("%d buttons, %d checks", seen.button, seen.check))
   -- check boxes ask the client to keep the menu open
   swap(t, "MenuResponse", { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 })
   local responses = {}
@@ -1743,7 +1694,7 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   root.CreateCheckbox = function() return keeper() end
   root.CreateButton = function() return root end -- a submenu's entries land on the same recorder
   M.Fill(root, M.Entries())
-  local allRefresh = #responses == 3 -- the arrow, the radar, and moving the arrow
+  local allRefresh = #responses == 2 -- the arrow and moving the arrow
   for _, r in ipairs(responses) do if r ~= 2 then allRefresh = false end end
   t.check(allRefresh, "every check box answers Refresh, so a click leaves the menu open", #responses .. " answers")
   -- the cursor over a submenu: the client's submenus are parentless frames marked isMenuProxy, and GetOpenMenu gives only the first menu
@@ -1761,6 +1712,12 @@ def("api", "the right-click menu is short, fills the client's menu object and op
   swap(t, "MenuUtil", { CreateContextMenu = function(owner, gen) opened = true; ownerSeen = owner; gen(owner, node()) end })
   t.check(M.Open() and opened, "Open uses MenuUtil when the client has it")
   t.check(ownerSeen == UIParent and ownerSeen ~= nil, "the menu belongs to UIParent, so it stays when the arrow hides")
+  -- Revision 4 companion API hooks (GrandRadar / HUD bridge)
+  local A = GrandNavigatorAPI
+  t.check(type(A.OverlayRoutes(0)) == "table", "OverlayRoutes returns a route table")
+  t.check(type(A.OverlayLook()) == "string", "OverlayLook returns a route look string")
+  local bt = A.BeaconTarget()
+  t.check(bt == nil or type(bt) == "table", "BeaconTarget returns nil or a destination table")
   swap(t, "MenuUtil", { CreateContextMenu = function() error("boom") end })
   local ne, nc, ns = #GN.errors, GN.errorCount, #(GN.DB().errors or {})
   local ok = pcall(M.Open)
@@ -2828,7 +2785,7 @@ def("options", "floor memory: the floor of the last session is used after a relo
 end)
 
 def("options", "key bindings: every binding in Bindings.xml has a name and a command", function(t)
-  local words = { stop = true, pin = true, corpse = true, style = true, tracker = true, radar = true, radar_zoomin = true, radar_zoomout = true }
+  local words = { stop = true, pin = true, corpse = true, style = true, tracker = true }
   for word in pairs(words) do
     local label = _G["BINDING_NAME_GRANDNAVIGATOR_" .. word:upper()]
     t.check(type(label) == "string" and label ~= "", word .. " has a name in the key bindings window", tostring(label))
@@ -2842,55 +2799,6 @@ def("options", "key bindings: every binding in Bindings.xml has a name and a com
   t.check(not G.TrackerOn(), "the tracker binding hides the line")
   GrandNavigator_Binding("tracker")
   t.check(G.TrackerOn(), "and shows it again")
-  local R, was = GN.Radar, GN.Radar.On()
-  t.cleanup(function() GN.Radar.SetOn(was) end)
-  R.SetOn(false)
-  GrandNavigator_Binding("radar")
-  t.check(R.On(), "the radar binding shows the radar")
-  GrandNavigator_Binding("radar")
-  t.check(not R.On(), "and hides it again")
-  -- held with the wheel: the wheel zooms and the release does not toggle; a tap toggles
-  swap(t, "GetBindingKey", function() return "`" end)
-  swap(t, "IsKeyDown", function() return true end)
-  R.SetOn(true)
-  R.Set("scale", 5)
-  local before = R.Scale()
-  t.check(not GN.Goals.RadarWheel(1), "the wheel does nothing while the key is up")
-  GrandNavigator_Binding("radar", "down")
-  t.check(GN.Goals.RadarWheelShown(), "holding the key puts the wheel frame up")
-  GN.Goals.RadarWheel(1)
-  t.check(R.Scale() > before, "the wheel up zooms in", before .. " to " .. R.Scale())
-  GN.Goals.RadarWheel(-1); GN.Goals.RadarWheel(-1)
-  t.check(R.Scale() < before and not GN.Goals.RadarWheel(0) and not GN.Goals.RadarWheel("x") and not GN.Goals.RadarWheel(0 / 0), "and the wheel down zooms out; a bad notch does nothing")
-  GrandNavigator_Binding("radar", "up")
-  t.check(R.On() and not GN.Goals.RadarWheelShown(), "letting go after zooming leaves the radar as it was and puts the wheel frame down")
-  GrandNavigator_Binding("radar", "down"); GrandNavigator_Binding("radar", "up")
-  t.check(not R.On(), "a tap hides the radar")
-  GrandNavigator_Binding("radar", "up")
-  t.check(not R.On(), "a release with no press does nothing")
-  R.Set("scale", 5)
-  t.check(R.Zoom(1) == 6 and R.Zoom(-1) == 5 and not R.Zoom(0) and not R.Zoom("x") and R.Zoom(math.huge) ~= nil, "a zoom step is 1.2 times, kept in range")
-  R.Set("scale", 5)
-  R.SetOn(false)
-  -- the first-run default for the ` key
-  local opts, bound, saved = GN.DB().opts, {}, 0
-  local keep = opts.radarKeyDone
-  t.cleanup(function() opts.radarKeyDone = keep end)
-  swap(t, "GetBindingAction", function(key) return bound[key] or "" end)
-  swap(t, "SetBinding", function(key, action) bound[key] = action; return 1 end)
-  swap(t, "SaveBindings", function() saved = saved + 1 end)
-  swap(t, "GetCurrentBindingSet", function() return 1 end)
-  opts.radarKeyDone = nil
-  t.check(GN.Goals.DefaultRadarKey() == "set" and bound["`"] == "GRANDNAVIGATOR_RADAR" and saved == 1 and opts.radarKeyDone == true, "the ` key is bound to the radar the first time and saved")
-  t.check(GN.Goals.DefaultRadarKey() == "done" and saved == 1, "and not again")
-  opts.radarKeyDone, bound["`"] = nil, "TOGGLEWORLDMAP"
-  t.check(GN.Goals.DefaultRadarKey() == "taken" and bound["`"] == "TOGGLEWORLDMAP", "a key that already does something is left alone")
-  opts.radarKeyDone, bound["`"] = nil, nil
-  swap(t, "SetBinding", function() return nil end)
-  t.check(GN.Goals.DefaultRadarKey() == "failed", "a refused binding is reported")
-  swap(t, "SetBinding", function() error("boom") end)
-  opts.radarKeyDone = nil
-  t.check(GN.Goals.DefaultRadarKey() == "failed", "an error from the client is caught")
   local n = 0
   local old = GN.Cmd
   GN.Cmd = function(line) n = n + 1 end
@@ -3632,170 +3540,6 @@ local function find(t, query)
   return res
 end
 
--- Radar places: the stand-in database has quest givers (flag 2) with quests, a quest log, and the services of servicesEnv.
-local function placesEnv(t)
-  local env = servicesEnv(t, function(def)
-    def.npcInfo[20] = { flags = 2, name = "Giver Gale", fac = "AH" }        -- offers quests 100 (level 10), 101, 102 (done)
-    def.npcs[20] = { [12] = { { 30, 30 } } }                                -- (300, 300)
-    def.npcInfo[21] = { flags = 2 + 128, name = "Merchant Mo", fac = "A" }   -- a quest giver that is also a vendor
-    def.npcs[21] = { [12] = { { 31, 31 } } }
-    def.npcInfo[22] = { flags = 2, name = "Horde Hana", fac = "H" }          -- the other faction
-    def.npcs[22] = { [12] = { { 32, 32 } } }
-    def.npcInfo[23] = { flags = 0, name = "Boar", fac = nil }                -- an objective creature
-    def.npcs[23] = { [12] = { { 33, 33 } } }
-    def.quests = {
-      [100] = { name = "Too High", level = 10, req = 10, starts = true },
-      [101] = { name = "Easy Pickings", level = 3, req = 1 },
-      [102] = { name = "Already Done", level = 3, req = 1 },
-      [103] = { name = "Second Step", level = 3, req = 1, single = { 102 } },
-      [104] = { name = "Needs Many", level = 3, req = 1, group = { 102, 999 } },
-      [105] = { name = "Too Easy", level = 1, req = 1 },
-      [106] = { name = "Horde Only", level = 3, req = 1, races = 2 },
-      [200] = { name = "Boar Hunt", level = 3, req = 1 },
-    }
-    def.starts = { [20] = { 100, 102, 101 }, [21] = { 103, 104 }, [22] = { 101 } }
-    def.finishedBy = { [200] = { { 20 } } }
-    def.objectives = { [200] = { { { 23, "Boar slain" } } } }
-  end)
-  local def = env.def
-  local lib = GN.Global("LibQuestieDB")
-  lib.Enum.npcFlags.QUEST_GIVER = 2
-  lib.Enum.raceMaskById = { [1] = 1, [2] = 2 }
-  lib.Enum.classKeys = { WARRIOR = 1 }
-  local function q(field) return function(id) local d = def.quests[id]; return d and d[field] end end
-  lib.Quest.name, lib.Quest.requiredLevel, lib.Quest.questLevel = q("name"), q("req"), q("level")
-  lib.Quest.preQuestSingle, lib.Quest.preQuestGroup, lib.Quest.requiredRaces = q("single"), q("group"), q("races")
-  lib.Quest.finishedBy = function(id) return def.finishedBy[id] end
-  lib.Quest.objectives = function(id) return def.objectives[id] end
-  lib.Npc.questStarts = function(id) return def.starts[id] end
-  env.level, env.done, env.entries = 5, { [102] = true }, {}
-  swap(t, "UnitLevel", function() return env.level end)
-  swap(t, "UnitRace", function() return "Human", "Human", 1 end)
-  swap(t, "UnitClass", function() return "Warrior", "WARRIOR" end)
-  swap(t, "C_QuestLog", {
-    GetNumQuestLogEntries = function() return #env.entries end,
-    GetInfo = function(i) return env.entries[i] end,
-    IsComplete = function(id) return env.log[id] and env.log[id].complete or false end,
-    IsQuestFlaggedCompleted = function(id) return env.done[id] == true end,
-    GetTitleForQuestID = function(id) return env.log[id] and env.log[id].title end,
-    GetQuestObjectives = function(id) return env.log[id] and env.log[id].objs or {} end,
-    GetLogIndexForQuestID = function(id) return env.log[id] and 1 or nil end,
-  })
-  GN.Places.Forget()
-  t.cleanup(function() GN.Places.Forget() end)
-  env.take = function(id, complete, title)
-    env.log[id] = { complete = complete, title = title or def.quests[id].name, objs = {} }
-    env.entries[#env.entries + 1] = { questID = id, isHeader = false }
-    GN.Places.Changed()
-  end
-  env.near = function(r)
-    local P = GN.Places
-    local out
-    t.wait(function() out = P.Near(0, 300, 300, r or 300); return P.Near(0, 300, 300, 1) and GN.Places.Ready and GN.Places.Ready(0) end, 10)
-    return P.Near(0, 300, 300, r or 300)
-  end
-  return env
-end
-local function byName(list, name) for _, m in ipairs(list) do if m.name == name then return m end end end
-
-def("options", "places: quest givers, turn-ins, objectives and services near you", function(t)
-  local env = placesEnv(t)
-  local P = GN.Places
-  local list = env.near()
-  local gale = byName(list, "Giver Gale")
-  t.check(gale and gale.kind == "give" and gale.sub == "Easy Pickings", "a giver offers the first quest you can take: one too high a level and one done are passed over", gale and gale.sub or "none")
-  local mo = byName(list, "Merchant Mo")
-  t.check(mo and mo.kind == "give" and mo.sub == "Second Step", "a vendor with a quest is one mark, the quest first", mo and (mo.kind .. "/" .. tostring(mo.sub)) or "none")
-  t.check(not byName(list, "Horde Hana"), "a giver of the other faction is left out")
-  t.check(byName(list, "Smith Near") and byName(list, "Smith Near").kind == "repair", "a service NPC of your faction is marked with its kind")
-  t.check(not byName(list, "Horde Smith") and not byName(list, "Other Smith"), "the other faction and another continent are not")
-  for i = 2, #list do t.check(list[i - 1].d <= list[i].d, "nearest first") end
-  env.level = 11
-  P.Changed()
-  list = env.near()
-  gale = byName(list, "Giver Gale")
-  t.check(gale and gale.sub == "Too High", "at level 11 the quest of level 10 is offered first", gale and gale.sub or "none")
-  env.level = 5
-  env.take(101, false)
-  P.Changed()
-  list = env.near()
-  t.check(not byName(list, "Giver Gale") or byName(list, "Giver Gale").kind ~= "give", "a quest in the log is not offered again", tostring(byName(list, "Giver Gale") and byName(list, "Giver Gale").sub))
-  env.level = 10
-  t.check(P.Available(105) == false and select(2, P.Available(105)) == "trivial", "a quest eight levels below you is trivial")
-  env.level = 5
-  t.check(select(2, P.Available(106)) == "race", "a quest for another race is not available")
-  t.check(select(2, P.Available(104)) == "quests before it", "a group of quests that is not all done blocks it")
-  t.check(P.Available(103) == true, "one done quest before it is enough")
-end)
-
-def("options", "places: turn-ins and objectives come from the quest log", function(t)
-  local env = placesEnv(t)
-  local P = GN.Places
-  env.take(200, false, "Boar Hunt")
-  local list = env.near()
-  local boar = byName(list, "Boar Hunt")
-  t.check(boar and boar.kind == "objective" and boar.x == 330 and boar.y == 330, "an objective place is marked at its spawn", boar and boar.kind or "none")
-  env.log[200].complete = true
-  P.Changed()
-  list = env.near()
-  local turn = byName(list, "Boar Hunt")
-  t.check(turn and turn.kind == "turnin" and turn.x == 300, "a complete quest is marked at its finisher", turn and turn.kind or "none")
-  t.check(not P.Near(0, 300, 300, 5)[1] or P.Near(0, 300, 300, 5)[1].d <= 5, "only what lies within the radius")
-end)
-
-def("options", "places: the switches, and nothing breaks on garbage", function(t)
-  local env = placesEnv(t)
-  local P, opts = GN.Places, GN.DB().opts
-  t.cleanup(function() opts.radarGivers, opts.radarObjectives, opts.radarServices, opts.radarNames = nil, nil, nil, nil end)
-  env.take(200, false, "Boar Hunt")
-  local list = env.near()
-  local n = #list
-  t.check(P.On("givers") and P.On("services") and P.On("objectives") and P.On("names"), "all on by default")
-  P.Set("services", false)
-  t.check(opts.radarServices == false and not byName(env.near(), "Smith Near") and byName(env.near(), "Giver Gale"), "switching services off leaves the givers")
-  P.Set("givers", false)
-  t.check(not byName(env.near(), "Giver Gale") and byName(env.near(), "Boar Hunt"), "givers off leaves the objectives")
-  P.Set("objectives", false)
-  t.check(#env.near() == 0, "all three off gives nothing")
-  P.Set("services", true); P.Set("givers", true); P.Set("objectives", true)
-  t.check(opts.radarServices == nil and opts.radarGivers == nil and #env.near() == n, "back on, and a default is not saved")
-  t.check(select(2, P.Set("bogus", true)) == "no such switch" and P.On("bogus") == false, "a name that is no switch is refused")
-  for _, bad in ipairs({ "x", 0 / 0, 1 / 0, {}, false }) do
-    t.check(#P.Near(bad, bad, bad, bad) == 0, "garbage gives an empty list: " .. tostring(bad))
-  end
-  t.check(#P.Near(0, 300, 300, -5) == 0 and #P.Near(0, 300, 300, 0) == 0, "a radius of zero or less gives nothing")
-end)
-
-def("options", "radar marks: icons and names lie where the ground puts them", function(t)
-  local env = placesEnv(t)
-  local R = GN.Radar
-  local host = R.Host
-  if not (R.Marks and host and host.frame()) then return t.skip("the radar has no frame here") end
-  local M = R.Marks
-  local readyWas = host.ready
-  host.ready = function() return true end -- in the client the cells at the made-up spot (300, 300) are not built, and marks wait for the picture under them
-  t.cleanup(function() host.ready = readyWas; M.Hide() end)
-  env.near()
-  env.take(200, false, "Boar Hunt")
-  env.px, env.py = 300, 300
-  GN.Places.Changed()
-  env.near()
-  local scale = R.Scale()
-  M.Update(0, 300, 300, 1, nil)
-  local shown, names = M.Drawn()
-  t.check(shown >= 4, "the marks around the player are drawn", tostring(shown))
-  t.check(names >= 3 and names <= M.MAX_LABELS, "with names beside the icons", tostring(names))
-  GN.Places.Set("names", false)
-  t.cleanup(function() GN.DB().opts.radarNames = nil end)
-  M.Update(0, 300, 300, 1, nil)
-  t.check(select(2, M.Drawn()) == 0, "names off: no names")
-  M.Update(0, 300 + 4000, 300, 1, nil)
-  t.check(M.Drawn() == 0, "far from everything: nothing is drawn")
-  M.Hide()
-  t.check(M.Drawn() == 0, "Hide takes everything down")
-  t.check(scale == R.Scale(), "and the zoom is not touched")
-end)
-
 def("options", "services: queries are read as a kind and a word", function(t)
   local S = GN.Services
   local k, f = S.Parse("repair")
@@ -4018,285 +3762,6 @@ def("options", "hostile input: the public API answers bad values without an erro
   for _, v in ipairs(HOSTILE) do pcall(API.On, v, v); pcall(API.Off, v) end
 end)
 
-def("options", "radar: settings are clamped and saved, the maths is the minimap's, the source is checked, and the walls follow the player's height", function(t)
-  quiet(t)
-  local R, opts = GN.Radar, GN.DB().opts
-  local snapshot = {}
-  for k, v in pairs(opts) do snapshot[k] = v end
-  local source = R.source
-  t.cleanup(function() for k in pairs(opts) do opts[k] = nil end for k, v in pairs(snapshot) do opts[k] = v end; R.source = source; R.Apply() end)
-  for _, spec in pairs(R.NUMBERS) do opts[spec[1]] = nil end
-  opts.radar, opts.radarFade, opts.radarShatter, opts.radarMark = nil, nil, nil, nil
-  t.check(not R.On() and R.Scale() == 3.11 and R.Alpha() == 1 and R.Size() == 650 and R.Walls() == 0.5 and R.Contours() == 0.15 and R.Arrow() == 18 and R.Cone() == 0.25 and R.ConeSize() == 240 and R.Decay() == 0.8 and R.Budget() == 12000, "the defaults: off, 3.11 pixels a yard, 1, 650, walls 0.5, contours 0.15, arrow 18, cone 0.25 of 240 pixels")
-  t.check(R.Set("scale", "100") == 12 and R.Set("scale", 0.01) == 1.5 and opts.radarScale == 1.5, "a number is clamped to its range and saved")
-  t.check(R.Set("scale", 3.11) == 3.11 and opts.radarScale == nil, "the default is not saved")
-  t.check(R.Set("alpha", 0.123) == 0.12 and R.Set("contours", 0.126) == 0.13, "a number is rounded to the decimals its setting has")
-  t.check(not R.Set("scale", "big") and not R.Set("alpha", 0 / 0) and not R.Set("size", {}) and not R.Set("style", 1) and not R.Set(5, 5) and not R.Set(nil, nil), "a bad value or name is refused")
-  opts.radarScale, opts.radarAlpha, opts.radarSize, opts.radarContours = "x", 5, 3, -1
-  t.check(R.Scale() == 3.11 and R.Alpha() == 1 and R.Size() == 650 and R.Contours() == 0.15, "a damaged saved value gives the default")
-  R.Set("contours", 0.8)
-  R.Defaults()
-  t.check(opts.radarContours == nil and opts.radarScale == nil and R.Contours() == 0.15, "the defaults button puts every number back")
-  t.check(R.RouteAlpha() == 0.6 and R.RouteSize() == 0.7 and R.Set("route", 5) == 1 and R.Set("routeSize", 0) == 0.4 and R.Set("route", "x") == false, "the route has its own opacity and thickness, clamped")
-  R.Defaults()
-  t.check(R.IconAlpha() == 0.8 and R.LabelAlpha() == 0.55 and R.PlayerAlpha() == 0.5, "icons, names and your arrow each have an opacity of their own")
-  t.check(R.Set("labels", 2) == 1 and R.Set("player", -1) == 0 and R.Set("icons", "0.4") == 0.4 and R.Set("icons", "x") == false, "their opacities are clamped, and text that is no number is refused")
-  t.check(opts.radarLabels == 1 and opts.radarPlayer == 0 and opts.radarIcons == 0.4, "and saved under their own keys, a default not at all")
-  R.Defaults()
-  local lines, realPrint, wasOn = {}, GN.Print, GN.Debug.on
-  GN.Print = function(fmt, ...) lines[#lines + 1] = select("#", ...) > 0 and string.format(fmt, ...) or fmt end
-  t.cleanup(function() GN.Print = realPrint; GN.Debug.on = wasOn end)
-  GN.Debug.on = false
-  R.Zoom(1, "test"); R.Zoom(-1, "test")
-  t.check(#lines == 0 and R.Zoom(0) == false, "with debug off a zoom writes nothing to chat")
-  GN.Debug.on = true
-  R.Zoom(1, "test"); R.Zoom(-1, "wheel")
-  t.check(#lines == 2 and lines[1]:find("[radar] zoom test", 1, true) and lines[2]:find("zoom wheel", 1, true), "with debug on every zoom says who asked and the scales", table.concat(lines, " | "))
-  GN.Print, GN.Debug.on = realPrint, wasOn
-  R.Defaults()
-  t.check(R.Key() == "650|wcfos|2|2|12000|b-" and R.Set("contours", 0) == 0 and R.Key() == "650|w-fos|2|2|12000|b-" and R.Set("walls", 0) == 0 and R.Key() == "650|--fos|2|2|12000|b-" and R.Set("contours", 0.2) == 0.2 and R.Key() == "650|-cfos|2|2|12000|b-" and R.Set("scale", 3) == 3 and R.Key() == "650|-cfos|2|2|12000|b-" and R.SetDetail("full") == "full" and R.Key() == "650|-cfos|2|2|12000|f-", "the cells' key follows what changes them, and not the zoom")
-  R.Defaults()
-  t.check(R.Set("fill", 0) == 0 and R.Set("floors", 0.4) == 0.4 and R.Set("streets", 0) == 0 and R.Set("wallWidth", 8) == 8 and R.Set("lineWidth", 1) == 1 and R.Key() == "650|wc-o-|8|1|12000|b-", "the fill, the other floors, the street lines and the line widths are in the key")
-  R.Defaults()
-  t.check(R.Budget() == 12000 and R.Set("budget", 10) == 2000 and R.Set("budget", 1e6) == 40000 and R.Key():find("|40000|b%-$") and R.Set("budget", "x") == false and (R.Defaults() or true) and R.Budget() == 12000, "the budget of pieces drawn at once is clamped, a default is not saved, and it is in the cells' key")
-  t.check(R.Backdrop() == 0.2 and R.Set("backdrop", 0.6) == 0.6 and R.Backdrop() == 0.6 and R.Set("backdrop", 5) == 1 and R.Key() == "650|wcfos|2|2|12000|b-" and (R.Defaults() or true) and R.Backdrop() == 0.2, "the backdrop is 0.2 by default, clamped to 1, and does not change the cells' key")
-  t.check(R.Dim == nil and R.Grow == nil and R.NUMBERS.zoomDim == nil and R.Set("scale", 1.5) == 1.5 and R.Key() == R.Key(), "the lines are not dimmed or widened for a zoom")
-  t.check(R.Detail() == "balanced" and R.SetDetail("FULL") == "full" and R.Detail() == "full" and R.SetDetail("light") == "light" and R.SetDetail("balanced") == "balanced" and R.SetDetail("x") == false and R.SetDetail(nil) == false and R.SetDetail(5) == false and R.SetDetail({}) == false and R.Detail() == "balanced" and (R.SetDetail("light") or true) and (R.Defaults() or true) and R.Detail() == "balanced", "the detail is balanced by default, full and light can be chosen, rubbish changes nothing")
-  t.check(select("#", R.OnScreen()) == 2 and type((R.OnScreen())) == "number" and select(2, R.OnScreen()) >= 0, "the cells drawn and their pieces can be counted")
-  t.check(not R.MergeOn() and R.SetMerge(true) == true and R.MergeOn() and R.Key():find("|bm$") and R.SetMerge("x") == true and R.SetMerge(nil) == true and R.SetMerge(false) == false and not R.MergeOn() and (R.SetMerge(true) or true) and (R.Defaults() or true) and not R.MergeOn(), "merging wall pieces is off by default, can be turned on, is in the cells' key, rubbish changes nothing")
-  t.check(R.SeamOn() and R.SetSeam(false) == false and not R.SeamOn() and GN.DB().opts.radarSeam == false and R.SetSeam("x") == false and R.SetSeam(nil) == false and R.SetSeam({}) == false and R.SetSeam(true) == true and R.SeamOn() and GN.DB().opts.radarSeam == nil
-    and (R.SetSeam(false) or true) and (R.Defaults() or true) and R.SeamOn(), "closing the pixel seams between fill pictures is on by default, can be turned off, rubbish changes nothing")
-  t.check(R.CullOn() and R.SetCull(false) == false and not R.CullOn() and R.SetCull("x") == false and R.SetCull(nil) == false and R.SetCull(true) == true and R.CullOn() and (R.Defaults() or true) and R.CullOn(), "hiding the cells out of view is on by default, can be turned off, rubbish changes nothing")
-  local seen = {}
-  local hook = R.OnSet
-  R.OnSet = function(name) seen[#seen + 1] = name end
-  R.Zoom(1, "test"); R.Set("fill", 0.3); R.Set("nothing", 1)
-  R.OnSet = hook
-  R.Defaults()
-  t.check(#seen == 2 and seen[1] == "scale" and seen[2] == "fill", "every change of a setting tells the settings window (a zoom by the wheel too), a refused one does not", table.concat(seen, ","))
-  t.check(R.ArrowStyle() == "classic" and R.SetArrowStyle("MINIMAP") == "minimap" and R.ArrowStyle() == "minimap" and GN.DB().opts.radarArrowStyle == "minimap" and R.SetArrowStyle("classic") == "classic" and GN.DB().opts.radarArrowStyle == nil, "your arrow is the golden classic one by default, can be the minimap one, and the default is not saved")
-  local bad = true
-  for _, junk in ipairs({ "nothing", "", 5, {}, false, print, 0 / 0 }) do
-    local ok, got = pcall(R.SetArrowStyle, junk)
-    if not ok or got ~= false or R.ArrowStyle() ~= "classic" then bad = false end
-  end
-  t.check(bad, "an arrow that is not one is refused with a reason, never an error, and changes nothing")
-  local files = true
-  for _, name in ipairs(R.ARROW_NAMES) do if not (R.ARROWS[name] and type(R.ARROWS[name][1]) == "string" and R.ARROWS[name][2] >= 1) then files = false end end
-  t.check(files and #R.ARROW_NAMES == 2 and R.ARROWS.classic[1]:find("media\\marker_classic", 1, true), "every arrow has its texture and an outline size, and the golden one is in media")
-  local before = R.ConeSize()
-  R.Set("arrow", 100); R.Set("scale", 6)
-  t.check(R.ConeSize() == before and R.Set("coneSize", 300) == 300 and R.ConeSize() == 300 and R.Arrow() == 100 and R.Set("coneSize", 5000) == 800 and R.ConeSize() == math.min(R.Size(), 800), "the cone's size is its own setting: the arrow's size and the zoom do not change it, and the arrow's size does not follow it")
-  R.Defaults()
-  t.check(R.Loaded({ IsObjectLoaded = function() return false end }) == false and R.Loaded({ IsObjectLoaded = function() return true end }) == true and R.Loaded({}) == true and R.Loaded(nil) == true and R.Loaded("x") == true and R.Loaded({ IsObjectLoaded = function() error("no") end }) == true and R.Loaded({ IsObjectLoaded = function() return nil end }) == true, "a texture counts as loaded when the client says so, and when it cannot be asked: only a plain false makes a cell wait")
-  do
-    local wasWait = R.WaitOn()
-    t.check(R.SetWait(false) == false and R.SetWait("x") == false and R.SetWait({}) == false and R.SetWait(nil) == false and R.SetWait(0 / 0) == false and R.SetWait(true) == true and R.WaitOn() == true, "the load gate is a setting that refuses things that are not true or false")
-    R.SetWait(wasWait)
-    local was = R.Recording()
-    R.SetRecord(false)
-    R.Note("not recorded %d", 1)
-    t.check(R.Recording() == false and R.SetRecord("yes") == false and R.SetRecord({}) == false and R.SetRecord(0 / 0) == false and R.SetRecord(nil) == false, "the recorder is off by default and refuses things that are not true or false")
-    t.check(R.SetRecord(true) == true and R.Recording() == true, "the recorder turns on")
-    for i = 1, R.RECORD_EVENTS + 20 do R.Note("event %d", i) end
-    R.Note("bad format %d", "text")
-    R.Note(nil)
-    R.Note({}, 1, 2)
-    local text = R.Dump()
-    local count = 0
-    for _ in text:gmatch("\n  E ") do count = count + 1 end
-    t.check(type(text) == "string" and text:find("RADAR DIAGNOSTICS", 1, true) and text:find("settings in force", 1, true) and text:find("== recorder", 1, true) and count <= R.RECORD_EVENTS and count >= R.RECORD_EVENTS - 1, "the dump has its parts and the recorder keeps only the latest events (" .. count .. ")")
-    t.check(type(R.StateLine()) == "string" and R.StateLine():find("cells", 1, true), "the state line says what the cells are doing")
-    local db = GN.DB()
-    local before = db.radarDumps
-    db.radarDumps = nil
-    for _ = 1, 5 do R.Diagnose() end
-    t.check(#db.radarDumps == 3 and type(db.radarDumps[3].text) == "string", "the dump is saved, the last three")
-    db.radarDumps = before
-    t.check(R.Rebuild() == true or R.Rebuild() == false, "a rebuild answers with a boolean")
-    R.SetRecord(was)
-  end
-  t.check(R.NumberName("WALLWIDTH") == "wallWidth" and R.NumberName("routesize") == "routeSize" and R.NumberName("nothing") == nil and R.NumberName(5) == nil and R.NumberName({}) == nil, "a command word finds its setting whatever its case, and rubbish finds none")
-  t.check(R.DragOn() == true and R.SetDrag(false) == false and R.DragOn() == false and R.SetDrag("x") == false and R.DragOn() == false and (R.Defaults() or true) and R.DragOn() == true, "dragging is a setting, on by default, off when switched off, and Defaults puts it back")
-  R.Recenter()
-  t.check(select(1, R.Pan(30, -20)) == 30 and select(2, R.GetPan()) == -20 and R.Pan(5000, -5000) == R.MAX_PAN and select(2, R.GetPan()) == -R.MAX_PAN and R.Pan(0, 0) == 0, "the pan is kept within its reach of the player")
-  local junk = { "x", 0 / 0, 1 / 0, {}, false, true, print }
-  local panOk = true
-  for _, a in ipairs(junk) do
-    for _, b in ipairs(junk) do
-      local ok, r = pcall(R.Pan, a, b)
-      if not ok or r ~= false then panOk = false end
-    end
-  end
-  t.check(panOk and R.Pan("5", 2) == false, "a pan from anything but real numbers is refused with a reason, never an error")
-  R.Pan(40, 40); R.Recenter()
-  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "recentering puts the view back on the player")
-  R.Defaults()
-  t.check(R.SetSource(nil) == false and R.SetSource({}) == false and select(2, R.SetSource({ Player = print })) == "Hidden", "a source without all its functions is refused, naming the first it lacks")
-  local fake = {}
-  for _, name in ipairs({ "Player", "Hidden", "Facing", "Lines", "Routes" }) do fake[name] = function() end end
-  t.check(R.SetSource(fake) == true and R.source == fake, "a complete source is taken")
-  local x, y = R.Project(10, 0, 2)
-  local mx, my = GN.Overlay.MiniFromOffset(10, 0, 0, 1, 2, 2)
-  t.check(x == mx and y == my and (x ~= 0 or y ~= 0), "a point is projected as the minimap does, one pixel scale", format("%.2f %.2f", x, y))
-  local fx, fy = R.Project(0, 0, 2)
-  t.check(fx == 0 and fy == 0, "the point you stand on is in the middle")
-  t.check(R.Visible(700, 5) == 70 and R.Visible(700, 0) == nil and R.Visible(0 / 0, 5) == nil, "the radius of the view follows the size and the scale")
-  local ix, iy, cx, cy = R.CellOf(-100, 70)
-  t.check(ix == -2 and iy == 1 and cx == -96 and cy == 96 and R.CellOf(0 / 0, 1) == nil, "a point lies in a cell of 64 yd, whose middle is known")
-  local want = R.Wanted(-100, 70, 700, 5)
-  local sorted = #want > 4 and #want <= R.MAX_CELLS
-  for i = 2, #want do if want[i].d < want[i - 1].d then sorted = false end end
-  t.check(sorted and want[1].key == ix .. ":" .. iy, "the cells to keep are the nearest ones, nearest first, the one you stand in first", #want .. " cells")
-  t.check(#R.Wanted(0 / 0, 0, 700, 5) == 0 and #R.Wanted(0, 0, 700, 0) == 0, "numbers that are not real give no cells")
-  t.check(R.Snap(1.3, 0.5) == 1.5 and R.Snap(-1.3, 0.5) == -1.5 and R.Snap(1.3, nil) == 1.3 and R.Snap(0 / 0, 0.5) == 0, "a length is rounded to whole pixels")
-  t.check(R.FadeOn() and R.SetFade(false) == false and opts.radarFade == false and R.SetFade(true) == true and opts.radarFade == nil, "the edge fade can be switched off and on, and the default is not saved")
-  t.check(R.ShatterOn() and R.SetShatter(false) == false and opts.radarShatter == false and R.SetShatter(true) == true and opts.radarShatter == nil, "the shatter can be switched off (the radar then fades away whole) and on, and the default is not saved")
-  t.check(R.MarkStyle() == "pirate" and R.SetMarkStyle("classic") == "classic" and opts.radarMark == "classic" and R.SetMarkStyle("pirate") == "pirate" and opts.radarMark == nil, "the end-of-route mark can be the drawn X or the two bars, and the default is not saved")
-  for _, bad in ipairs({ 5, true, {}, "Classic", "" }) do R.SetMarkStyle("classic"); R.SetMarkStyle(bad); t.check(R.MarkStyle() == "classic", "a mark style that is not one of the two changes nothing", tostring(bad)) end
-  R.SetMarkStyle(nil); t.check(R.MarkStyle() == "classic", "no style changes nothing"); R.SetMarkStyle("pirate")
-  t.check(R.ValidPlace({ "CENTER", "CENTER", 10, -20 }) and not R.ValidPlace({ "NOWHERE", "CENTER", 0, 0 }) and not R.ValidPlace({ "CENTER", "CENTER", 0 / 0, 0 }), "a saved place is checked")
-  -- the lines of a cell come from the atlas: Stormwind, the Trade District
-  local S = GN.RadarSource
-  local _, _, mx, my = R.CellOf(-8830, 630)
-  local lines = GN.RunSync(S.Lines, 0, mx, my, R.CELL)
-  t.check(type(lines) == "table" and #lines.walls > 20 and #lines.walls <= R.CELL_WALLS and #lines.edges <= R.CELL_WALLS and #lines.contours <= R.CELL_LINES and #lines.index <= R.CELL_LINES, "a cell of the Trade District has walls within the radar's line budget", #lines.walls .. " walls, " .. #lines.edges .. " edges, " .. #lines.contours .. " + " .. #lines.index .. " contour lines")
-  local inside = true
-  for _, list in ipairs({ lines.walls, lines.edges, lines.contours, lines.index }) do
-    for _, e in ipairs(list) do
-      if e[1] < mx - 32.01 or e[1] > mx + 32.01 or e[3] < mx - 32.01 or e[3] > mx + 32.01 or e[2] < my - 32.01 or e[2] > my + 32.01 or e[4] < my - 32.01 or e[4] > my + 32.01 then inside = false end
-    end
-  end
-  t.check(inside, "every line of the cell lies inside the cell")
-  local full = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "full")
-  local bal = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "balanced")
-  local light = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "light")
-  local function shortest(list) local m = math.huge; for _, w in ipairs(list) do m = math.min(m, math.sqrt((w[3] - w[1]) ^ 2 + (w[4] - w[2]) ^ 2)) end; return m end
-  t.check(#full.contours == #lines.contours and #bal.contours <= #full.contours and #light.contours == 0 and #light.streets == 0 and #bal.index == #full.index and #light.index == #full.index
-    and #bal.sindex == #full.sindex and #light.sindex == #full.sindex and #bal.walls == #full.walls and #light.walls == #full.walls and #bal.edges == #full.edges and #light.edges == #full.edges,
-    "the detail thins the plain contour and street lines only: the index lines, the walls and the edges stay whole", string.format("%d/%d/%d contours, %d/%d/%d streets", #full.contours, #bal.contours, #light.contours, #full.streets, #bal.streets, #light.streets))
-  t.check(#full.floors == #lines.floors and #bal.floors <= #full.floors and #light.floors <= #bal.floors and shortest(bal.floors) >= S.FLOOR_MIN.balanced - 1e-6 and shortest(light.floors) >= S.FLOOR_MIN.light - 1e-6 and #full.floors > #light.floors,
-    "the walls of other floors under 2 yards (balanced) or 4 yards (light) are left out", string.format("%d/%d/%d", #full.floors, #bal.floors, #light.floors))
-  local merged = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "full", true)
-  t.check(#merged.walls <= #full.walls and #merged.floors <= #full.floors and #merged.edges == #full.edges and #merged.contours == #full.contours and #merged.index == #full.index,
-    "merging only joins wall pieces: the edges and the contour lines stay as they are", string.format("walls %d -> %d, floors %d -> %d", #full.walls, #merged.walls, #full.floors, #merged.floors))
-  local mbal = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "balanced", true)
-  t.check(shortest(mbal.floors) >= S.FLOOR_MIN.balanced - 1e-6 and #mbal.floors <= #merged.floors, "pieces are merged before the short ones are left out")
-  -- Source.Merge on a made-up list: overlapping, touching and nearly collinear pieces become one, the rest stays
-  local M = S.Merge
-  local m1 = M({ { 0, 0, 5, 0 }, { 4, 0.1, 9, 0.1 }, { 9.3, 0, 12, 0 }, { 0, 2, 5, 2 }, { 20, 0, 22, 0 }, { 5, -3, 5, 3 } })
-  local function span(w) return math.max(w[1], w[3]) - math.min(w[1], w[3]) end
-  local wide, others = 0, 0
-  for _, w in ipairs(m1) do if math.abs(w[2] - w[4]) < 0.01 and span(w) > 11.9 then wide = wide + 1 else others = others + 1 end end
-  t.check(#m1 == 4 and wide == 1 and others == 3, "overlapping, touching and nearly collinear pieces become one; a piece two yards off, one far along and one across stay", #m1 .. " pieces, " .. wide .. " wide")
-  local m2 = M({ { 0, 0, 5, 0 }, { 6, 0, 8, 0 } })
-  t.check(#m2 == 2, "a gap of a yard is a doorway, not merged")
-  local bad = 0
-  for _, junk in ipairs({ false, 5, "x", {}, { 1 }, { {} }, { { 1, 2, 3 } }, { { 0 / 0, 0, 1, 1 } }, { { 1 / 0, 0, 1, 1 } }, { { "a", "b", "c", "d" } }, { { 1, 1, 1, 1 } }, { 5, "x", {}, { { 0, 0, 1, 0 } } } }) do
-    local ok, got = pcall(M, junk)
-    if not ok or type(got) ~= "table" then bad = bad + 1 end
-  end
-  local ok1, g1 = pcall(M, { { 0, 0, 5, 0 }, { 4, 0, 9, 0 } }, "x", 0 / 0)
-  local ok2, g2 = pcall(M, { { 0, 0, 5, 0 }, { 4, 0, 9, 0 } }, -1, -1)
-  t.check(bad == 0 and ok1 and #g1 == 1 and ok2 and #g2 == 1 and #M({ 5, "x", {}, { { 0, 0, 1, 0 } } }) == 0 and #M({ { 1, 1, 1, 1 } }) == 0, "garbage in, a list out; bad tolerances fall back to the defaults", tostring(bad))
-  -- every end of every original piece lies within the tolerance of the piece that replaces it (a seeded scatter of nearly parallel pieces)
-  local seed, rnd = 12345, nil
-  rnd = function() seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 end
-  local scatter = {}
-  for i = 1, 300 do
-    local y, x = math.floor(rnd() * 6) * 3 + (rnd() - 0.5) * 0.3, rnd() * 40
-    scatter[i] = { x, y + (rnd() - 0.5) * 0.1, x + 1 + rnd() * 6, y + (rnd() - 0.5) * 0.1 }
-  end
-  local mm = M(scatter)
-  local uncovered = 0
-  for _, o in ipairs(scatter) do
-    local covered = false
-    for _, w in ipairs(mm) do
-      local dx, dy = w[3] - w[1], w[4] - w[2]
-      local len = math.sqrt(dx * dx + dy * dy)
-      local ux, uy = dx / len, dy / len
-      local function inside(x, y)
-        local d, p = (x - w[1]) * -uy + (y - w[2]) * ux, (x - w[1]) * ux + (y - w[2]) * uy
-        return math.abs(d) <= S.MERGE_OFFSET + 1e-6 and p >= -1e-6 and p <= len + 1e-6
-      end
-      if inside(o[1], o[2]) and inside(o[3], o[4]) then covered = true break end
-    end
-    if not covered then uncovered = uncovered + 1 end
-  end
-  t.check(uncovered == 0 and #mm < #scatter, "merged pieces cover every original piece within the tolerance", string.format("%d pieces -> %d, %d uncovered", #scatter, #mm, uncovered))
-  local odd = GN.RunSync(S.Lines, 0, mx, my, R.CELL, "rubbish")
-  t.check(#odd.contours == #full.contours and #odd.streets == #full.streets and #odd.floors == #full.floors, "a detail that is not a name gives everything")
-  t.check(type(lines.floors) == "table" and type(lines.streets) == "table" and type(lines.sindex) == "table", "a cell also carries the walls of other floors and the street lines")
-  local ft = lines.fill
-  t.check(ft == nil or (type(ft.file) == "string" and ft[2] > ft[1] and ft[4] > ft[3]), "the fill of a cell is nil or a file with the part of it that is the cell")
-  local solid
-  for _, probe in ipairs({ { -8830, 800 }, { -8600, 700 }, { -9000, 500 } }) do
-    local _, _, px, py = R.CellOf(probe[1], probe[2])
-    local got = GN.RunSync(S.Lines, 0, px, py, R.CELL)
-    solid = solid or got.fill
-  end
-  t.check(solid ~= nil, "some cell near the Trade District has unwalkable ground to fill")
-  local none = GN.RunSync(S.Lines, 0, 20000, 20000, R.CELL)
-  t.check(#none.walls == 0 and #none.edges == 0 and #none.contours == 0 and #none.index == 0 and none.fill == nil, "where there is no atlas nothing is drawn")
-  for _, call in ipairs({ { 0, 0 / 0, my, R.CELL }, { 0, mx, my, 32 }, { 99, mx, my, R.CELL }, { "x", mx, my, R.CELL }, { 0, "y", my, R.CELL } }) do
-    local ok, got = pcall(GN.RunSync, S.Lines, unpack(call))
-    t.check(ok and type(got) == "table" and type(got.walls) == "table", "bad input to the source's lines gives empty lists, not an error", tostring(got))
-  end
-  -- a hill in Elwynn Forest has contour lines and no walls
-  local _, _, hx, hy = R.CellOf(-9500, 100)
-  local hill = GN.RunSync(S.Lines, 0, hx, hy, R.CELL)
-  t.check(type(hill) == "table", "a cell outside the baked tiles answers")
-end)
-
-def("options", "radar settings window: every slider, switch and cycle button of the radar is in it, clicking each works and a menu has the radar's two entries only", function(t)
-  local P, R = GN.RadarPanel, GN.Radar
-  local errors = GN.errorCount or 0
-  local shown = P.Toggle()
-  local f = P.Frame()
-  t.check(shown and f and f:IsShown() and #f.boxes >= 14 and f.style and f.detail, "the window opens with its boxes and its two cycle buttons")
-  local missing = {}
-  for _, name in ipairs(R.ORDER) do if not (f.sliders and f.sliders[name]) then missing[#missing + 1] = name end end
-  t.check(#missing == 0, "every slider of the radar is in the window", table.concat(missing, ", "))
-  -- each slider takes a value the way a drag does, and its box takes a typed number or refuses rubbish
-  local typed, wrong = 0, {}
-  for _, name in ipairs(R.ORDER) do
-    local sl = f.sliders[name]
-    local before = R.Get(name)
-    sl.apply(before)
-    local got = sl.box.typeIn(tostring(R.NUMBERS[name][3] + 1000)) -- over the top: held at the highest
-    if got == R.NUMBERS[name][3] and R.Get(name) == R.NUMBERS[name][3] and sl.box.typeIn("x") == false and sl.box.typeIn(nil) == false then typed = typed + 1
-    else wrong[#wrong + 1] = format("%s (%s, %s)", name, tostring(got), tostring(R.Get(name))) end
-    R.Set(name, before)
-  end
-  t.check(typed == #R.ORDER, "a typed number is held to the range and rubbish is refused, for every slider", typed .. " of " .. #R.ORDER .. (#wrong > 0 and (": " .. table.concat(wrong, ", ")) or ""))
-  local names = {}
-  for _, b in ipairs(f.boxes) do names[#names + 1] = b.entry[1] end
-  local text = table.concat(names, "|")
-  t.check(text:find("Show the radar", 1, true) and text:find("Fade out", 1, true) and text:find("drags the view", 1, true) and text:find("pictures to load", 1, true) and text:find("Shatter", 1, true) and text:find("Drawn X", 1, true) and text:find("place it", 1, true) and text:find("Record", 1, true) and text:find("Quest givers", 1, true) and text:find("Vendors", 1, true), "the switches the menu used to hold are in the window", text)
-  local before = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn(), R.MergeOn() }
-  -- the stub's boxes do not keep a tick: each answers as the client's would after the click
-  local function click(b) local want = not b.entry[2](); b.GetChecked = function() return want end; b.onClick(b) end
-  for _, b in ipairs(f.boxes) do click(b) end
-  local after = { R.On(), R.FadeOn(), R.DragOn(), R.WaitOn(), R.ShatterOn(), R.MarkStyle(), R.Unlocked(), R.Recording(), R.CullOn(), R.MergeOn() }
-  local flipped = 0
-  for i = 1, #before do if before[i] ~= after[i] then flipped = flipped + 1 end end
-  t.check(flipped == #before, "clicking a box flips its setting", flipped .. " of " .. #before)
-  for _, b in ipairs(f.boxes) do click(b) end
-  local style, detail = R.ArrowStyle(), R.Detail()
-  f.style.onClick(f.style)
-  f.detail.onClick(f.detail)
-  t.check(R.ArrowStyle() ~= style and R.Detail() ~= detail, "the cycle buttons change your arrow and the detail")
-  R.Defaults(); R.SetOn(false); P.Refresh()
-  t.check((GN.errorCount or 0) == errors, "no error came of any of it")
-  local entries = GN.Menu.Entries("arrow")
-  local radarEntries = 0
-  for _, e in ipairs(entries) do
-    if e.text == "Show the radar" or e.text == "Radar Settings..." then radarEntries = radarEntries + 1 end
-    t.check(not (e.text and e.text:find("Radar overlay", 1, true)), "the menu has no radar submenu")
-  end
-  t.check(radarEntries == 2, "the menu holds the radar's switch and the window's button")
-  f:Hide()
-end)
 def("options", "options page: it is registered in the client's settings, every control reads and writes its setting, rubbish is refused, and the menu is short", function(t)
   quiet(t)
   fakeGoTo(t)
@@ -4328,7 +3793,7 @@ def("options", "options page: it is registered in the client's settings, every c
   local errors = GN.errorCount or 0
   local kinds = { check = 0, button = 0, cycle = 0, slider = 0 }
   for _, c in ipairs(page.controls) do kinds[c.kind] = (kinds[c.kind] or 0) + 1 end
-  t.check(kinds.check >= 14 and kinds.cycle >= 6 and kinds.slider >= 4 and kinds.button >= 7, "it has check boxes, cycle buttons, sliders and buttons", format("%d, %d, %d, %d", kinds.check, kinds.cycle, kinds.slider, kinds.button))
+  t.check(kinds.check >= 14 and kinds.cycle >= 5 and kinds.slider >= 4 and kinds.button >= 6, "it has check boxes, cycle buttons, sliders and buttons", format("%d, %d, %d, %d", kinds.check, kinds.cycle, kinds.slider, kinds.button))
   -- every check box flips its setting (the stub's boxes keep no tick, so each answers as the client's would after the click)
   local flipped, boxes = 0, 0
   for _, c in ipairs(page.controls) do
@@ -4353,7 +3818,7 @@ def("options", "options page: it is registered in the client's settings, every c
       if c.get() ~= before then moved = moved + 1 end
     end
   end
-  t.check(moved == cycles and cycles >= 6, "clicking each cycle button changes its choice", format("%d of %d", moved, cycles))
+  t.check(moved == cycles and cycles >= 5, "clicking each cycle button changes its choice", format("%d of %d", moved, cycles))
   -- the arrow's buttons: center it, put it back, and refuse a bad size
   local A = GN.Arrow
   local savedAt = GN.DB().opts.arrowAt
@@ -4396,7 +3861,7 @@ def("options", "options page: it is registered in the client's settings, every c
   local names = {}
   for _, e in ipairs(entries) do names[#names + 1] = tostring(e.text) end
   local text = table.concat(names, "|")
-  t.check(#entries <= 12 and text:find("Options...", 1, true) and text:find("Radar Settings...", 1, true) and text:find("Show the arrow", 1, true) and text:find("Show the radar", 1, true), "the menu is short and has the options and radar buttons", #entries .. ": " .. text)
+  t.check(#entries <= 12 and text:find("Options...", 1, true) and text:find("Show the arrow", 1, true), "the menu is short and has the options and arrow entries", #entries .. ": " .. text)
   for _, e in ipairs(entries) do
     t.check(not (e.text and (e.text:find("Route style", 1, true) or e.text:find("Trip switches", 1, true) or e.text:find("Line look", 1, true))), "the settings are not in the menu any more", tostring(e.text))
     if e.text == "Options..." then seen.opened = nil; e.fn(); t.check(seen.opened == id, "the menu's Options button opens the page") end
@@ -4405,52 +3870,6 @@ def("options", "options page: it is registered in the client's settings, every c
   t.check(pcall(GN.Cmd, "options") and seen.opened == id, "/gn options opens the page")
   swap(t, "Settings", nil)
   t.check(O.Open() == true or O.Open() == false, "without the client's settings a call answers with a line, not an error")
-end)
-
-def("options", "radar drag: the key frame pans the view only while the key is held and dragging is on, letting go leaves it where it is (it comes back by itself), and rubbish does nothing", function(t)
-  quiet(t)
-  local G, R = GN.Goals, GN.Radar
-  R.Defaults(); R.Recenter()
-  t.check(G.RadarDragStart(10, 10) == false and G.RadarDragMove(20, 20) == false, "with the key up nothing drags")
-  G.RadarDragStop()
-  local wasOn = R.On()
-  R.SetOn(true)
-  G.RadarKey("down")
-  t.check(G.RadarDragStart(100, 100) == true and G.RadarDragMove(160, 70) == true and (R.GetPan() ~= 0 or select(2, R.GetPan()) ~= 0), "with the key held a drag moves the view")
-  G.RadarDragStop()
-  local e0, n0 = R.GetPan()
-  t.check((e0 ~= 0 or n0 ~= 0) and G.RadarDragMove(300, 300) == false, "letting go of the drag leaves the view where it is, and the drag is over")
-  local e1, n1 = R.GetPan()
-  t.check(R.EaseBack(1, 0) == true and select(1, R.GetPan()) == e1 and select(2, R.GetPan()) == n1, "a view dragged a moment ago does not move yet")
-  local seen, steps, last = 0, 0, math.huge
-  local panAt = GetTime()
-  local still = true
-  while still and steps < 400 do
-    still = R.EaseBack(1 / 30, panAt + 6)
-    local a, b = R.GetPan()
-    local d = math.sqrt(a * a + b * b)
-    if d > last + 1e-9 then seen = seen + 1 end
-    last = d
-    steps = steps + 1
-  end
-  t.check(not still and seen == 0 and R.GetPan() == 0 and select(2, R.GetPan()) == 0 and steps > 10 and steps < 400, "after the wait the view comes back smoothly, never away from you again, and lands on you within a yard instead of creeping for ever", steps .. " steps")
-  t.check(R.EaseBack(1, 0) == false and R.EaseBack("x") == false and R.EaseBack(nil, nil) == false, "a view that is on you has nothing to ease")
-  R.Pan(50, 50)
-  t.check(R.Set("recenter", 0) == 0 and R.EaseBack(1, GetTime() + 100) == true and R.Set("recenter", 99) == 30 and R.Set("recenter", 5) == 5, "a recenter time of 0 leaves the view where it is")
-  R.Recenter()
-  G.RadarDragStart(100, 100); G.RadarDragMove(130, 90); G.RadarKey("up")
-  t.check(G.RadarDragMove(10, 10) == false, "letting go of the radar key in the middle of a drag ends the drag")
-  R.Pan(30, 30); R.SetOn(true)
-  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "switching the radar on puts the view on you")
-  R.Pan(30, 30); R.SetOn(false); R.SetOn(true)
-  t.check(R.GetPan() == 0 and select(2, R.GetPan()) == 0, "and so does switching it off")
-  R.SetDrag(false); G.RadarKey("down")
-  t.check(G.RadarDragStart(100, 100) == false, "with dragging off the left button does nothing")
-  G.RadarKey("up"); R.Defaults(); R.SetOn(wasOn)
-  for _, bad in ipairs({ "x", 0 / 0, {}, false }) do
-    local ok = pcall(function() G.RadarDragStart(bad, bad); G.RadarDragMove(bad, bad); G.RadarDragStop() end)
-    t.check(ok, "a drag from rubbish is not an error", tostring(bad))
-  end
 end)
 
 def("options", "hostile input: goals, quests, services and the arrow answer bad values without an error", function(t)
@@ -4466,9 +3885,6 @@ def("options", "hostile input: goals, quests, services and the arrow answer bad 
     { "Services", GN.Services, { "Kind", "Parse", "Reason", "HasBit", "Find", "Go" } },
     { "QDB", GN.QDB, { "TableFrom", "UiMap", "Points", "NpcPoints", "ObjectPoints" } },
     { "Arrow", GN.Arrow, { "Angle", "Aim", "Ease", "Compute", "ValidPlace" } },
-    { "Radar", GN.Radar, { "Get", "Set", "Zoom", "SetSource", "SetFade", "SetShatter", "SetMarkStyle", "ValidPlace", "Project", "Visible", "CellOf", "Wanted", "Snap" } },
-    { "RadarSource", GN.RadarSource, { "Lines", "Routes" } },
-    { "Atlas", GN.Atlas, { "Register", "Block", "Has" } },
   }) do
     for _, fname in ipairs(spec[3]) do
       local fn = spec[2][fname]
@@ -5008,7 +4424,7 @@ end)
 -- slices of a long search are against the frame budget and how long the frames around them are, and what memory the addons hold. Run /gn test game
 -- right after /reload, standing on the continent to be judged (the first test asks whether the preload loaded its data before anything else did).
 -- The frame times and the add-on list come from the client; the offline harness runs the slice and route checks and skips the rest.
-local DATA_ADDONS = { "GrandNavigator_Data_EK", "GrandNavigator_Data_KA", "GrandNavigator_Data_Gates", "GrandNavigator_Data_Atlas_EK", "GrandNavigator_Data_Atlas_KA" }
+local DATA_ADDONS = { "GrandNavigator_Data_EK", "GrandNavigator_Data_KA", "GrandNavigator_Data_ZI", "GrandNavigator_Data_Gates" }
 local function inClient() return GN.Global("GetFramerate") ~= nil end -- only the client has a frame rate; the harness steps frames by hand
 
 def("game", "the addon list: the data addons sit inside the Grand Navigator group and load on demand", function(t)

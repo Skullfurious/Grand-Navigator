@@ -3,8 +3,5 @@
 	<Binding name="GRANDNAVIGATOR_PIN" category="Grand Navigator">GrandNavigator_Binding("pin")</Binding>
 	<Binding name="GRANDNAVIGATOR_CORPSE" category="Grand Navigator">GrandNavigator_Binding("corpse")</Binding>
 	<Binding name="GRANDNAVIGATOR_STYLE" category="Grand Navigator">GrandNavigator_Binding("style")</Binding>
-	<Binding name="GRANDNAVIGATOR_RADAR" category="Grand Navigator" runOnUp="true">GrandNavigator_Binding("radar", keystate)</Binding>
-	<Binding name="GRANDNAVIGATOR_RADAR_ZOOMIN" category="Grand Navigator">GrandNavigator_Binding("zoomin")</Binding>
-	<Binding name="GRANDNAVIGATOR_RADAR_ZOOMOUT" category="Grand Navigator">GrandNavigator_Binding("zoomout")</Binding>
 	<Binding name="GRANDNAVIGATOR_TRACKER" category="Grand Navigator">GrandNavigator_Binding("tracker")</Binding>
 </Bindings>

@@ -844,7 +844,7 @@ function Overlay.Refresh()
       meshWorld.frame:EnableMouse(false)
     end
   end
-  GN.Floor.want = Active() or (GN.Radar ~= nil and GN.Radar.On())
+  GN.Floor.want = Active()
   mini.frame:SetShown(Active())
   if mini.arrow then mini.arrow.frame:SetShown(Active()) end
   if meshMini.frame then meshMini.frame:SetShown(Active()) end

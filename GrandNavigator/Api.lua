@@ -32,7 +32,7 @@ local API = {}
 GN.API = API
 GrandNavigatorAPI = API
 API.version = GN.API_VERSION
-API.revision = 3 -- additions within version 1: Trip, CanWalk, Current, Go, Stop, On, Off, ToWorld, ToMap, Restricted; Aim() without an id (revision 2); SetArrowColor, GetArrowColor, ResetArrowColors (revision 3)
+API.revision = 4 -- additions within version 1: Trip, CanWalk, Current, Go, Stop, On, Off, ToWorld, ToMap, Restricted; Aim() without an id (revision 2); SetArrowColor, GetArrowColor, ResetArrowColors (revision 3); OverlayRoutes, OverlayLook, BeaconTarget (revision 4)
 local sqrt, floor, abs, huge = math.sqrt, math.floor, math.abs, math.huge
 
 function API.HasData(map) return GN.Mesh.Has(map) end
@@ -378,6 +378,35 @@ function API.ToMap(map, x, y, uiMapID)
   local ok2, u, v = pcall(pos.GetXY, pos)
   if not (ok2 and type(u) == "number" and type(v) == "number") then return nil end
   return u, v, uiMapID
+end
+
+-- Active overlay routes for `map` (consumed by optional companions like GrandRadar): { { points = ..., color = ... }, ... }.
+function API.OverlayRoutes(map)
+  local out = {}
+  local O = GN.Overlay
+  if not (O and type(O.layers) == "table") then return out end
+  for _, layer in pairs(O.layers) do
+    if type(layer.points) == "table" and (map == nil or layer.map == nil or layer.map == map) then
+      out[#out + 1] = { points = layer.points, color = layer.color }
+    end
+  end
+  return out
+end
+
+-- Current route line style ("solid" | "dots" | "dashes").
+function API.OverlayLook()
+  local O = GN.Overlay
+  return O and O.Look and O.Look() or "solid"
+end
+
+-- Active destination target for optional companions (GrandRadar / HUDs): { map, x, y, label } or nil.
+function API.BeaconTarget()
+  if GN.Beacon and GN.Beacon.On and not GN.Beacon.On() then return nil end
+  local d = GN.Nav and GN.Nav.dest
+  if type(d) == "table" and type(d.map) == "number" and GN.GoodXY(d.x, d.y) then
+    return { map = d.map, x = d.x, y = d.y, label = d.label }
+  end
+  return nil
 end
 
 local elapsed = 0

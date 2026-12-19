@@ -451,32 +451,6 @@ end
 
 GN.On("PLAYER_LOGIN", Goals.Apply)
 
--- The first time, gives the radar's key binding the ` key (tilde) when that key has no action of its own; after that the key is the player's to change in Key
--- Bindings > AddOns > Grand Navigator, and it is not set again (radarKeyDone). Returns "set", "taken" (the key already does something), "failed" or "later" (in
--- combat, or the client lacks the functions); the first three are told to the player in chat.
-function Goals.DefaultRadarKey()
-  local opts = GN.DB().opts
-  if opts.radarKeyDone then return "done" end
-  local get, set, save, which = GN.Global("GetBindingAction"), GN.Global("SetBinding"), GN.Global("SaveBindings"), GN.Global("GetCurrentBindingSet")
-  if not (get and set and save and which) or GN.Env.inCombat() == true then return "later" end
-  opts.radarKeyDone = true
-  local ok, action = pcall(get, "`")
-  if ok and action and action ~= "" then
-    GN.Print("radar key: the ` key already does %s, so it was left alone; bind the radar in Key Bindings > AddOns > Grand Navigator", tostring(action))
-    return "taken"
-  end
-  local ok2, done = pcall(set, "`", "GRANDNAVIGATOR_RADAR")
-  if ok2 and done then
-    local ok3, bindingSet = pcall(which)
-    if ok3 then pcall(save, bindingSet) end -- if saving fails the key still works this session; the client says nothing more
-    GN.Print("radar: the ` key shows or hides the radar (change it in Key Bindings > AddOns > Grand Navigator)")
-    return "set"
-  end
-  GN.Print("radar key: the client would not bind the ` key (it may be the console key); bind the radar in Key Bindings > AddOns > Grand Navigator")
-  return "failed"
-end
-GN.On("PLAYER_LOGIN", function() Goals.DefaultRadarKey() end)
-
 -- /way for those who have no other add-on using it (an add-on that already owns it keeps it).
 GN.On("PLAYER_LOGIN", function()
   if SlashCmdList and not SlashCmdList["GRANDNAVIGATORWAY"] then
@@ -504,118 +478,10 @@ BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
 BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
 BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
 BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
-BINDING_NAME_GRANDNAVIGATOR_RADAR = "Grand Navigator: show or hide the radar (hold it: the mouse wheel zooms, the left button drags the view, which comes back by itself after a few seconds)"
-BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMIN = "Grand Navigator: zoom the radar in"
-BINDING_NAME_GRANDNAVIGATOR_RADAR_ZOOMOUT = "Grand Navigator: zoom the radar out"
 Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
--- The radar key: a tap shows or hides the radar; held, the mouse wheel zooms it. The wheel is caught by a frame over the whole screen that is shown only while the key
--- is down (the client refuses add-ons to bind keys while playing: SetOverrideBinding and ClearOverrideBindings are protected), so the mouse clicks nothing in the world
--- meanwhile. The release after a zoom does not toggle. `state` is "down" or "up" from the key (runOnUp), nil for a plain call, which toggles. A check every 0.1 s lets go
--- when the key is no longer down (the release can be lost to a window change).
-local radarHeld, radarWheeled, radarWheel, radarDrag
-local function radarRelease()
-  radarHeld = false
-  Goals.RadarDragStop()
-  if radarWheel then radarWheel:Hide(); radarWheel:SetScript("OnUpdate", nil) end
-end
--- What the client says of the radar key now: "down", "up", or nil when it cannot say (no key bound, or IsKeyDown missing). A key the client never reports down is
--- never taken for released by this check; its release comes from the key itself.
-local function radarKeyNow()
-  local keys, isDown = GN.Global("GetBindingKey"), GN.Global("IsKeyDown")
-  if not (keys and isDown) then return nil end
-  local ok, a, b = pcall(keys, "GRANDNAVIGATOR_RADAR")
-  if not ok then return nil end
-  local known = false
-  for _, k in ipairs({ a or false, b or false }) do
-    if k then
-      known = true
-      local ok2, down = pcall(isDown, k)
-      if ok2 and down then return "down" end
-    end
-  end
-  return known and "up" or nil
-end
--- One notch of the wheel while the key is held: zooms in for a positive delta, out for a negative one.
-function Goals.RadarWheel(delta)
-  if not radarHeld or type(delta) ~= "number" or not GN.Finite(delta) or delta == 0 then return false end
-  radarWheeled = true
-  if GN.Radar then GN.Radar.Zoom(delta, "wheel") end
-  return true
-end
--- Dragging the view: with the radar key held, the left button pans the view (the map follows the cursor) and letting go puts it back on you. Only while the radar is on and the
--- drag setting is. `cx`, `cy` are the cursor in interface pixels.
-function Goals.RadarDragStart(cx, cy)
-  if not (radarHeld and GN.Radar and GN.Radar.On() and GN.Radar.DragOn() and GN.GoodXY(cx, cy)) then return false end
-  local e, n = GN.Radar.GetPan()
-  radarDrag, radarWheeled = { cx, cy, e, n }, true
-  return true
-end
-function Goals.RadarDragMove(cx, cy)
-  if not (radarDrag and GN.GoodXY(cx, cy)) then return false end
-  local scale = GN.Radar.Scale()
-  return GN.Radar.Pan(radarDrag[3] - (cx - radarDrag[1]) / scale, radarDrag[4] - (cy - radarDrag[2]) / scale) and true or false
-end
--- Ends a drag (the button or the radar key was let go): the view stays where it is and the radar brings it back after `recenter` seconds. Does nothing when no drag is going.
-function Goals.RadarDragStop()
-  radarDrag = nil
-end
--- The cursor in interface pixels, or nil.
-local function cursor()
-  local get = GN.Global("GetCursorPosition")
-  if not (get and UIParent) then return nil end
-  local ok, x, y = pcall(get)
-  local scale = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
-  if ok and GN.GoodXY(x, y) and GN.GoodNumber(scale) and scale > 0 then return x / scale, y / scale end
-end
--- Whether the wheel frame is up (the key is held).
-function Goals.RadarWheelShown() return radarHeld == true end
-function Goals.RadarKey(state)
-  if state == "down" then
-    radarHeld, radarWheeled = true, false
-    if not radarWheel and CreateFrame then
-      radarWheel = CreateFrame("Frame", nil, UIParent)
-      radarWheel:SetAllPoints(UIParent)
-      radarWheel:SetFrameStrata("BACKGROUND")
-      radarWheel:EnableMouse(true)
-      radarWheel:EnableMouseWheel(true)
-      radarWheel:SetScript("OnMouseWheel", GN.Guard("radar wheel", function(_, delta) Goals.RadarWheel(delta) end))
-      radarWheel:SetScript("OnMouseDown", GN.Guard("radar drag", function(_, button)
-        if button == "LeftButton" then Goals.RadarDragStart(cursor()) end
-      end))
-      radarWheel:SetScript("OnMouseUp", GN.Guard("radar drag", function() Goals.RadarDragStop() end))
-      radarWheel:Hide()
-    end
-    if radarWheel then
-      radarWheel:Show()
-      local since, seen = 0, false
-      radarWheel:SetScript("OnUpdate", GN.Timed("radar key", function(_, dt)
-        if radarDrag then Goals.RadarDragMove(cursor()) end
-        since = since + dt
-        if since >= 0.1 then
-          since = 0
-          local now = radarKeyNow()
-          if now == "down" then seen = true
-          elseif now == "up" and seen then radarWheeled = true; radarRelease() end -- a lost release: no toggle
-        end
-      end))
-    end
-  elseif state == "up" then
-    if radarHeld then
-      local wheeled = radarWheeled
-      radarRelease()
-      if not wheeled and GN.Radar then GN.Radar.SetOn(not GN.Radar.On()) end
-    end
-  elseif GN.Radar then
-    GN.Radar.SetOn(not GN.Radar.On())
-  end
-end
-function GrandNavigator_Binding(word, state)
+function GrandNavigator_Binding(word)
   if word == "tracker" then
     GN.Cmd("tracker " .. (Goals.TrackerOn() and "off" or "on"))
-  elseif word == "radar" then
-    Goals.RadarKey(state)
-  elseif word == "zoomin" or word == "zoomout" then
-    if GN.Radar and GN.Radar.On() then GN.Radar.Zoom(word == "zoomin" and 1 or -1, "key " .. word) end
   elseif Goals.BINDINGS[word] then
     GN.Cmd(Goals.BINDINGS[word])
   end

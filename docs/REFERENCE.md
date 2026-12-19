@@ -51,7 +51,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 
 ## 2. Public API
 
-`GrandNavigatorAPI`, revision 3 additions included, is documented call by call in `README.md` ("API for other addons") and at the top of `GrandNavigator/Api.lua`. Calls: `Route`, `RouteSync`, `Cancel`, `Track`, `Untrack`, `Aim`, `Current`, `Go`, `Stop`, `Trip`, `CanWalk`, `Covers`, `HasData`, `Player`, `Where`, `Restricted`, `ToWorld`, `ToMap`, `SetArrowColor`, `GetArrowColor`, `ResetArrowColors`, `On`, `Off`, `Fire` (internal use). Failures are answered with a `reason`, never thrown.
+`GrandNavigatorAPI`, revision 4 additions included, is documented call by call in `README.md` ("API for other addons") and at the top of `GrandNavigator/Api.lua`. Calls: `Route`, `RouteSync`, `Cancel`, `Track`, `Untrack`, `Aim`, `Current`, `Go`, `Stop`, `Trip`, `CanWalk`, `Covers`, `HasData`, `Player`, `Where`, `Restricted`, `ToWorld`, `ToMap`, `SetArrowColor`, `GetArrowColor`, `ResetArrowColors`, `OverlayRoutes`, `OverlayLook`, `BeaconTarget`, `On`, `Off`, `Fire` (internal use). Failures are answered with a `reason`, never thrown.
 
 ## 3. Saved variables (`GrandNavigatorDB`)
 

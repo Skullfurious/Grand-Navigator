@@ -133,8 +133,7 @@ function C.help()
   P("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   P("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   P("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
-  P("  radar [on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag on|off|recenter|style NAME|detail balanced|full|light|seam on|off|merge on|off|cull on|off|wait on|off|diag|record on|off|rebuild|shatter on|off|fade on|off|givers|objectives|services|names on|off|unlock|lock|reset]   a see-through line map (walls, ground edges, contours) around you over the game view, kept centred on you")
-  P("  guard [on|off|share N]   the frame guard: how much of a frame searches and the radar's layout may take (40% by default, at most 2.5 ms) and easing off after a hitch")
+  P("  guard [on|off|share N]   the frame guard: how much of a frame searches may take (40% by default, at most 2.5 ms) and easing off after a hitch")
   P("  preload [on|off|now]   load the data of your continent during loading screens (on by default); now loads it here and says how long the client took")
   P("  options   open this addon's page in the game's Options (the arrow, the radar, trips, performance and tools in one place)")
   P("  menu   open the menu at the cursor: every tool of the bar, the style and look, the trip switches and the arrow settings (right-click the arrow or the minimap)")
@@ -420,78 +419,6 @@ function C.arrow(args)
   elseif v == "lock" then A.Unlock(false)
   elseif v == "reset" then A.Reset(); return P("arrow: back at the top of the screen") end
   P("arrow: the direction arrow is %s (/gn arrow on|off|unlock|lock|reset|shape|party)", A.On() and "on" or "off")
-end
-
--- /gn radar: the see-through map over the game view
-function C.radar(args)
-  local R = GN.Radar
-  local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
-  if v == "on" or v == "off" then R.SetOn(v == "on")
-  elseif v == "recenter" and rest == "" then R.Recenter(); return P("radar: the view is back on you (/gn radar recenter N sets the seconds before a dragged view comes back by itself)")
-  elseif R.NumberName(v) then
-    v = R.NumberName(v)
-    local spec = R.NUMBERS[v]
-    if rest ~= "" then
-      local now, why = R.Set(v, rest)
-      if not now then return P("radar: %s %s (%s to %s)", v, why or "?", spec[2], spec[3]) end
-    end
-    return P("radar: %s is %s (%s to %s; /gn radar %s N)", v, tostring(R.Get(v)), spec[2], spec[3], v)
-  elseif v == "config" then
-    if GN.RadarPanel then GN.RadarPanel.Toggle() end
-    return
-  elseif v == "fade" then
-    if rest == "on" or rest == "off" then R.SetFade(rest == "on") end
-    return P("radar: the edge %s (/gn radar fade on|off)", R.FadeOn() and "fades out softly" or "is hard")
-  elseif v == "drag" then
-    if rest == "on" or rest == "off" then R.SetDrag(rest == "on") end
-    return P("radar: dragging the view with the radar key held and the left button (a dragged view comes back by itself after a few seconds) is %s (/gn radar drag on|off)", R.DragOn() and "on" or "off")
-  elseif v == "wait" then
-    if rest == "on" or rest == "off" then R.SetWait(rest == "on") end
-    return P("radar: a cell waits for its fill picture to load before it is shown (no black square while zooming) is %s (/gn radar wait on|off)", R.WaitOn() and "on" or "off")
-  elseif v == "diag" then
-    return GN.ShowText("Grand Navigator: radar diagnostics (Ctrl+A, Ctrl+C to copy; also saved)", R.Diagnose())
-  elseif v == "record" then
-    if rest == "on" or rest == "off" then R.SetRecord(rest == "on") end
-    return P("radar: recording the last %d seconds of states and events is %s (/gn radar record on|off, then /gn radar diag)", R.RECORD_SECONDS, R.Recording() and "on" or "off")
-  elseif v == "rebuild" then
-    return P("radar: %s", R.Rebuild() and "laid out again from nothing" or "there is no radar to rebuild")
-  elseif v == "detail" then
-    if rest ~= "" then
-      local now, why = R.SetDetail(rest)
-      if not now then return P("radar: %s (balanced, full, light)", why) end
-    end
-    return P("radar: detail of the faint layers is %s (/gn radar detail balanced|full|light; full: everything; balanced: every second plain contour line and no walls of other floors under 2 yards; light: index lines only and none under 4 yards; the walls on the main level are always whole)", R.Detail())
-  elseif v == "seam" then
-    if rest == "on" or rest == "off" then R.SetSeam(rest == "on") end
-    return P("radar: keeping the client from leaving a pixel-wide seam between the fill pictures of neighbouring squares is %s (/gn radar seam on|off)", R.SeamOn() and "on" or "off")
-  elseif v == "merge" then
-    if rest == "on" or rest == "off" then R.SetMerge(rest == "on") end
-    return P("radar: wall pieces on one line that touch or overlap are merged into one is %s (/gn radar merge on|off)", R.MergeOn() and "on" or "off")
-  elseif v == "cull" then
-    if rest == "on" or rest == "off" then R.SetCull(rest == "on") end
-    return P("radar: cells out of view are hidden (laid out but not drawn) is %s (/gn radar cull on|off)", R.CullOn() and "on" or "off")
-  elseif v == "style" then
-    if rest ~= "" then
-      local now, why = R.SetArrowStyle(rest)
-      if not now then return P("radar: %s (%s)", why, table.concat(R.ARROW_NAMES, ", ")) end
-    end
-    return P("radar: your arrow is the %s one (/gn radar style %s)", R.ArrowStyle(), table.concat(R.ARROW_NAMES, "|"))
-  elseif v == "shatter" then
-    if rest == "on" or rest == "off" then R.SetShatter(rest == "on") end
-    return P("radar: when it hides it %s over %g s (/gn radar shatter on|off, /gn radar decay N)", R.ShatterOn() and "breaks apart" or "fades away whole", R.Decay())
-  elseif v == "mark" then
-    if rest == "pirate" or rest == "classic" then R.SetMarkStyle(rest) end
-    return P("radar: the end of a route is marked with the %s X (/gn radar mark pirate|classic)", R.MarkStyle())
-  elseif GN.Places and GN.Places.SWITCHES and (v == "givers" or v == "objectives" or v == "services" or v == "names") then
-    if rest == "on" or rest == "off" then GN.Places.Set(v, rest == "on") end
-    local what = { givers = "quest givers and turn-ins", objectives = "quest objectives", services = "vendors and services", names = "names beside the icons" }
-    return P("radar: %s are %s on the radar (/gn radar %s on|off)", what[v], GN.Places.On(v) and "shown" or "not shown", v)
-  elseif v == "unlock" then R.Unlock(true); return P("radar: drag it where you want it, then /gn radar lock")
-  elseif v == "lock" then R.Unlock(false)
-  elseif v == "reset" then R.Reset(); R.Defaults(); return P("radar: back in the middle of the screen, settings at their defaults") end
-  local _, _, _, cellsReady, masked, textures = R.Drawn()
-  P("radar: %d cells drawn, %d of %d textures carry the soft edge (fade %s), %d target marks, size %d, zoom %s", cellsReady, masked, textures, R.FadeOn() and "on" or "off", R.TargetsShown(), R.Size(), R.Scale())
-  P("radar: the radar is %s (/gn radar on|off|config|scale N|alpha N|route N|routeSize N|size N|backdrop N|fill N|walls N|floors N|contours N|streets N|wallWidth N|lineWidth N|icons N|labels N|player N|arrow N|cone N|coneSize N|budget N|decay N|drag|recenter|wait|diag|record|rebuild|shatter|fade|mark|givers|objectives|services|names|unlock|lock|reset)", R.On() and "on" or "off")
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

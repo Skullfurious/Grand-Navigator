@@ -729,10 +729,6 @@ function Debug.RouteInfo(note)
       if A.last then L("arrow: %s %dyd", A.last.mode, math.floor((A.last.dist or 0) + 0.5))
       elseif A.why then L("arrow: %s (%s)", A.held and "held" or "hidden", A.WHY[A.why] or tostring(A.why)) end
     end
-    if GN.Radar and GN.Radar.On() then
-      local fills, walls, routeN, ready = GN.Radar.Drawn()
-      L("radar: on cells=%d lines=%d/%d route=%d scale=%g size=%d", ready, fills, walls, routeN, GN.Radar.Scale(), GN.Radar.Size())
-    end
     if Rec.Active() then L("walk rec: '%s'", tostring(Rec.Name())) end
     local text = table.concat(out, "\n")
     rec.text = text
