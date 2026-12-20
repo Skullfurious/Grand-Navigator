@@ -46,8 +46,8 @@ function Menu.Entries()
   local A = GN.Arrow
   local out = { { kind = "title", text = "Grand Navigator " .. tostring(GN.version or "") } }
   if A then out[#out + 1] = { kind = "check", text = "Show the arrow", get = function() return A.On() end, set = function() A.SetOn(not A.On()) end } end
-  -- ticked while the arrow can be dragged: unticking it locks the arrow where it is (the arrow's own hint points here)
-  if A then out[#out + 1] = { kind = "check", text = "Move the arrow (untick to lock)", get = function() return A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end } end
+  -- Checked (default) = arrow is locked in place; uncheck to drag & reposition it.
+  if A then out[#out + 1] = { kind = "check", text = "Lock arrow", get = function() return not A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end } end
   out[#out + 1] = { kind = "check", text = "Silent mode", get = function() return GN.SilentOn() end, set = function() GN.SetSilent(not GN.SilentOn()) end }
   out[#out + 1] = { kind = "button", text = "Options...", fn = function() if GN.Options then GN.Options.Open() end end }
   out[#out + 1] = { kind = "divider" }

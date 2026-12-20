@@ -176,6 +176,13 @@ local function resolveFromTrail(map, layers, x, y)
     end
   end
   if matched[bestI] >= secondPts + Floor.TRAIL_LEAD then
+    -- Inside buildings/interiors, never let a wall-free underground terrain sheet (>20 yd below an upper city floor) win over the building floor.
+    if GN.Env and GN.Env.indoors and GN.Env.indoors() then
+      local winZ = layers[bestI].z
+      for i = 1, nL do
+        if i ~= bestI and layers[i].z - winZ > 20 then return nil end
+      end
+    end
     return layers[bestI].cands
   end
   return nil
@@ -345,15 +352,25 @@ function Floor.Update(map, x, y)
       followWith(ext, true, 450)
     end
   end
-  -- If the floor was known and multiple layers connected in one short non-falling step (e.g. near a ramp split), keep the continuous layer
-  -- whose height matches our previous z within vertical step reach (max(3.5, moved * 1.8)).
-  if prevKnown and prevZ and not falling and #keep > 1 then
-    local zLim = math.max(3.5, moved * 1.8)
-    local near = {}
-    for _, c in ipairs(keep) do
-      if abs(c.z - prevZ) <= zLim then near[#near + 1] = c end
+  -- If the floor was known and the player is not falling, reject impossible vertical teleports (such as dropping 36 yd onto
+  -- underground terrain beneath Stormwind across a 1-yd doorway seam). Keep only layers within vertical step reach of prevZ;
+  -- if a doorway seam broke connectivity on our layer, preserve the matching-height candidate in `cands` directly.
+  if prevKnown and prevZ and not falling then
+    local zLim = math.max(6.0, moved * 2.0)
+    if #keep > 0 then
+      local near = {}
+      for _, c in ipairs(keep) do
+        if abs(c.z - prevZ) <= zLim then near[#near + 1] = c end
+      end
+      keep = near
     end
-    if #near > 0 and #near < #keep then keep = near end
+    if #keep == 0 then
+      local stay = {}
+      for _, c in ipairs(cands) do
+        if abs(c.z - prevZ) <= 4.5 then stay[#stay + 1] = c end
+      end
+      if #stay > 0 then keep = stay end
+    end
   end
   if #keep == 0 then
     setHyp(map, cands, "lost")

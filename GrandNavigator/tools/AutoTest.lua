@@ -3971,6 +3971,16 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
   local bt = GN.Nav.Test.blendTarget(crt, cornerSpine, 1, { x = 0, y = 0, z = 0 }, 4, 0, 4, 0)
   t.check(bt == nil, "Indoors: blendTarget is disabled so long straight shortcuts never cross walls")
   GN.Env.indoors = oldIndoors
+  -- Stormwind Trade District underground floor guard: walking at z=96.0 while not falling never drops 36 yd onto z=59.7
+  local st = GN.Floor.state
+  local savedF = { map = st.map, x = st.x, y = st.y, z = st.z, known = st.known, how = st.how, hyp = st.hyp }
+  t.cleanup(function()
+    st.map, st.x, st.y, st.z, st.known, st.how, st.hyp = savedF.map, savedF.x, savedF.y, savedF.z, savedF.known, savedF.how, savedF.hyp
+  end)
+  GN.Floor.Update(0, -8810.0, 667.5)
+  GN.Floor.Anchor(0, -8810.0, 667.5, 96.0, 3, "test")
+  GN.Floor.Update(0, -8807.7, 667.5)
+  t.check(st.known and st.z and st.z > 90, "Floor.Update stays on Stormwind z=96 floor instead of dropping to z=59.7 underground", tostring(st.z))
   -- Faction hazard layer: flags Sun Rock Retreat for Alliance and excludes neutral Booty Bay
   local H = GN.Hazards
   if H then

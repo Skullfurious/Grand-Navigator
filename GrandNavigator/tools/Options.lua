@@ -92,8 +92,8 @@ function Options.Build()
   end
   if A then
     y = y - 8
-    arrowCheck("Unlock To Move It", function() return A.Unlocked() end, function(on) A.Unlock(on) end, "Unlock The Arrow To Move It",
-      "Shows the arrow even with no route so that you can drag it with the left button. Untick it to lock the arrow where it is (also on the right-click menu: Move the arrow).")
+    arrowCheck("Lock Arrow Position", function() return not A.Unlocked() end, function(locked) A.Unlock(not locked) end, "Lock Arrow Position",
+      "When checked (default), the arrow is locked in place and cannot be accidentally dragged. Uncheck to show and drag it with the left mouse button.")
     page:Button(panel, "Center On The Screen", ax, y, 190, function() A.Center() end, "Center The Arrow", "Puts the arrow in the middle of the screen.")
     y = y - 28
     page:Button(panel, "Center Left To Right", ax, y, 190, function() A.Center(true) end, "Center Left To Right", "Centers the arrow across the screen and keeps its height.")

@@ -346,22 +346,27 @@ local function build()
   frame.tex:SetPoint("TOP", 0, 0)
   frame.label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   frame.label:SetPoint("TOP", frame.tex, "BOTTOM", 0, -2)
-  frame:SetScript("OnDragStart", function(self) self:StartMoving() end) -- always movable by the left button (it used to need /gn arrow unlock)
+  frame:SetScript("OnDragStart", function(self) if unlocked then self:StartMoving() end end)
   frame:SetScript("OnDragStop", function(self)
+    if not unlocked then return end
     self:StopMovingOrSizing()
     local point, _, relPoint, x, y = self:GetPoint()
     local p = { point, relPoint, x, y }
     if Arrow.ValidPlace(p) then GN.DB().opts.arrowAt = p end
   end)
-  -- Right-click: the menu with the arrow's settings and every tool of the action bar. Left-drag moves it.
+  -- Right-click: quick menu. Left-drag moves it only when unlocked.
   frame:EnableMouse(true)
   frame:SetScript("OnMouseUp", function(self, button)
     if button == "RightButton" and GN.Menu then GN.Menu.Open() end
   end)
   frame:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-    GameTooltip:SetText("Grand Navigator arrow", 1, 1, 1)
-    GameTooltip:AddLine("Drag it with the left button to move it. Right-click for its settings and the tools.", 0.85, 0.85, 0.85, true)
+    GameTooltip:SetText("Grand Navigator Arrow", 1, 1, 1)
+    if unlocked then
+      GameTooltip:AddLine("Left-drag to move. Right-click and check 'Lock arrow' when done.", 0.85, 0.85, 0.85, true)
+    else
+      GameTooltip:AddLine("Locked in place. Right-click for menu (uncheck 'Lock arrow' to move).", 0.85, 0.85, 0.85, true)
+    end
     GameTooltip:Show()
   end)
   frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -387,7 +392,7 @@ function Arrow.Unlock(on)
   if not frame then return unlocked end
   if unlocked then
     tint(0.5, 0.8, 1); paint(0, 1)
-    frame.label:SetText("drag me, then right-click and untick Move the arrow to lock it")
+    frame.label:SetText("Drag to move  |  Right-click -> Lock arrow")
     frame:Show()
   elseif not Arrow.last then
     frame:Hide()
