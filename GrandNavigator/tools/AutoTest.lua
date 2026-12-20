@@ -3960,6 +3960,17 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
   local s1x = GN.Nav.Steer(rt, 20, 2.9)
   local s2x = GN.Nav.Steer(rt, 20, 3.1)
   t.check(s1x and s2x and math.abs(s2x - s1x) < 2, "Nav.Steer is continuous across 3 yd off-line (no 160 yd mode-flip)", format("%.1f vs %.1f", s1x or -1, s2x or -1))
+  -- Interior fine-tuning mode: when IsIndoors() is true, never cut past doorway corners or long-blend through walls
+  local oldIndoors = GN.Env.indoors
+  t.cleanup(function() GN.Env.indoors = oldIndoors end)
+  GN.Env.indoors = function() return true end
+  local cornerSpine = { { x = 0, y = 0, z = 0 }, { x = 3, y = 0, z = 0 }, { x = 3, y = 20, z = 0 } }
+  local crt = { ok = true, map = 0, base = cornerSpine, points = cornerSpine, length = 23 }
+  local ix, iy = GN.Nav.Steer(crt, 0, 0)
+  t.check(ix == 3 and iy == 0, "Indoors: Nav.Steer targets doorway corner instead of cutting through wall", format("%.1f,%.1f", ix or -1, iy or -1))
+  local bt = GN.Nav.Test.blendTarget(crt, cornerSpine, 1, { x = 0, y = 0, z = 0 }, 4, 0, 4, 0)
+  t.check(bt == nil, "Indoors: blendTarget is disabled so long straight shortcuts never cross walls")
+  GN.Env.indoors = oldIndoors
   -- Faction hazard layer: flags Sun Rock Retreat for Alliance and excludes neutral Booty Bay
   local H = GN.Hazards
   if H then

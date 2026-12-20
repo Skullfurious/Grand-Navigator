@@ -26,6 +26,7 @@ Arrow.EASE = 12                  -- how fast the arrow turns to a new bearing (t
 -- over), and turning yourself moves the arrow at once, because the bearing is worked out from the shown aim point and your facing on every look.
 Arrow.JUMP_YD, Arrow.SETTLE, Arrow.SETTLED_YD = 3, 0.12, 0.5
 Arrow.AIM_TAU = 0.16             -- continuous world-space aim low-pass time constant (s); smooths sub-3 yd path jitter without lagging player turns
+Arrow.AIM_TAU_INDOOR = 0.06      -- snappier aim filter inside buildings/tunnels for immediate doorway turns
 Arrow.DEADBAND = 1.5             -- degrees of angular hysteresis around 7.5-degree 3D sprite frame boundaries to stop two-frame flicker
 Arrow.TEXTURE = "Interface\\Minimap\\MinimapArrow"
 Arrow.COLOR_ROUTE = { 1, 0.82, 0.1 }     -- gold: following the drawn route
@@ -144,11 +145,11 @@ function Arrow.Glide(ax, ay, tx, ty, dt, gliding)
 end
 
 -- Continuous exponential low-pass filter on the world-space aim point (smooths sub-3 yd corner/replan jitter while keeping player turns crisp).
-function Arrow.FilterAim(ax, ay, tx, ty, dt)
+function Arrow.FilterAim(ax, ay, tx, ty, dt, tau)
   if not (GN.Finite(tx) and GN.Finite(ty)) then return tx, ty end
   if not (GN.Finite(ax) and GN.Finite(ay)) or not Arrow.SmoothOn() then return tx, ty end
   if not (type(dt) == "number" and GN.Finite(dt) and dt > 0) then return ax, ay end
-  local k = 1 - math.exp(-dt / Arrow.AIM_TAU)
+  local k = 1 - math.exp(-dt / (tau or Arrow.AIM_TAU))
   return ax + (tx - ax) * k, ay + (ty - ay) * k
 end
 
@@ -208,7 +209,9 @@ function Arrow.Compute(dest, route, map, px, py, facing)
       tx, ty, left = Nav.Steer(route, px, py, fz)
     end
     if not tx then
-      tx, ty = Arrow.Aim(route.points, Arrow.SmartAhead(route.points, Arrow.AHEAD))
+      local indoors = GN.Env and GN.Env.indoors and GN.Env.indoors()
+      local ahead = indoors and Arrow.AHEAD_STAIR or Arrow.SmartAhead(route.points, Arrow.AHEAD)
+      tx, ty = Arrow.Aim(route.points, ahead)
       left = route.length
     end
     mode = "route"
@@ -485,7 +488,8 @@ local function update(dt)
   if gNow then
     aimX, aimY, gliding = gx, gy, true
   else
-    aimX, aimY = Arrow.FilterAim(aimX, aimY, state.tx, state.ty, dt)
+    local tau = (GN.Env and GN.Env.indoors and GN.Env.indoors()) and Arrow.AIM_TAU_INDOOR or Arrow.AIM_TAU
+    aimX, aimY = Arrow.FilterAim(aimX, aimY, state.tx, state.ty, dt, tau)
     gliding = false
   end
   if aimX and aimY then

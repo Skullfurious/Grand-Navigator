@@ -633,12 +633,20 @@ end
 -- as far along as he is off it (14 to 90 yd), then follows the planned line. That needs no search. It is used when the straight way to that point is
 -- walkable (ground followed sample by sample, no slope over about 40 degrees, no tile that is not loaded); otherwise the repair search below runs.
 Nav.REPAIR_WAIT = 1.4 -- seconds the easing back must keep failing before a repair search starts
+Nav.REPAIR_WAIT_INDOOR = 0.4 -- tighter repair delay inside interiors/buildings so doorway/room changes re-path promptly
+Nav.REPAIR_INDOOR = 35 -- shorter repair anchor distance indoors so re-joins hug hallways instead of cutting across rooms
 Nav.BLEND = 3                          -- yards off the line from which it eases back in
 Nav.BLEND_MIN, Nav.BLEND_MAX = 14, 90  -- how far along the line the easing aims
 Nav.STEER_MAX = 48                     -- cap on continuous Pure-Pursuit lookahead along the macro spine (yd)
+Nav.STEER_INDOOR = 4.5                 -- tight interior lookahead (yd) when IsIndoors() is true so guidance never cuts through walls
+
+local function isIndoors()
+  return GN.Env and GN.Env.indoors and GN.Env.indoors() == true or false
+end
 
 -- Continuous Pure-Pursuit steering directly against the immutable macro spine (route.base) from the player's live position.
 -- Decouples arrow guidance from 10 Hz / 1 yd map-line redraws and eliminates the 3 yd blendTarget mode-flip snap.
+-- Automatically switches to tight corner-accurate guidance indoors (IsIndoors()) so it never cuts across doorway/room walls.
 function Nav.Steer(route, px, py, fz)
   local base = route and (route.base or route.points)
   if type(base) ~= "table" or #base < 2 then return nil end
@@ -646,6 +654,19 @@ function Nav.Steer(route, px, py, fz)
   local off, left, bi, q = along(base, px, py, lo, min(#base - 1, lo + 40), fz, 28)
   if not off or off > Nav.OFF * 2 then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
   if not off or not q then return nil end
+  if isIndoors() then
+    -- Fine-grained interior mode: never cut past the next doorway/hallway corner, and cap lookahead to STEER_INDOOR.
+    local nxt = base[bi + 1]
+    if nxt then
+      local dx, dy = nxt.x - q.x, nxt.y - q.y
+      if dx * dx + dy * dy <= Nav.STEER_INDOOR * Nav.STEER_INDOOR then
+        return nxt.x, nxt.y, left + off, off
+      end
+    end
+    local target = repairTarget(base, bi, q, Nav.STEER_INDOOR)
+    if not target then target = base[#base] end
+    return target.x, target.y, left + off, off
+  end
   -- Build a small upcoming slice starting from the live projection q for adaptive curvature/climb lookahead.
   local baseAhead = GN.Arrow and GN.Arrow.AHEAD or 15
   if GN.Arrow and GN.Arrow.SmartAhead then
@@ -698,6 +719,7 @@ end
 -- again). The farthest point that the walker reaches by a straight walk, up to Nav.BLEND_FAR yards along, is tried first; the nearer ones follow.
 Nav.BLEND_FAR = 160
 local function blendTarget(route, base, bi, q, off, px, py, map)
+  if isIndoors() then return nil end -- inside buildings/tunnels, never shortcut across doorway corners or walls
   local A = min(Nav.BLEND_MAX, max(Nav.BLEND_MIN, off * 2.5))
   local now = GetTime()
   local c = route.blend
@@ -765,11 +787,11 @@ function Nav.Shortcut(map, pts, maxYd)
   return pts, false
 end
 
-local function repair(route, bi, px, py, q)
+local function repair(route, bi, px, py, q, dist)
   local d = Nav.dest
   local base = route.base
   if d.retryAt and GetTime() < d.retryAt then return end
-  local target, tj = repairTarget(base, bi, q)
+  local target, tj = repairTarget(base, bi, q, dist)
   if not target then return plan(false) end -- less than REPAIR yards of line left
   -- The old line is only worth joining when it leads on. A player who took another way (the road beside a line that goes down a hill) is soon past the
   -- stretch of line the repair was made for, and its point 45 yd along lies behind him: the join then runs back to it and the line grows a loop round the
@@ -929,12 +951,19 @@ function Nav.Install()
         return plan(false)
       end
     end
+    local indoor = isIndoors()
     local blendT, blendJ
-    if off > Nav.BLEND then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
-    if off > Nav.OFF and not combat and not blendT then
+    if off > Nav.BLEND and not indoor then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
+    local offCap = indoor and min(Nav.OFF, 4.5) or Nav.OFF
+    if off > offCap and not combat and not blendT then
       offTicks = offTicks + 1
       offSince = offSince or GetTime()
-      if offTicks >= 3 and GetTime() - offSince >= Nav.REPAIR_WAIT then offTicks = 0; offSince = nil; return repair(route, bi, px, py, q) end
+      local waitNeed = indoor and Nav.REPAIR_WAIT_INDOOR or Nav.REPAIR_WAIT
+      local tickNeed = indoor and 2 or 3
+      if offTicks >= tickNeed and GetTime() - offSince >= waitNeed then
+        offTicks = 0; offSince = nil
+        return repair(route, bi, px, py, q, indoor and Nav.REPAIR_INDOOR or nil)
+      end
       return
     end
     if not combat then offTicks = 0; offSince = nil end

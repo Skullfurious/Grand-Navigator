@@ -483,6 +483,7 @@ GN.Env = {
   speed = function() local f = GN.Global("GetUnitSpeed"); if f then return (f("player")) end return 0 end,
   onTaxi = function() if UnitOnTaxi then return UnitOnTaxi("player") end end,
   falling = function() if IsFalling then return IsFalling() end end,
+  indoors = function() local f = GN.Global("IsIndoors"); if f then local ok, v = pcall(f); return ok and v == true or false end return false end,
 }
 
 -- Positions -------------------------------------------------------------------------------------------------------
