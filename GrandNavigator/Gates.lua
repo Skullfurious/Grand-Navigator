@@ -11,20 +11,35 @@ local START_DETOUR = 1.25 -- straight line to a gate inside a tile, times this
 Gates.REFINE = "full"  -- how a stitched route is smoothed: "full" (every 700 yd window, twice) or "borders" (only round each gate); opts.refine overrides it
 Gates.BORDER_YD = 120  -- yards of route either side of a gate that the "borders" smoothing searches again
 
+local function legWetYards(str)
+  if not str or not str:find("w", 1, true) then return 0 end
+  local wet, px, py, pw = 0, nil, nil, false
+  for x, y, _, flag in string.gmatch(str, "([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)(%a?)[;]?") do
+    local nx, ny, nw = tonumber(x), tonumber(y), flag == "w"
+    if px and (pw or nw) then
+      local dx, dy = nx - px, ny - py
+      wet = wet + sqrt(dx * dx + dy * dy)
+    end
+    px, py, pw = nx, ny, nw
+  end
+  return wet
+end
+
 function Gates.Register(data)
   for map, m in pairs(data) do
     local adj, radj, byTile = {}, {}, {}
     for i = 1, #m.gates do adj[i] = {}; radj[i] = {} end
     for tile, e in pairs(m.tiles) do
-      local ids, d = e[1], e[2]
+      local ids, d, ps = e[1], e[2], e[3]
       local k = #ids
       byTile[tile] = ids
       for i = 1, k do
         for j = 1, k do
           local c = d[(i - 1) * k + j]
           if i ~= j and c >= 0 then
+            local wet = ps and legWetYards(ps[(i - 1) * k + j]) or 0
             local l = adj[ids[i]]
-            l[#l + 1] = { ids[j], c, tile }
+            l[#l + 1] = { ids[j], c, tile, wet > 0 and wet or nil }
             local rl = radj[ids[j]]
             rl[#rl + 1] = { ids[i], c }
           end
@@ -52,11 +67,16 @@ function Gates.Has(map) ensure(); return Gates.maps[map] ~= nil end
 local function tileIdx(x, y) return (31 - floor(x / T)) * 64 + (31 - floor(y / T)) end
 
 -- -> { tiles = {idx...}, gates = {id...}, length = yards } or nil, reason ("same_tile" when both points share a tile: no chain needed)
-function Gates.Plan(map, from, to, ban)
+function Gates.Plan(map, from, to, ban, opts)
   ban = ban or {}
   ensure()
   local m = Gates.maps[map]
   if not m then return nil, "no_gates" end
+  local swim = (opts and opts.swim) or 5.5
+  local wetMult = swim > 1 and (swim - 1) or 0
+  local noWater = opts and opts.noWater
+  local Hazards = GN.Hazards
+  local hz = Hazards and Hazards.For(map, from, to, opts)
   local ts, te = tileIdx(from.x, from.y), tileIdx(to.x, to.y)
   if ts == te then return nil, "same_tile" end
   local gs, ge = m.byTile[ts], m.byTile[te]
@@ -123,8 +143,17 @@ function Gates.Plan(map, from, to, ban)
       if isGoal[a] and dist[a] + isGoal[a] < bestTotal then bestTotal, bestGate = dist[a] + isGoal[a], a end
       for _, e in ipairs(m.adj[a]) do
         local b = e[1]
-        if not closed[b] then
-          local nd = dist[a] + e[2]
+        local wet = e[4]
+        if not closed[b] and not (noWater and wet) then
+          local hzPen = 0
+          if hz and hz.byTile[e[3]] then
+            local tile = e[3]
+            local pm = m.pos[tile]
+            local pi, pj = pm and pm[a], pm and pm[b]
+            local str = (pi and pj) and m.paths[tile][(pi - 1) * #m.byTile[tile] + pj] or nil
+            hzPen = Hazards.LegPenalty(hz, tile, m.gates[a], m.gates[b], str)
+          end
+          local nd = dist[a] + e[2] + (wet and wet * wetMult or 0) + hzPen
           if not dist[b] or nd < dist[b] then
             dist[b], parent[b], via[b] = nd, a, e[3]
             push(b, nd + h(b))
@@ -182,7 +211,7 @@ local function routeWith(map, from, to, opts, plan)
   local function ends(gt, tile)  -- poly id of gate gt on the side of `tile`
     return tile * 65536 + (gt[3] == tile and gt[5] or gt[6])
   end
-  local base = { noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs, noWater = opts and opts.noWater, hold = opts and opts.hold }
+  local base = { noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs, noWater = opts and opts.noWater, swim = opts and opts.swim, faction = opts and opts.faction, avoidEnemies = opts and opts.avoidEnemies, hold = opts and opts.hold }
   local function o(over)
     local c = {}
     for k, v in pairs(base) do c[k] = v end
@@ -371,7 +400,7 @@ end
 function Gates.Route(map, from, to, opts)
   local ban = {}
   for _ = 1, 6 do
-    local plan, why = Gates.Plan(map, from, to, ban)
+    local plan, why = Gates.Plan(map, from, to, ban, opts)
     if not plan then return nil, why end
     local res, fail = routeWith(map, from, to, opts, plan)
     if res then return res end

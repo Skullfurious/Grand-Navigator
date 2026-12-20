@@ -559,7 +559,7 @@ Nav.BACK = 25          -- yards a repair target may lie further from the pin tha
 -- FRESH_EVERY seconds. Longer routes keep the repair, because a whole search there takes seconds.
 Nav.FRESH_MAX = 500                    -- straight yards to the pin up to which the whole route is searched again
 Nav.STALE_RATIO, Nav.STALE_YD = 1.25, 15 -- the line is stale when it is longer than STALE_RATIO times the straight way plus STALE_YD
-Nav.FRESH_EVERY = 4
+Nav.FRESH_EVERY = 8
 -- The same for a line that has been repaired and eased back so often that it follows an old plan a long way round (the Wetlands report, 2026-12-07: a 1576 yd
 -- line for a pin 1334 yd away, where a search from the spot gives 1377; the walker stood on the line, so the "off the line" rule never looked, and the pin
 -- was too far for FRESH_MAX). The whole route is searched again when the line is longer than the ratio the last full search reached (route length over the
@@ -632,9 +632,40 @@ end
 -- ground it is slower than walking towards a point of the line further on): the drawn line runs from him to a point of the planned line ahead, 2.5 times
 -- as far along as he is off it (14 to 90 yd), then follows the planned line. That needs no search. It is used when the straight way to that point is
 -- walkable (ground followed sample by sample, no slope over about 40 degrees, no tile that is not loaded); otherwise the repair search below runs.
-Nav.REPAIR_WAIT = 0.8 -- seconds the easing back must keep failing before a repair search starts
+Nav.REPAIR_WAIT = 1.4 -- seconds the easing back must keep failing before a repair search starts
 Nav.BLEND = 3                          -- yards off the line from which it eases back in
 Nav.BLEND_MIN, Nav.BLEND_MAX = 14, 90  -- how far along the line the easing aims
+Nav.STEER_MAX = 48                     -- cap on continuous Pure-Pursuit lookahead along the macro spine (yd)
+
+-- Continuous Pure-Pursuit steering directly against the immutable macro spine (route.base) from the player's live position.
+-- Decouples arrow guidance from 10 Hz / 1 yd map-line redraws and eliminates the 3 yd blendTarget mode-flip snap.
+function Nav.Steer(route, px, py, fz)
+  local base = route and (route.base or route.points)
+  if type(base) ~= "table" or #base < 2 then return nil end
+  local lo = max(1, (route.bi or 1) - 1)
+  local off, left, bi, q = along(base, px, py, lo, min(#base - 1, lo + 40), fz, 28)
+  if not off or off > Nav.OFF * 2 then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
+  if not off or not q then return nil end
+  -- Build a small upcoming slice starting from the live projection q for adaptive curvature/climb lookahead.
+  local baseAhead = GN.Arrow and GN.Arrow.AHEAD or 15
+  if GN.Arrow and GN.Arrow.SmartAhead then
+    local slice = { q }
+    local acc = 0
+    for i = bi + 1, min(#base, bi + 12) do
+      local p = base[i]
+      local prev = slice[#slice]
+      acc = acc + sqrt((p.x - prev.x) ^ 2 + (p.y - prev.y) ^ 2)
+      slice[#slice + 1] = p
+      if acc >= baseAhead + 4 then break end
+    end
+    baseAhead = GN.Arrow.SmartAhead(slice, baseAhead)
+  end
+  -- Continuous lookahead grows smoothly with off-line distance: running parallel to the spine yields a smooth diagonal rejoin.
+  local look = min(Nav.STEER_MAX, baseAhead + 1.4 * max(0, off - 1))
+  local target = repairTarget(base, bi, q, look)
+  if not target then target = base[#base] end
+  return target.x, target.y, left + off, off
+end
 local function straightWalk(map, x0, y0, z0, target)
   local Mesh, Audit = GN.Mesh, GN.Audit
   if not (Mesh and Audit and Mesh.Peek) then return false end
@@ -674,10 +705,20 @@ local function blendTarget(route, base, bi, q, off, px, py, map)
     local l = base[#base]
     return { x = l.x, y = l.y, z = l.z or 0 }, #base - 1
   end
-  if not (c and now - c.t < (c.ok and 0.5 or 0.2) and (c.px - px) ^ 2 + (c.py - py) ^ 2 < 36) then -- (a try that failed is repeated sooner: the floor height or a tile may be there a moment later)
+  if not (c and now - c.t < (c.ok and 0.8 or 0.25) and (c.px - px) ^ 2 + (c.py - py) ^ 2 < 64) then -- (hysteresis: keep valid blend longer; retry failed sooner)
     local st = GN.Floor and GN.Floor.state
     local z0 = st and st.known and st.z or q.z
+    -- Hysteresis: if the previously chosen rejoin target is still ahead of bi and still walkable, keep it instead of jumping distances.
+    if c and c.ok and c.target and c.tj and c.tj >= bi then
+      local dx, dy = c.target.x - px, c.target.y - py
+      local d2 = dx * dx + dy * dy
+      if d2 >= 100 and d2 <= Nav.BLEND_FAR * Nav.BLEND_FAR and straightWalk(map, px, py, z0, c.target) then
+        c.t, c.px, c.py = now, px, py
+        return c.target, c.tj
+      end
+    end
     c = { t = now, px = px, py = py }
+    -- Try farthest smooth rejoin first (prevents V-bends on curved roads); hysteresis above holds the chosen target so it never oscillates.
     for _, dist in ipairs({ max(A, Nav.BLEND_FAR), max(A, Nav.BLEND_FAR * 0.6), A }) do
       local target, tj = repairTarget(base, bi, q, dist)
       if not target then target, tj = last() end

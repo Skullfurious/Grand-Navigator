@@ -133,6 +133,7 @@ function C.help()
   S("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   S("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   S("  silent [on|off]   silence routine chat output from Grand Navigator (explicit queries like /gn help still show)")
+  S("  avoid [on|off]   skirt opposing-faction towns and guard hubs when routing (on by default)")
   S("  errors [clear]   the Lua errors the add-on caught in itself and kept going after")
   S("  style [fastest|balanced|next]   how routes trade length for roads and hills (balanced is the default)")
   S("  guard [on|off|share N]   the frame guard: how much of a frame searches may take (40% by default, at most 2.5 ms) and easing off after a hitch")
@@ -218,6 +219,16 @@ function C.silent(args)
   elseif w == "off" then GN.SetSilent(false)
   elseif w ~= "" then return GN.Say("silent: on or off (/gn silent on|off)") end
   GN.Say("silent mode: %s (routine chat output is %s)", GN.SilentOn() and "ON" or "OFF", GN.SilentOn() and "hidden" or "shown")
+end
+-- /gn avoid [on|off]: skirt opposing-faction towns and guard hubs when routing
+function C.avoid(args)
+  local H = GN.Hazards
+  if not H then return end
+  local w = (args or ""):lower():match("^%s*(%S*)")
+  if w == "on" then H.SetOn(true)
+  elseif w == "off" then H.SetOn(false)
+  elseif w ~= "" then return GN.Say("avoid: on or off (/gn avoid on|off)") end
+  GN.Say("avoid enemy towns: %s", H.On() and "ON" or "OFF")
 end
 -- /gn test [all | verbose | list | data | engine | jobs | nav | api | trip | edge | options | report | env | game | words]: unified testing (tools/AutoTest.lua).
 function C.test(args)

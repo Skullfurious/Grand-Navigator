@@ -7,7 +7,7 @@ local GN = GrandNavigator
 local Search, Mesh = GN.Search, GN.Mesh
 local sqrt, floor, abs, huge, max, min = math.sqrt, math.floor, math.abs, math.huge, math.max, math.min
 
-local SWIM = 3.0 -- a yard of water costs three yards of land: bridges and shores win unless the detour is more than three times the water crossed
+local SWIM = 3.0 -- a yard of water costs three yards of land: short crossings beat long detours; Gates.Plan applies a stronger open-ocean penalty (5.5x)
 local RUN, GRAVITY = 7.0, 19.2911 -- a fall costs the time it takes at the client's gravity, run at the player's speed
 -- Steep ground (50 to 61.6 degrees) is left only below where the route entered it (down-only), so mountains are cut into pieces you can
 -- leave but not enter. Search.Find (the wrapper at the end of this file) tries climbing steep ground at STEEP_UP times the cost of flat
@@ -358,6 +358,9 @@ local function findOnce(map, from, to, opts)
   local midEdge = opts.midEdge or Search.midEdge
   local ceil = opts.ceil -- optional: a state whose cost so far plus the straight way on to the goal is over this is not entered (see findImpl's ceilFor)
   local Roads = GN.Roads
+  local Hazards = GN.Hazards
+  local hz = Hazards and Hazards.For(map, from, to, opts)
+  local Hazards_Factor = hz and Hazards.Factor or nil
   local style = STYLES[Search.StyleName(opts.style)]
   local detour = style.detour or (Roads and Roads.DETOUR) or 0
   local hardCost = opts.comfort or style.hard
@@ -546,6 +549,7 @@ local function findOnce(map, from, to, opts)
                 local climbing = false -- a climb of steep ground (not the road premium, which also changes the cost of a yard)
                 if climb and steepU and zM > hK + 0.05 then wl, climbing = wf * climb, true end
                 if Roads_Factor and not water then wl = wl * Roads_Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5, detour) end
+                if Hazards_Factor then wl = wl * Hazards_Factor(hz, tIdx, (kx + mx) * 0.5, (ky + my) * 0.5) end
                 local mdx, mdy = kx - mx, ky - my
                 local nd = gv + sqrt(mdx * mdx + mdy * mdy) * wl
                 local wk = steepW and stateKey(w, z, true) or w * 4096
@@ -1232,6 +1236,8 @@ function Search.PathCost(map, points, opts)
   local hardCost = opts.comfort or style.hard
   local swim = opts.swim or def.swim
   local Roads = GN.Roads
+  local Hazards = GN.Hazards
+  local hz = Hazards and Hazards.For(map, points[1], points[#points], opts)
   local roadOn = Roads and opts.roads ~= false and detour > 0 and Roads.Has(map)
   local total, samples = 0, 0
   for i = 1, #points - 1 do
@@ -1261,6 +1267,10 @@ function Search.PathCost(map, points, opts)
             if t and Mesh.Hard(t, p) then f = hardCost end
           end
           if roadOn then f = f * Roads.Factor(map, x, y, detour) end
+        end
+        if hz then
+          local r, c = Mesh.TileOf(x, y)
+          f = f * Hazards.Factor(hz, r * 64 + c, x, y)
         end
         total = total + seg * f
       end

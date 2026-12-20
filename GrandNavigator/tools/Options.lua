@@ -184,6 +184,11 @@ function Options.Build()
   page:Check(panel, "Silent Mode (No Chat Output)", cx, y, function() return GN.SilentOn() end, function(on) GN.SetSilent(on) end,
     "Silent Mode", "Silences routine chat output whenever Grand Navigator plans, updates, or clears routes. Explicit queries like /gn help or /gn silent still reply.", 200)
   y = y - ROW
+  if GN.Hazards then
+    page:Check(panel, "Avoid Enemy Towns", cx, y, function() return GN.Hazards.On() end, function(on) GN.Hazards.SetOn(on) end,
+      "Avoid Enemy Towns", "Softly routes around opposing-faction hubs and guards (such as Sun Rock Retreat for Alliance) when passing through a zone. Routes starting or ending inside an enemy town still work.", 200)
+    y = y - ROW
+  end
   if GN.Menu then
     page:Check(panel, "Show Minimap Button", cx, y, function() return GN.Menu.MinimapOn() end, function(on) GN.Menu.SetMinimap(on) end, "Minimap Button",
       "Shows a Grand Navigator button on the minimap (and in FlareUI's minimap drawer). Left-click opens Options; right-click opens the Quick Menu; drag to move around the rim.", 200)

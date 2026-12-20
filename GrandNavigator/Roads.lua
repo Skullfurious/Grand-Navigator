@@ -121,3 +121,146 @@ function Roads.Factor(map, x, y, detour)
   end
   return 1 + (detour or Roads.DETOUR) * (1 - cov * INV_63)
 end
+
+-- Faction-aware enemy hub avoidance: derives exclusively opposing-faction settlements from TransportData (neutral hubs that have
+-- both Alliance and Horde nodes within 260 yd, like Booty Bay, Gadgetzan, Everlook, Moonglade and Light's Hope Chapel, are excluded).
+-- Soft cost multiplier inside enemy guard perimeters: pass-through routes skirt enemy towns while routes starting or ending inside one still work.
+local Hazards = { RADIUS = 100, BUFFER = 30, PENALTY = 8, END_SKIP = 300 }
+GN.Hazards = Hazards
+local sqrt = math.sqrt
+local hzCache = {} -- [map .. ":" .. enemyFaction] = { list = { { x, y, r, b, name }, ... }, byTile = { [tIdx] = { ... } } }
+
+function Hazards.On() return GN.DB().opts.avoidEnemies ~= false end
+function Hazards.SetOn(on)
+  if on == false then GN.DB().opts.avoidEnemies = false else GN.DB().opts.avoidEnemies = nil end
+  return Hazards.On()
+end
+
+function Hazards.Faction(opts)
+  local f = opts and opts.faction
+  if f == "A" or f == "H" then return f end
+  if f == "Alliance" then return "A" elseif f == "Horde" then return "H" end
+  local ufg = GN.Global and GN.Global("UnitFactionGroup")
+  if type(ufg) == "function" then
+    local ok, res = pcall(ufg, "player")
+    if ok then
+      if res == "Alliance" then return "A" elseif res == "Horde" then return "H" end
+    end
+  end
+  return nil
+end
+
+local function buildHazards(map, enemy)
+  local key = map .. ":" .. enemy
+  local cached = hzCache[key]
+  if cached ~= nil then return cached end
+  local TR = GN.Transport
+  local nodes = TR and TR.data and TR.data.nodes
+  if not nodes then return false end
+  local friendly = enemy == "A" and "H" or "A"
+  local fList, eList = {}, {}
+  for _, n in pairs(nodes) do
+    if n[1] == map then
+      if n[6] == friendly then fList[#fList + 1] = n
+      elseif n[6] == enemy then eList[#eList + 1] = n end
+    end
+  end
+  local list, byTile = {}, {}
+  local R, B = Hazards.RADIUS, Hazards.BUFFER
+  local RB = R + B
+  local T = 1600 / 3
+  for _, n in ipairs(eList) do
+    local x, y = n[2], n[3]
+    local neutral = false
+    for _, fn in ipairs(fList) do
+      local dx, dy = fn[2] - x, fn[3] - y
+      if dx * dx + dy * dy <= 260 * 260 then neutral = true break end
+    end
+    if not neutral then
+      local h = { x = x, y = y, r = R, rb = RB, rb2 = RB * RB, name = n[5] }
+      list[#list + 1] = h
+      local r0, r1 = 31 - floor((x + RB) / T), 31 - floor((x - RB) / T)
+      local c0, c1 = 31 - floor((y + RB) / T), 31 - floor((y - RB) / T)
+      for tr = r0, r1 do
+        for tc = c0, c1 do
+          local ti = tr * 64 + tc
+          local b = byTile[ti]
+          if not b then b = {}; byTile[ti] = b end
+          b[#b + 1] = h
+        end
+      end
+    end
+  end
+  cached = #list > 0 and { list = list, byTile = byTile } or false
+  hzCache[key] = cached
+  return cached
+end
+
+function Hazards.For(map, from, to, opts)
+  if opts and opts.avoidEnemies == false then return nil end
+  if not (opts and opts.avoidEnemies == true) and not Hazards.On() then return nil end
+  local f = Hazards.Faction(opts)
+  if not f then return nil end
+  local enemy = f == "A" and "H" or "A"
+  local base = buildHazards(map, enemy)
+  if not base then return nil end
+  -- Exclude any hazard within END_SKIP yd of from or to so entering/leaving an enemy hub (or its gates) still routes cleanly.
+  local skip
+  local skip2 = Hazards.END_SKIP * Hazards.END_SKIP
+  for _, h in ipairs(base.list) do
+    local dfx, dfy = from.x - h.x, from.y - h.y
+    local dtx, dty = to.x - h.x, to.y - h.y
+    if dfx * dfx + dfy * dfy <= skip2 or dtx * dtx + dty * dty <= skip2 then
+      skip = skip or {}
+      skip[h] = true
+    end
+  end
+  if not skip then return base end
+  local list, byTile = {}, {}
+  for _, h in ipairs(base.list) do if not skip[h] then list[#list + 1] = h end end
+  if #list == 0 then return nil end
+  for ti, b in pairs(base.byTile) do
+    local nb = {}
+    for _, h in ipairs(b) do if not skip[h] then nb[#nb + 1] = h end end
+    if #nb > 0 then byTile[ti] = nb end
+  end
+  return { list = list, byTile = byTile }
+end
+
+function Hazards.Factor(hz, tIdx, x, y)
+  local list = hz.byTile[tIdx]
+  if not list then return 1 end
+  local best = 1
+  local pen = Hazards.PENALTY
+  for i = 1, #list do
+    local h = list[i]
+    local dx, dy = x - h.x, y - h.y
+    local d2 = dx * dx + dy * dy
+    if d2 < h.rb2 then
+      local d = sqrt(d2)
+      local f = d <= h.r and pen or (1 + (pen - 1) * (h.rb - d) / (h.rb - h.r))
+      if f > best then best = f end
+    end
+  end
+  return best
+end
+
+function Hazards.LegPenalty(hz, tile, g1, g2, str)
+  local list = hz.byTile[tile]
+  if not list then return 0 end
+  local function hit(x, y)
+    for i = 1, #list do
+      local h = list[i]
+      local dx, dy = x - h.x, y - h.y
+      if dx * dx + dy * dy < h.rb2 then return true end
+    end
+    return false
+  end
+  if hit(g1[1], g1[2]) or hit(g2[1], g2[2]) then return 1200 end
+  if str then
+    for x, y in string.gmatch(str, "([%-%d%.]+),([%-%d%.]+),[%-%d%.]+%a?[;]?") do
+      if hit(tonumber(x), tonumber(y)) then return 1200 end
+    end
+  end
+  return 0
+end

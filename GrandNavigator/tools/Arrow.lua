@@ -25,6 +25,8 @@ Arrow.EASE = 12                  -- how fast the arrow turns to a new bearing (t
 -- look (about a third of a second to settle). Walking moves the aim point a little at a time, so it is followed exactly (corners at a cliff edge are not smoothed
 -- over), and turning yourself moves the arrow at once, because the bearing is worked out from the shown aim point and your facing on every look.
 Arrow.JUMP_YD, Arrow.SETTLE, Arrow.SETTLED_YD = 3, 0.12, 0.5
+Arrow.AIM_TAU = 0.16             -- continuous world-space aim low-pass time constant (s); smooths sub-3 yd path jitter without lagging player turns
+Arrow.DEADBAND = 1.5             -- degrees of angular hysteresis around 7.5-degree 3D sprite frame boundaries to stop two-frame flicker
 Arrow.TEXTURE = "Interface\\Minimap\\MinimapArrow"
 Arrow.COLOR_ROUTE = { 1, 0.82, 0.1 }     -- gold: following the drawn route
 Arrow.COLOR_DIRECT = { 1, 0.5, 0.15 }    -- orange: no route yet, pointing straight at the goal (kept apart from the gold)
@@ -66,6 +68,16 @@ function Arrow.SheetPath(shape) return "Interface\\AddOns\\GrandNavigator\\media
 function Arrow.Frame(rel)
   if type(rel) ~= "number" or not GN.Finite(rel) then rel = 0 end
   return floor(Arrow.UP_FRAME + rel * 180 / pi / Arrow.STEP + 0.5) % Arrow.FRAMES
+end
+-- Hysteretic frame selection for 3D sprite sheets: holds `prev` until `rel` moves more than STEP/2 + DEADBAND away from `prev`'s center angle.
+function Arrow.FrameHyst(rel, prev)
+  if type(rel) ~= "number" or not GN.Finite(rel) then rel = 0 end
+  if type(prev) ~= "number" or not GN.Finite(prev) then return Arrow.Frame(rel) end
+  local deg = rel * 180 / pi
+  local prevDeg = (prev - Arrow.UP_FRAME) * Arrow.STEP
+  local diff = (deg - prevDeg + 180) % 360 - 180
+  if abs(diff) <= Arrow.STEP * 0.5 + Arrow.DEADBAND then return prev end
+  return Arrow.Frame(rel)
 end
 -- left, right, top, bottom texture coordinates of a frame, pulled in half a texel so a neighbouring frame never bleeds in.
 function Arrow.TexCoords(i)
@@ -131,6 +143,15 @@ function Arrow.Glide(ax, ay, tx, ty, dt, gliding)
   return ax + (tx - ax) * k, ay + (ty - ay) * k, true
 end
 
+-- Continuous exponential low-pass filter on the world-space aim point (smooths sub-3 yd corner/replan jitter while keeping player turns crisp).
+function Arrow.FilterAim(ax, ay, tx, ty, dt)
+  if not (GN.Finite(tx) and GN.Finite(ty)) then return tx, ty end
+  if not (GN.Finite(ax) and GN.Finite(ay)) or not Arrow.SmoothOn() then return tx, ty end
+  if not (type(dt) == "number" and GN.Finite(dt) and dt > 0) then return ax, ay end
+  local k = 1 - math.exp(-dt / Arrow.AIM_TAU)
+  return ax + (tx - ax) * k, ay + (ty - ay) * k
+end
+
 function Arrow.Ease(cur, want, dt)
   if not GN.Finite(want) then return GN.Finite(cur) and cur or 0 end
   if not GN.Finite(cur) then return want end
@@ -182,8 +203,15 @@ function Arrow.Compute(dest, route, map, px, py, facing)
   if not GN.GoodXY(px, py) then return nil, "position" end
   local tx, ty, mode, left
   if route and route.ok and route.map == dest.map and type(route.points) == "table" and #route.points >= 2 then
-    tx, ty = Arrow.Aim(route.points, Arrow.SmartAhead(route.points, Arrow.AHEAD))
-    mode, left = "route", route.length
+    if route.base and Nav and Nav.Steer then
+      local fz = GN.Floor and GN.Floor.state and GN.Floor.state.known and GN.Floor.state.z or nil
+      tx, ty, left = Nav.Steer(route, px, py, fz)
+    end
+    if not tx then
+      tx, ty = Arrow.Aim(route.points, Arrow.SmartAhead(route.points, Arrow.AHEAD))
+      left = route.length
+    end
+    mode = "route"
   end
   if not tx then tx, ty, mode = dest.x, dest.y, "straight" end
   local rel, dist = Arrow.Angle(px, py, facing, tx, ty)
@@ -291,7 +319,7 @@ local function paint(rel, alpha)
   if shape == "flat" then
     if rel ~= rotA then frame.tex:SetRotation(rel); rotA = rel end
   else
-    local n = Arrow.Frame(rel)
+    local n = Arrow.FrameHyst(rel, idxA)
     if n ~= idxA then frame.tex:SetTexCoord(Arrow.TexCoords(n)); idxA = n end
   end
   if alpha ~= alphaA then frame.tex:SetAlpha(alpha); alphaA = alpha end
@@ -451,9 +479,16 @@ local function update(dt)
   end
   build()
   if not frame then return end
-  -- the bearing to the glided aim point, from where you stand and face now
-  aimX, aimY, gliding = Arrow.Glide(aimX, aimY, state.tx, state.ty, dt, gliding)
-  if gliding then
+  -- Continuously filter the world-space aim point (large jumps use Glide; small shifts use exponential low-pass),
+  -- then compute the bearing from the player's LIVE facing so turning feels instant while path jitter is damped out.
+  local gx, gy, gNow = Arrow.Glide(aimX, aimY, state.tx, state.ty, dt, gliding)
+  if gNow then
+    aimX, aimY, gliding = gx, gy, true
+  else
+    aimX, aimY = Arrow.FilterAim(aimX, aimY, state.tx, state.ty, dt)
+    gliding = false
+  end
+  if aimX and aimY then
     local map, px, py = GN.PlayerWorld()
     local rel = map and Arrow.Angle(px, py, GN.Facing(), aimX, aimY)
     if rel then state.rel = rel end

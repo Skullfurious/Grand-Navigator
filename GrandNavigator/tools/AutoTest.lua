@@ -3947,6 +3947,29 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
     local ok2, gx = pcall(A.Glide, 0, 0, 5, 5, v, true)
     t.check(ok2 and GN.Finite(gx), "a bad time step still gives a point", (not ok2) and tostring(gx) or nil)
   end
+  -- Continuous aim low-pass filter and 3D sprite frame hysteresis
+  local fx, fy = A.FilterAim(0, 0, 2, 0, 0.05)
+  t.check(fx > 0 and fx < 2 and fy == 0, "FilterAim smoothly damps sub-3 yd aim shifts", format("%.2f", fx))
+  local f0 = A.Frame(0)
+  local fHold = A.FrameHyst(math.rad(4.5), f0) -- past 3.75 deg half-step, inside 3.75 + 1.5 deg deadband
+  local fFlip = A.FrameHyst(math.rad(6.0), f0) -- past 5.25 deg deadband
+  t.check(fHold == f0 and fFlip ~= f0, "FrameHyst holds across +/-1.5 deg deadband and switches cleanly beyond it", format("%d/%d/%d", f0, fHold, fFlip))
+  -- Continuous Pure-Pursuit steering: no 3 yd cliff jump when running parallel to a spine
+  local spine = { { x = 0, y = 0, z = 0 }, { x = 100, y = 0, z = 0 }, { x = 200, y = 0, z = 0 } }
+  local rt = { ok = true, map = 0, base = spine, points = spine, length = 200 }
+  local s1x = GN.Nav.Steer(rt, 20, 2.9)
+  local s2x = GN.Nav.Steer(rt, 20, 3.1)
+  t.check(s1x and s2x and math.abs(s2x - s1x) < 2, "Nav.Steer is continuous across 3 yd off-line (no 160 yd mode-flip)", format("%.1f vs %.1f", s1x or -1, s2x or -1))
+  -- Faction hazard layer: flags Sun Rock Retreat for Alliance and excludes neutral Booty Bay
+  local H = GN.Hazards
+  if H then
+    local hzK = H.For(1, { x = 139, y = 1326 }, { x = 2750, y = -390 }, { faction = "A", avoidEnemies = true })
+    local rSR, cSR = GN.Mesh.TileOf(966.6, 1040.3)
+    t.check(hzK and H.Factor(hzK, rSR * 64 + cSR, 966.6, 1040.3) > 5, "Hazards penalizes Sun Rock Retreat for Alliance")
+    local hzE = H.For(0, { x = -10000, y = 0 }, { x = -13000, y = 0 }, { faction = "A", avoidEnemies = true })
+    local rBB, cBB = GN.Mesh.TileOf(-14444.3, 509.6)
+    t.check(not hzE or H.Factor(hzE, rBB * 64 + cBB, -14444.3, 509.6) == 1, "Hazards excludes neutral Booty Bay")
+  end
 end)
 
 def("options", "hostile input: Gates.Polish answers bad values without an error", function(t)

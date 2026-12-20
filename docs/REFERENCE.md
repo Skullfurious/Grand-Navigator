@@ -31,6 +31,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `options` | Opens this addon's page in the game's Options (under AddOns) — also triggered by typing `/gn` with no arguments: the arrow, beacon, trips, the frame guard and the tools. |
 | `menu` | The short right-click menu at the cursor (also: right-click the minimap button or the arrow): arrow and silent mode toggles, the options page, reports and tests. |
 | `silent [on\|off]` | Silences routine chat output from Grand Navigator (saved; explicit interactive commands like `/gn help` and `/gn silent` still reply). |
+| `avoid [on\|off]` | Softly routes around opposing-faction towns and guard hubs (on by default; saved as `avoidEnemies = false` when off). |
 
 ### Test and debug
 
@@ -87,6 +88,7 @@ A setting equal to its default is removed from the file.
 | `arrowLog` (in the saved variables, not an option) | `/gn info` | The last 40 changes of the arrow's state as text lines. |
 | `minimapMenu`, `minimapAngle` | the options page, minimap button | `false` when the minimap button is hidden; saved angle in radians around the minimap rim after dragging. |
 | `silent` | `/gn silent`, the options page, the menu | `true` when routine chat output is silenced. |
+| `avoidEnemies` | `/gn avoid`, the options page | `false` when opposing-faction town avoidance is turned off (on by default). |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |
 | `arrive`, `tolerance` | `/gn arrive`, `/gn tolerance` | Yards. |
@@ -120,8 +122,8 @@ Change one only with a before and after on the route gate.
 | `Search.LOOK`, `Search.STEP_DZ` | 24 points, 1.0 yd | `Search.lua` | Final smoothing: how many route points ahead a straight shortcut is tried, and the most rise or fall per yard walked along it. |
 | `Search.SECOND_STEPS`, `Search.SECOND_YD` | 12000 steps, 1500 yd | `Search.lua` | The second opinion: a search that cost no more than this many steps in all stages, between ends no further apart than this, is run again with the middle of each shared edge as its cost point (`opts.midEdge`) and the line that costs less (`Search.PathCost`, measured on the finished line) stands. `opts.single` turns it off. |
 | `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 5, 150 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
-| `Nav.REPAIR_WAIT` | 0.8 s | `tools/Nav.lua` | How long easing back must keep failing before a repair search starts. |
-| `Nav.FRESH_MAX`, `Nav.STALE_RATIO`, `Nav.STALE_YD`, `Nav.FRESH_EVERY` | 500 yd, 1.25, 15 yd, 4 s | `tools/Nav.lua` | A line more than this much longer than the straight way, with the walker off it, is searched again from scratch (pins within 500 yd). |
+| `Nav.REPAIR_WAIT` | 1.4 s | `tools/Nav.lua` | How long easing back must keep failing before a repair search starts. |
+| `Nav.FRESH_MAX`, `Nav.STALE_RATIO`, `Nav.STALE_YD`, `Nav.FRESH_EVERY` | 500 yd, 1.25, 15 yd, 8 s | `tools/Nav.lua` | A line more than this much longer than the straight way, with the walker off it, is searched again from scratch (pins within 500 yd). |
 | `Nav.STALE_SLACK`, `Nav.STALE_YD2`, `Nav.STALE_MIN`, `Nav.FRESH_FAR`, `Nav.FRESH_MS`, `Nav.FRESH_BACKOFF` | 0.08, 20 yd, 60 yd, 3000 yd, 1000 ms, 45 s | `tools/Nav.lua` | A line longer than the ratio of the last full search plus the slack is searched again, whether or not the walker is on it (pins 60 to 3000 yd away, last search under 1000 ms of work); a search that finds nothing shorter waits 45 s. |
 | `Arrow.BEHIND`, `Arrow.DIM_ALPHA`, `Arrow.FADE_OUT`, `Arrow.FADE_IN` | 100 degrees, 0.35, 1.2 s, 1.0 s | `tools/Arrow.lua` | An aim further than BEHIND from straight ahead fades the arrow to DIM_ALPHA over FADE_OUT seconds (the whole way); it comes back to full over FADE_IN seconds. `Arrow.Fade(cur, want, dt)` is the step. |
 | `Quest.ARRIVE`, `Quest.SAME_SPOT`, `Quest.IN_AREA`, `Quest.RETRY` | 15, 40, 60 yd, 30 s | `tools/Quest.lua` | Quest following. |
