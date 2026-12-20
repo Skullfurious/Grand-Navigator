@@ -360,13 +360,10 @@ local function build()
     if button == "RightButton" and GN.Menu then GN.Menu.Open() end
   end)
   frame:SetScript("OnEnter", function(self)
+    if not unlocked then return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:SetText("Grand Navigator Arrow", 1, 1, 1)
-    if unlocked then
-      GameTooltip:AddLine("Left-drag to move. Right-click and check 'Lock arrow' when done.", 0.85, 0.85, 0.85, true)
-    else
-      GameTooltip:AddLine("Locked in place. Right-click for menu (uncheck 'Lock arrow' to move).", 0.85, 0.85, 0.85, true)
-    end
+    GameTooltip:AddLine("Left-drag to move. Right-click and check 'Lock arrow' when done.", 0.85, 0.85, 0.85, true)
     GameTooltip:Show()
   end)
   frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -395,7 +392,10 @@ function Arrow.Unlock(on)
     frame.label:SetText("Drag to move  |  Right-click -> Lock arrow")
     frame:Show()
   elseif not Arrow.last then
+    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
     frame:Hide()
+  else
+    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
   end
   return unlocked
 end
