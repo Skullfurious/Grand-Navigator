@@ -1,6 +1,6 @@
 -- Grand Navigator preload: the client reads a data addon in one call that no job can split over frames (30 to 60 ms for a block of tiles, over half a second
 -- for a continent), so a route that first needs the data in the middle of play stutters. The loading screen that comes with every zone change and /reload is
--- the place for it: when the player has entered the world, the data of the continent they are on is loaded, along with the shortcut table and the radar atlas.
+-- the place for it: when the player has entered the world, the data of the continent they are on is loaded, along with the shortcut table.
 -- It costs memory (the compressed tiles of the continent stay in Lua, 40 to 55 MB) and a longer loading screen; setting `preload` turns it off, and the data
 -- then loads when a route needs it, as before.
 
@@ -20,7 +20,7 @@ function Preload.SetOn(on)
   return Preload.On()
 end
 
--- Loads what routes and the radar need on a map (a continent's world map id): its tiles, the shortcut table and the atlas. Each is loaded once however
+-- Loads what routes need on a map (a continent's world map id): its tiles and the shortcut table. Each is loaded once however
 -- often this is called. Returns the names of the addons loaded by this call (none when everything was there, or the map has no data).
 function Preload.Now(map)
   local names = {}

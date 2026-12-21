@@ -1,4 +1,4 @@
--- Grand Navigator widgets: the controls of the options page and the radar window, drawn the way Grand Compass HUD draws its settings: a gold heading with a thin rule
+-- Grand Navigator widgets: the controls of the options page, drawn the way Grand Compass HUD draws its settings: a gold heading with a thin rule
 -- under it, a dark square for a check box, a thin slider whose value sits in a box that takes a typed number, buttons of the game's own look, and a tooltip on every
 -- control that says what it does. A page (UI.Page) keeps the list of its controls, so one call reads every setting again.
 --   UI.Label(parent, text, x, y, template)   a line of text

@@ -1,4 +1,4 @@
--- Grand Navigator menu: one short right-click menu (the arrow and the radar on or off, the options page, the radar window, the reports, the tests). Right-click the
+-- Grand Navigator menu: one short right-click menu (the arrow on or off, silent mode, the options page, the reports, the tests). Right-click the
 -- arrow or the minimap, or /gn menu, opens it at the cursor. The settings live on the options page (tools/Options.lua).
 --   Menu.Entries()   the menu as plain data (title / button / check / divider / sub), so it can be tested without a client
 --   Menu.Open()   shows it with the client's own menu (MenuUtil), or UIDropDownMenu on a client without that

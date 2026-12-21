@@ -4,7 +4,7 @@ Guide for anyone (human or coding assistant) changing this repository. Read it f
 
 ## What this project is
 
-Grand Navigator (GN) is a navigation provider addon for World of Warcraft Forever (client 1.60.1, Interface 16001). It routes over a navigation mesh precomputed offline, draws routes on the minimap and the world maps, plans trips that combine walking with flights, boats, zeppelins, the tram and portals, and exposes `GrandNavigatorAPI` to other addons. The first consumer is CHUD (Compass HUD), which must keep working when GN is absent.
+Grand Navigator (GN) is a navigation provider addon for World of Warcraft Forever (client 1.60.1, Interface 16001). It routes over a navigation mesh precomputed offline, draws routes on the minimap and the world maps, plans trips that combine walking with flights, boats, zeppelins, the tram and portals, and exposes `GrandNavigatorAPI` to other addons. Its consumers are Grand Compass HUD and Grand Radar, which must keep working when GN is absent.
 
 ## Goals
 
@@ -82,11 +82,11 @@ The offline checks cannot judge drawing, click handling or the client's API beha
 
 ## Where things live
 
-- Data addons: `GrandNavigator_Data_EK`, `_KA` (one block file per mesh region, one addon per continent), `_Gates` and `_Atlas`. Each is loaded once through `Mesh.LoadMap`, `Gates.Has` or `Atlas.LoadMap`; `Preload.lua` loads the player's continent in the loading screen so no job pays for a data file. The anchors and the transport tables are plain files of the main addon (`AnchorsData.lua`, `TransportData.lua`). A new data addon or TOC change needs a full client restart.
+- Data addons: `GrandNavigator_Data_EK`, `_KA`, `_ZI` (one block file per mesh region, one addon per continent) and `_Gates`. Each is loaded once through `Mesh.LoadMap` or `Gates.Has`; `Preload.lua` loads the player's continent in the loading screen so no job pays for a data file. The anchors and the transport tables are plain files of the main addon (`AnchorsData.lua`, `TransportData.lua`). A new data addon or TOC change needs a full client restart.
 - Frame budget: `GN.budget` is 2.5 ms. Every loop of a job that can run longer than a fraction of a millisecond calls `GN.Slice()`; a new loop without one is a defect, found by profiling the gaps between `GN.Slice` calls offline.
 - Mesh, gate, tile-graph and road data exist for both continents. Generated data is described in `NOTICE.md` and `docs/ARCHITECTURE.md` section 4.
 - Goals, corpse route, tracker line, key bindings and floor memory: `GrandNavigator/tools/Goals.lua`, `Floor.lua`. Quest routing: `tools/Quest.lua`, `tools/QuestieData.lua`. Nearby services: `tools/Services.lua`.
-- Route arrow: `tools/Arrow.lua`. Party arrows: `tools/Party.lua`. Radar: `tools/Radar.lua`, `RadarSource.lua`, `RadarPanel.lua`.
+- Route arrow: `tools/Arrow.lua`. Party arrows: `tools/Party.lua`. On-screen beacon: `tools/Beacon.lua`. The radar is no longer part of this addon: it is the separate addon Grand Radar, which reads `GrandNavigatorAPI.OverlayRoutes`, `OverlayLook` and `BeaconTarget`.
 - Route staleness: the drawn line is the player plus the old plan. The local `stale` rule in `tools/Nav.lua` triggers a full search when the line is clearly longer than a fresh one would be.
 - Drawing, click handling and the client's API behaviour cannot be judged by the offline checks. Anything in those areas is unverified until it has been tried in game; say so.
 

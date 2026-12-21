@@ -1,5 +1,35 @@
 Grand Navigator changelog
 
+1.1.0 (2026-12-21)
+
+The radar is now the separate add-on Grand Radar, Zephras Isle has mesh data, and a route takes a way round rather than a climb the client may refuse.
+
+New
+- Zephras Isle has navigation data (`GrandNavigator_Data_ZI`, about 1.5 MB). Routes there work as they do on the other two continents.
+- Beacon (`/gn beacon`): a marker for where you are heading, drawn as the client's own 3D waypoint pin together with a ring at the edge of the screen. Saved as `beacon`, `beaconPin`, `beaconHud`, `beaconRadius` and `beaconAlpha`.
+- Silent Mode (`/gn silent on`): the routine chat lines are silenced. A command you type still answers.
+- `/gn` with no arguments opens the options page.
+- The minimap button sits in FlareUI's drawer when FlareUI is installed, instead of overlapping it.
+- Spiral stairs are routed as stairs instead of as a climb.
+- The corpse route is prepared in the background while you are alive, so the route to your corpse appears sooner after you release.
+
+Changed
+- The radar has left Grand Navigator. It is now the separate add-on Grand Radar, which draws this add-on's routes on its own map through the API below. Delete the `GrandNavigator_Data_Atlas_EK` and `GrandNavigator_Data_Atlas_KA` folders when you update: that is about 108 MB back, and the add-on and its data are now about 117 MB on disk. Every `/gn radar` command and every radar setting has gone with it.
+- `GrandNavigatorAPI` revision 4 adds `OverlayRoutes`, `OverlayLook` and `BeaconTarget` for add-ons that draw routes of their own. The API version is still 1 and nothing that worked before has changed.
+- A route that climbs may now take a longer way round. The limit on the detour was four times the climbing route's length; when the first route climbed it is now the larger of four times that length and that length plus 1200 yd, so a 200 yd scramble allows a 1400 yd way round instead of 800 yd. Routes over about 400 yd, and routes that did not climb, keep the old limit. The step limit of the strict search has a floor of 8000 instead of 6000.
+- The second search that takes a route 1% cheaper is skipped when the strict search has already replaced a climb, and it never swaps a safe route for a cheaper one that climbs.
+- A repair to a route is refused when the patch is flagged as risky ground; the whole route is planned again instead of splicing the patch into the old line.
+- The Action Bar option has been removed from the options page.
+
+Fixed
+- Gates could send a route swimming across open ocean.
+- Routes keep away from opposing-faction towns and guard hubs where a reasonable way round exists (`/gn avoid off` turns it off).
+- Local steering and the arrow are steadier, and indoors the route follows corners tightly instead of cutting them.
+- The arrow lock is now enforced while you drag, the Lock arrow wording is clearer, and a locked arrow shows no hover tooltip.
+- Floor no longer drops onto the underground Stormwind layer.
+
+This release was checked offline only: the full automatic suite, the 50-route gate against the saved baseline, the hostile-input fuzz and the static and globals audits all pass. Nothing in it has been seen in the game yet.
+
 1.0.1 (2026-12-15)
 
 Quest routes stay until the quest moves on, and the radar covers the whole world.

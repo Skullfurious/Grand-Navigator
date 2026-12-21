@@ -200,7 +200,7 @@ function C.look(args)
   P("route lines: %s (%s)%s", cur, LOOK_TEXT[cur], (want and want ~= "") and "" or "  (/gn look solid | dots | dashes)")
 end
 
--- /gn ends [on|off]: the dots at the ends of a route on the world map (off by default; the minimap and the radar keep theirs).
+-- /gn ends [on|off]: the dots at the ends of a route on the world map (off by default; the minimap keeps its own).
 function C.ends(args)
   local O = GN.Overlay
   local want = (args or ""):lower():match("^%s*(%S*)")
@@ -384,7 +384,7 @@ function C.tracker(args)
   P("tracker: the line with the distance and time left is %s (/gn tracker on|off)", GN.Goals.TrackerOn() and "on" or "off")
 end
 
--- /gn guard [on|off|share N]: the frame guard. On (the default), work done over several frames (searches, the radar's layout) takes N percent of a frame as the game runs it
+-- /gn guard [on|off|share N]: the frame guard. On (the default), work done over several frames (searches) takes N percent of a frame as the game runs it
 -- (40 by default, 5 to 100), never more than 2.5 ms, and eases off after a hitch; off, it tops a frame up to 20 ms (still never more than 2.5 ms).
 function C.guard(args)
   local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")

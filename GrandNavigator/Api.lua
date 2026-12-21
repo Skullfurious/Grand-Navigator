@@ -1,4 +1,4 @@
--- Grand Navigator public API for other addons (the global GrandNavigatorAPI, version 1, revision 3). Everything is in the game's world frame: map = the
+-- Grand Navigator public API for other addons (the global GrandNavigatorAPI, version 1, revision 4). Everything is in the game's world frame: map = the
 -- continent/instance id (0 Eastern Kingdoms), x north, y west, yards. Nothing here changes the player's state.
 --
 --   GrandNavigatorAPI.HasData(map)                      whether the mesh for this map is installed

@@ -171,13 +171,13 @@ function Options.Build()
   UI.Header(panel, "Performance", cx, y, 232)
   y = y - 36
   page:Check(panel, "Frame Guard", cx, y, function() return GN.GuardOn() end, function(on) GN.SetGuard(on) end, "Frame Guard",
-    "Searches and the radar's layout take only a share of each frame as your game runs it, and ease off for a moment after a frame that ran long. Off, they top a frame up to 20 ms as before.", 200)
+    "Searches take only a share of each frame as your game runs it, and ease off for a moment after a frame that ran long. Off, they top a frame up to 20 ms as before.", 200)
   y = y - ROW
   page:Check(panel, "Load Map Data At Loading Screens", cx, y, function() return GN.Preload.On() end, function(on) GN.Preload.SetOn(on) end, "Load Map Data At Loading Screens",
     "Loads the map data of the continent you are on while the game's loading screen is up, so a route never waits for the client to read it in the middle of play. It keeps 40 to 55 MB in memory. Off, the data loads when a route first needs it, which can stall the game for a moment.", 200)
   y = y - ROW
   page:Slider(panel, "Share Of A Frame", cx, y, 160, GN.JOB_SHARE_MIN, GN.JOB_SHARE_MAX, 0.05, function() return GN.JobShare() end, function(v) GN.SetJobShare(v) end, pct, GN.JOB_SHARE,
-    "How much of a frame the searches and the radar's layout may take together (never more than 2.5 ms). A smaller share keeps the game smoother and makes a long search take longer.", 100)
+    "How much of a frame the searches may take (never more than 2.5 ms). A smaller share keeps the game smoother and makes a long search take longer.", 100)
   y = y - 52
   UI.Header(panel, "Tools", cx, y, 232)
   y = y - 36
@@ -195,7 +195,7 @@ function Options.Build()
     y = y - ROW
   end
   page:Check(panel, "Dots At Route Ends On World Map", cx, y, function() return GN.Overlay.WorldEnds() end, function(on) GN.Overlay.SetWorldEnds(on) end, "Dots At Route Ends On The World Map",
-    "Draws a dot at the start and the end of the route on the world map. Off by default: the route line is enough, and a dot beside the game's own pin can look like a second waypoint. The minimap and the radar keep their dots.", 200)
+    "Draws a dot at the start and the end of the route on the world map. Off by default: the route line is enough, and a dot beside the game's own pin can look like a second waypoint. The minimap keeps its dots.", 200)
   y = y - ROW
   y = y - 4
   page:Button(panel, "Route Info", cx, y, 112, function() GN.Cmd("info") end, "Route Info", "Opens a compact route snapshot (position, floor, mesh, local route window) ready to copy.")
@@ -250,7 +250,7 @@ function Options.Open()
     local ok = pcall(settings.OpenToCategory, Options.categoryID)
     if ok then return true end
   end
-  GN.Print("options: this client has no settings page for add-ons; the same switches are on the right-click menu and /gn radar config")
+  GN.Print("options: this client has no settings page for add-ons; the same switches are on the right-click menu")
   return false
 end
 

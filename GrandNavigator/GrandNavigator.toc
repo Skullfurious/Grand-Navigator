@@ -3,7 +3,7 @@
 ## Notes: Walking navigation for other addons: exact navmesh routes, floor detection, test tools (/gn, /diag, /debug, action bar).
 ## Category: Grand Navigator
 ## Author: skullfurious
-## Version: 1.0.1
+## Version: 1.1.0
 ## SavedVariables: GrandNavigatorDB
 ## OptionalDeps: OpenMap, QuestieDB
 ## IconTexture: Interface\AddOns\GrandNavigator\media\icon

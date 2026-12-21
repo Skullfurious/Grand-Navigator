@@ -3,7 +3,7 @@
 
 GrandNavigator = GrandNavigator or {}
 local GN = GrandNavigator
-GN.version = "1.0.1"
+GN.version = "1.1.0"
 GN.API_VERSION = 1
 GN.Mesh, GN.Anchors, GN.Floor, GN.Search, GN.Audit, GN.Overlay = {}, {}, {}, {}, {}, {}
 
@@ -217,7 +217,7 @@ function GN.FrameBudget(base)
   end
   return b
 end
--- Whether the game is under strain: the guard is on and a frame ran far over what it should, a moment ago, or the game runs under 30 fps. Other work (the radar's
+-- Whether the game is under strain: the guard is on and a frame ran far over what it should, a moment ago, or the game runs under 30 fps. Other work (the
 -- redraws) puts off what can wait while this is true. Returns true or false.
 function GN.Strained() return GN.GuardOn() and (hitchScale < 0.75 or frameBase > GN.strainedFrame) end
 -- What the guard is doing, for reports: the budget scale (1 = whole), the hitches seen, the base frame cost in ms and the budget now. Returns four numbers.

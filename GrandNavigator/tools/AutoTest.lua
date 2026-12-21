@@ -3856,7 +3856,7 @@ def("options", "options page: it is registered in the client's settings, every c
   end
   page.Refresh()
   t.check((GN.errorCount or 0) == errors, "no error came of any of it")
-  -- the menu is short, and has the buttons for the page and the radar window
+  -- the menu is short, and has the buttons for the page and the arrow
   local entries = GN.Menu.Entries()
   local names = {}
   for _, e in ipairs(entries) do names[#names + 1] = tostring(e.text) end
