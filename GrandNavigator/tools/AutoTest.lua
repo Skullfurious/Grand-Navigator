@@ -3981,6 +3981,38 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
   GN.Floor.Anchor(0, -8810.0, 667.5, 96.0, 3, "test")
   GN.Floor.Update(0, -8807.7, 667.5)
   t.check(st.known and st.z and st.z > 90, "Floor.Update stays on Stormwind z=96 floor instead of dropping to z=59.7 underground", tostring(st.z))
+  -- Ambiguous Stormwind walks: starting next to a wall, walking over long street polygons, and outdoor trail replay must never lock onto z<80
+  st.hyp, st.map, st.x, st.y = {}, nil, nil, nil
+  GN.Floor.Update(0, -8813.5, 660.0)
+  t.check(not (st.known and st.z and st.z < 80), "Floor.Update next to Stormwind AH wall does not lock onto underground z=59.7", tostring(st.how) .. " z=" .. tostring(st.z))
+  local swDrop = nil
+  for _, pair in ipairs({
+    { -8835, 490, 109, -8776.1, 669.5, 103.9 },
+    { -8776.1, 669.5, 103.9, -8913, 556, 94 },
+  }) do
+    local swr = GN.Search.Find(0, { x = pair[1], y = pair[2], z = pair[3] }, { x = pair[4], y = pair[5], z = pair[6] })
+    if swr and swr.ok and swr.points then
+      st.hyp, st.map, st.x, st.y = {}, nil, nil, nil
+      for i = 1, #swr.points - 1 do
+        local p1, p2 = swr.points[i], swr.points[i + 1]
+        local seg = sqrt((p2.x - p1.x) ^ 2 + (p2.y - p1.y) ^ 2)
+        local nStep = max(1, math.ceil(seg / 2.0))
+        for s = 0, nStep do
+          if not (i > 1 and s == 0) then
+            local f = s / nStep
+            GN.Floor.Update(0, p1.x + (p2.x - p1.x) * f, p1.y + (p2.y - p1.y) * f)
+            if st.known and st.z and st.z < 80 then
+              swDrop = format("how=%s z=%.1f at %.1f,%.1f", tostring(st.how), st.z, p1.x + (p2.x - p1.x) * f, p1.y + (p2.y - p1.y) * f)
+              break
+            end
+          end
+        end
+        if swDrop then break end
+      end
+    end
+    if swDrop then break end
+  end
+  t.check(swDrop == nil, "Ambiguous Stormwind street walks never lock onto underground/canal layer", swDrop)
   -- Faction hazard layer: flags Sun Rock Retreat for Alliance and excludes neutral Booty Bay
   local H = GN.Hazards
   if H then

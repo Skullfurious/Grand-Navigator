@@ -47,9 +47,9 @@ local function recordTrail(map, x, y)
   trail.n, trail.x[n], trail.y[n] = n, x, y
 end
 
--- Step-distance-bounded search from gid along mesh links using shared portal midpoints instead of polygon centers:
--- walking 1.4 yd across a 15-yd-wide terrace triangle has ~1.4 yd portal distance (never falsely lost), while wrapping around a full
--- spiral staircase turn still has 30-45 yd of portal-chain distance and never bleeds onto stacked floors above or below.
+-- Step-distance-bounded search from gid along mesh links using the closest point on each shared portal segment instead of polygon centers or
+-- portal midpoints: walking 1.4 yd across a 15-yd-wide street/terrace triangle has ~1.4 yd portal distance (never falsely lost on long edges),
+-- while wrapping around a full spiral staircase turn still has 20-35 yd of portal-chain distance and never bleeds onto stacked floors above or below.
 local function stepReach(map, gid, startX, startY, stepBudget, allowDrops, limit)
   local t0, p0 = Mesh.Of(map, gid)
   if not t0 then return { [gid] = 0 } end
@@ -72,8 +72,15 @@ local function stepReach(map, gid, startX, startY, stepBudget, allowDrops, limit
           local x1, y1, x2, y2, z1, z2 = Mesh.Portal(t, k)
           local px, py, pz
           if x1 then
-            px, py = (x1 + x2) * 0.5, (y1 + y2) * 0.5
-            pz = (z1 and z2) and ((z1 + z2) * 0.5) or gz
+            local ex, ey = x2 - x1, y2 - y1
+            local l2 = ex * ex + ey * ey
+            local u = 0.5
+            if l2 > 1e-6 then
+              u = ((gx - x1) * ex + (gy - y1) * ey) / l2
+              if u < 0 then u = 0 elseif u > 1 then u = 1 end
+            end
+            px, py = x1 + ex * u, y1 + ey * u
+            pz = (z1 and z2) and (z1 + (z2 - z1) * u) or gz
           else
             local tw, pw = Mesh.Of(map, w)
             if tw then px, py, pz = Mesh.Centre(tw, pw) end
@@ -176,12 +183,11 @@ local function resolveFromTrail(map, layers, x, y)
     end
   end
   if matched[bestI] >= secondPts + Floor.TRAIL_LEAD then
-    -- Inside buildings/interiors, never let a wall-free underground terrain sheet (>20 yd below an upper city floor) win over the building floor.
-    if GN.Env and GN.Env.indoors and GN.Env.indoors() then
-      local winZ = layers[bestI].z
-      for i = 1, nL do
-        if i ~= bestI and layers[i].z - winZ > 20 then return nil end
-      end
+    -- Never let a wall-free lower sheet (>18 yd below an upper city/street floor, such as Stormwind underground terrain or canals)
+    -- beat an upper floor purely by 2D trail replay, whether indoors or outdoors.
+    local winZ = layers[bestI].z
+    for i = 1, nL do
+      if i ~= bestI and layers[i].z - winZ > 18 then return nil end
     end
     return layers[bestI].cands
   end
@@ -307,8 +313,16 @@ function Floor.Update(map, x, y)
   if prevMap ~= map or #state.hyp == 0 or moved > Floor.JUMP then
     resetTrail(map)
     recordTrail(map, x, y)
-    setHyp(map, cands, #layers == 1 and "single" or "reset")
-    if prevX == nil and #layers > 1 then Floor.Recall(map, x, y) end -- the first sample after a /reload or login: where the last session left the player
+    local initCands, initLayers = cands, layers
+    -- Next to a city wall/curb, cands may contain only the underground terrain sheet while the real street sits within SNAP above it.
+    if #layers == 1 then
+      local ext = Mesh.Candidates(map, x, y, nil, Floor.SNAP, true)
+      for _, c in ipairs(ext) do
+        if c.z > layers[1].z + 8 then initCands, initLayers = ext, Mesh.Layers(ext) break end
+      end
+    end
+    setHyp(map, initCands, #initLayers == 1 and "single" or "reset")
+    if prevX == nil and #initLayers > 1 then Floor.Recall(map, x, y) end -- the first sample after a /reload or login: where the last session left the player
     record()
     return state
   end
@@ -341,20 +355,28 @@ function Floor.Update(map, x, y)
       end
     end
   end
-  -- Try exact candidates under (x, y) first; only widen to SNAP-extended neighbors if nothing under (x, y) connected (e.g. hugging a wall).
-  followWith(cands, falling or wasOff, 320)
-  if #keep == 0 then
-    local ext = Mesh.Candidates(map, x, y, nil, Floor.SNAP, true)
-    followWith(ext, falling or wasOff, 320)
-    if #keep == 0 and not (falling or wasOff) then
-      -- Fallback: player stepped off a ledge or took a drop between samples
-      budget = math.max(moved * 1.8 + 10, 14)
-      followWith(ext, true, 450)
-    end
+  -- When the floor is already known, try exact candidates under (x, y) first so a nearby cliff/ledge never creates fake ambiguity,
+  -- widening to SNAP-extended neighbors only if nothing under (x, y) connected. When ambiguous across multiple layers, always follow
+  -- against SNAP-extended candidates so hugging a wall/curb on an upper city street never drops that layer in favour of an underground sheet.
+  local ext
+  local function getExt()
+    if not ext then ext = Mesh.Candidates(map, x, y, nil, Floor.SNAP, true) end
+    return ext
+  end
+  if prevKnown then
+    followWith(cands, falling or wasOff, 320)
+    if #keep == 0 then followWith(getExt(), falling or wasOff, 320) end
+  else
+    followWith(getExt(), falling or wasOff, 320)
+  end
+  if #keep == 0 and not (falling or wasOff) then
+    -- Fallback: player stepped off a ledge or took a drop between samples
+    budget = math.max(moved * 1.8 + 10, 14)
+    followWith(getExt(), true, 450)
   end
   -- If the floor was known and the player is not falling, reject impossible vertical teleports (such as dropping 36 yd onto
   -- underground terrain beneath Stormwind across a 1-yd doorway seam). Keep only layers within vertical step reach of prevZ;
-  -- if a doorway seam broke connectivity on our layer, preserve the matching-height candidate in `cands` directly.
+  -- if a doorway seam broke connectivity on our layer, preserve the matching-height candidate in SNAP-extended candidates directly.
   if prevKnown and prevZ and not falling then
     local zLim = math.max(6.0, moved * 2.0)
     if #keep > 0 then
@@ -366,14 +388,21 @@ function Floor.Update(map, x, y)
     end
     if #keep == 0 then
       local stay = {}
-      for _, c in ipairs(cands) do
+      for _, c in ipairs(getExt()) do
         if abs(c.z - prevZ) <= 4.5 then stay[#stay + 1] = c end
       end
       if #stay > 0 then keep = stay end
     end
   end
   if #keep == 0 then
-    setHyp(map, cands, "lost")
+    local lostCands = cands
+    if #layers == 1 then
+      local e = getExt()
+      for _, c in ipairs(e) do
+        if c.z > layers[1].z + 8 then lostCands = e break end
+      end
+    end
+    setHyp(map, lostCands, "lost")
   else
     local was = state.how
     setHyp(map, keep, state.known and "follow" or (was == "reset" or was == "lost") and "follow" or was)
