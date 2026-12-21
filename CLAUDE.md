@@ -24,8 +24,8 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 
 ## Fixed rules
 
-1. Change only addons the user created. Other addons in the AddOns folder are read, never modified.
-2. Never write into the game folder. If a task needs files from it, copy what the task needs to a temporary folder, work there, delete the copies afterwards, and say that you did.
+1. Change only addons the user created. Other addons are read, never modified.
+2. Never write into the game folder by hand. Deploying goes through `..\deploy.ps1` (see Deploying to the game). If a task needs files from the game folder, copy what the task needs to a temporary folder, work there, delete the copies afterwards, and say that you did.
 3. Generated data is never edited by hand. Change the generator (the maintainer's offline tooling, kept outside this repository), regenerate, and keep the build number and recipe hash in the header.
 4. Do not push, tag or publish a release unless the user asks.
 5. The client refuses addons that register for `COMBAT_LOG_EVENT_UNFILTERED`. Do not.
@@ -97,5 +97,22 @@ The offline checks cannot judge drawing, click handling or the client's API beha
 3. Syntax-check and lint every file; confirm every file named in a TOC exists.
 4. Run the regression routes, trip plans and Suite; record the results.
 5. Confirm `NOTICE.md` matches the data headers.
-6. Build the zip from `git archive` so it has no `.git`. Nothing outside the tracked files goes into it.
+6. Commit, confirm `git status --short` is clean, then build the zip with `..\deploy.ps1 GrandNavigator -ZipOnly`. The script packages the files on disk, so a clean tree is what keeps untracked work out.
 7. Push, tag and publish only when the user asks.
+
+## Deploying to the game
+
+Edit and commit here, in the development folder. The copy inside the game's `Interface\AddOns` folder is build output; never edit it. `..\deploy.ps1` is the only way files get there. Run it when the user asks for a deploy or an in-game test.
+
+```powershell
+# -ExecutionPolicy Bypass lets this unsigned script run, for this one process only.
+# -File names the script; what follows it goes to the script.
+# -DryRun lists what would be copied and removed, and changes nothing.
+powershell -ExecutionPolicy Bypass -File ..\deploy.ps1 GrandNavigator -DryRun
+# Without a switch: deploy, then write a timestamped zip next to the script.
+powershell -ExecutionPolicy Bypass -File ..\deploy.ps1 GrandNavigator
+```
+
+- `-ZipOnly` packages without touching the game folder; `-NoZip` deploys without packaging.
+- If the script reports files that are newer in the game folder, stop and show the user. `-Force` overwrites them.
+- After a deploy, a Lua change needs `/reload`; a new file or a TOC change needs a full client restart.
