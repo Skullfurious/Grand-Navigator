@@ -4,6 +4,7 @@
 ## Category: Grand Navigator
 ## Author: skullfurious
 ## Version: 1.1.0
+## X-Curse-Project-ID: 1876850
 ## SavedVariables: GrandNavigatorDB
 ## OptionalDeps: OpenMap, QuestieDB
 ## IconTexture: Interface\AddOns\GrandNavigator\media\icon
