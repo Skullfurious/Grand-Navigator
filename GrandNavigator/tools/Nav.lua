@@ -306,6 +306,18 @@ local function plan(first)
   if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
   if d.boosted then o1.limit, o1.maxMs = 300000, 20000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
   if first and dist > GN.Search.GATES_YD then Nav.Quick(d, map, px, py, tok) end
+  if first then
+    o1.onDraft = function(q)
+      if tok ~= Nav.planToken or not planning or Nav.dest ~= d or not (q and q.ok and q.points and #q.points > 1) then return end
+      local key = d.map .. ":" .. d.x .. ":" .. d.y
+      local cur = GN.lastRoute
+      if cur and cur.goalKey == key and not cur.provisional then return end
+      q.map, q.goalKey, q.base = map, key, q.points
+      GN.lastRoute = q
+      Overlay.Set("route", q.points, { map = map, dots = "ends", thick = 1.2, plain = true })
+      GN.API.Fire("route", GN.API.Current())
+    end
+  end
   o1.refine = "borders" -- a route from the shortcut table is smoothed round its gates only; the stretch ahead of the walker is polished as he goes (polish below)
   Nav.job = API.Route(nil, { map = d.map, x = d.x, y = d.y, z = d.z }, o1, function(res)
     if tok ~= Nav.planToken then return end -- the destination changed while this search ran: its result is for another goal
@@ -714,6 +726,18 @@ local function straightWalk(map, x0, y0, z0, target)
   -- the line's height at the target is interpolated between its corners, so rolling ground differs from it by a few yards; another layer (a bridge, a cave) by 10 or more
   return abs(zNow - (target.z or zNow)) <= 7, "end gap " .. floor(abs(zNow - (target.z or zNow)))
 end
+-- True when target (at segment index tj on base) still lies at least 6 yd ahead of the player's projection q on segment bi.
+-- Prevents blendTarget's cache and hysteresis from holding an interpolated point on the same long segment after the player rides past it.
+local function targetAhead(base, bi, q, target, tj)
+  if not (target and tj) or tj < bi then return false end
+  if tj > bi then return true end
+  local a, b = base[bi], base[bi + 1]
+  if not (a and b) then return false end
+  local sx, sy = b.x - a.x, b.y - a.y
+  local sl = sqrt(sx * sx + sy * sy)
+  if sl < 1e-6 then return false end
+  return ((target.x - q.x) * sx + (target.y - q.y) * sy) / sl >= 6
+end
 -- The point of the line to ease back to: the line's nearest point q is often behind a walker who took another way (the road beside it), and a join to a
 -- point 14 to 90 yd along from q then makes a V: back to the line, then on (Azurelode to Alterac report, 2026-12-06: 35 yd south-east, then north-east
 -- again). The farthest point that the walker reaches by a straight walk, up to Nav.BLEND_FAR yards along, is tried first; the nearer ones follow.
@@ -727,11 +751,13 @@ local function blendTarget(route, base, bi, q, off, px, py, map)
     local l = base[#base]
     return { x = l.x, y = l.y, z = l.z or 0 }, #base - 1
   end
-  if not (c and now - c.t < (c.ok and 0.8 or 0.25) and (c.px - px) ^ 2 + (c.py - py) ^ 2 < 64) then -- (hysteresis: keep valid blend longer; retry failed sooner)
+  local cacheValid = c and now - c.t < (c.ok and 0.8 or 0.25) and (c.px - px) ^ 2 + (c.py - py) ^ 2 < 64
+    and (not c.ok or targetAhead(base, bi, q, c.target, c.tj))
+  if not cacheValid then -- (hysteresis: keep valid ahead blend longer; retry failed sooner; never hold a point behind q)
     local st = GN.Floor and GN.Floor.state
     local z0 = st and st.known and st.z or q.z
-    -- Hysteresis: if the previously chosen rejoin target is still ahead of bi and still walkable, keep it instead of jumping distances.
-    if c and c.ok and c.target and c.tj and c.tj >= bi then
+    -- Hysteresis: if the previously chosen rejoin target is still ahead of q on base and still walkable, keep it instead of jumping distances.
+    if c and c.ok and targetAhead(base, bi, q, c.target, c.tj) then
       local dx, dy = c.target.x - px, c.target.y - py
       local d2 = dx * dx + dy * dy
       if d2 >= 100 and d2 <= Nav.BLEND_FAR * Nav.BLEND_FAR and straightWalk(map, px, py, z0, c.target) then

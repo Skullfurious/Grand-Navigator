@@ -692,6 +692,49 @@ function Mesh.Within(t, p, x, y, eps)
   return false
 end
 
+-- Zero-allocation walkable ground height at (x, y) within eps of a non-steep, non-cliff, non-hard, non-water polygon,
+-- nearest to pz within lim yards. Returns z, tile, polyId (or nil when none matches). Used by Search route smoothing.
+function Mesh.WalkableZ(map, x, y, pz, lim, eps)
+  if not GN.GoodXY(x, y) then return nil end
+  eps = eps or 0.05
+  local r0, c0 = Mesh.TileOf(x - eps, y - eps)
+  local r1, c1 = Mesh.TileOf(x + eps, y + eps)
+  local best, bestD, bestT, bestP
+  local looked = 0
+  for r = min(r0, r1), max(r0, r1) do
+    for c = min(c0, c1), max(c0, c1) do
+      local t = Mesh.Tile(map, r, c)
+      if t then
+        local buckets = Mesh.Buckets(t)
+        local pa, ps, pi, vz = t.pa, t.ps, t.pi, t.vz
+        local zBand = lim + 12
+        local b0x, b1x = floor((x - eps - t.xmin) / BUCKET), floor((x + eps - t.xmin) / BUCKET)
+        local b0y, b1y = floor((y - eps - t.ymin) / BUCKET), floor((y + eps - t.ymin) / BUCKET)
+        for bx = b0x, b1x do
+          for by = b0y, b1y do
+            local list = buckets[bx * 64 + by]
+            if list then
+              for i = 1, #list do
+                looked = looked + 1
+                if looked % 32 == 0 then GN.Slice() end
+                local p = list[i]
+                if pa[p] < 4 and abs(vz[pi[ps[p]]] - pz) <= zBand and Mesh.Within(t, p, x, y, eps) then
+                  local z = Mesh.Height(t, p, x, y)
+                  local d = abs(z - pz)
+                  if d <= lim and (not bestD or d < bestD) and not Mesh.Cliff(t, p) and not Mesh.Hard(t, p) then
+                    best, bestD, bestT, bestP = z, d, t, p
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return best, bestT, bestP
+end
+
 -- Candidates ----------------------------------------------------------------------------------------------------------
 -- The polygons a point stands on. Each is { gid, x, y, z, d, water, steep }: (x, y, z) is the point on the polygon (the point itself
 -- when inside, otherwise the nearest edge point), d the horizontal distance to it. A point with no polygon under it takes the

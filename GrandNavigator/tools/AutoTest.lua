@@ -1764,7 +1764,7 @@ def("api", "Current, Aim, Go, Stop and the events", function(t)
   t.check(seen.destination == 1 and seen.last and seen.last.src == "api", "the destination event fired with src 'api'")
   local first = A.Current()
   t.check(first and (first.state == "planning" or first.state == "following"), "Current reports the state", first and first.state or "nil")
-  t.check(t.wait(function() return GN.lastRoute and GN.lastRoute.ok end, 60), "a route is planned", "within 60 s")
+  t.check(t.wait(function() return GN.lastRoute and GN.lastRoute.ok and not GN.lastRoute.provisional end, 60), "a route is planned", "within 60 s")
   t.check(seen.route >= 1 and seen.snap and seen.snap.points, "the route event carried a snapshot")
   local cur = A.Current()
   if not t.check(cur and cur.state == "following" and cur.points and cur.full, "Current has the points ahead and the planned line", cur and cur.state or "nil") then return end
@@ -3971,6 +3971,16 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
   local bt = GN.Nav.Test.blendTarget(crt, cornerSpine, 1, { x = 0, y = 0, z = 0 }, 4, 0, 4, 0)
   t.check(bt == nil, "Indoors: blendTarget is disabled so long straight shortcuts never cross walls")
   GN.Env.indoors = oldIndoors
+  -- blendTarget hysteresis: riding past a cached rejoin point on the same long segment must not hold onto the point behind q (V-hook)
+  local longRoad = { { x = -9100, y = 200, z = 75 }, { x = -9300, y = 200, z = 75 } }
+  local lrt = { ok = true, map = 0, base = longRoad, points = longRoad, length = 200,
+    blend = { ok = true, t = GetTime(), px = -9150, py = 208, tj = 1, target = { x = -9140, y = 200, z = 75 } } }
+  local bt2 = GN.Nav.Test.blendTarget(lrt, longRoad, 1, { x = -9155, y = 200, z = 75 }, 8, -9155, 208, 0)
+  t.check(not bt2 or bt2.x < -9155, "blendTarget drops cached rejoin point once player rides past it on the same segment", bt2 and tostring(bt2.x) or "nil")
+  -- Progressive draft callback: Search.Find delivers a walkable provisional draft before chord smoothing finishes
+  local draftSeen = nil
+  local pr = GN.Search.Find(0, { x = -8846.5, y = 654.6, z = 97.4 }, { x = -9246.9, y = 118.3 }, { style = "balanced", onDraft = function(d) draftSeen = d end })
+  t.check(pr.ok and draftSeen and draftSeen.provisional and draftSeen.points and #draftSeen.points >= 2, "Search.Find emits a progressive provisional draft before finishing")
   -- Stormwind Trade District underground floor guard: walking at z=96.0 while not falling never drops 36 yd onto z=59.7
   local st = GN.Floor.state
   local savedF = { map = st.map, x = st.x, y = st.y, z = st.z, known = st.known, how = st.how, hyp = st.hyp }

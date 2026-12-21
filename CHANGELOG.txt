@@ -1,5 +1,17 @@
 Grand Navigator changelog
 
+Unreleased
+
+Changed
+- A first plan shows a draft route while the final smoothing is still running.
+- Route finishing does less repeated ground lookup.
+
+Fixed
+- The arrow's rejoin point no longer stays behind you after you ride past it on a long stretch.
+
+Development
+- The source now lives outside the game folder and is deployed with a script. Project instructions updated.
+
 1.1.1 (2026-12-21)
 
 Fixed

@@ -760,7 +760,7 @@ local function findOnce(map, from, to, opts)
   -- between two route points stays inside the corridor's polygons, the points between them are dropped. Drops and landings are kept.
   local function finish()
     GN.Mark("route finish")
-    local Mesh_Within, Mesh_Inside, Mesh_Candidates, Mesh_Steep, Mesh_Water = Mesh.Within, Mesh.Inside, Mesh.Candidates, Mesh.Steep, Mesh.Water
+    local Mesh_Within, Mesh_Inside, Mesh_WalkableZ, Mesh_Water = Mesh.Within, Mesh.Inside, Mesh.WalkableZ, Mesh.Water
     local cp, hasWater = {}, false
     for i = 1, #corridor do
       if i % 256 == 0 then GN.Slice() end
@@ -805,11 +805,16 @@ local function findOnce(map, from, to, opts)
     -- polygon or from any other polygon that is no cliff, steep ramp, hard slope or water. nil when there is none: the line leaves the walkable ground.
     local tests = 0
     local stepDz = Search.STEP_DZ
+    local lastT, lastP
     local function ground(x, y, pz, dzTol)
       tests = tests + 1
-      if tests % 8 == 0 then GN.Slice() end
+      if tests % 16 == 0 then GN.Slice() end
       local lim = dzTol or stepDz
-      local best, bestD
+      if lastT and Mesh_Within(lastT, lastP, x, y, 0.05) then
+        local z = Mesh_Height(lastT, lastP, x, y)
+        if abs(z - pz) <= lim then return z end
+      end
+      local best, bestD, bestT, bestP
       local list = near(x, y)
       for j = 1, #list do
         local c = cp[list[j]]
@@ -817,18 +822,12 @@ local function findOnce(map, from, to, opts)
         if cdx * cdx + cdy * cdy <= c[5] and Mesh_Within(c[1], c[2], x, y, 0.05) then -- (a sample on a seam between two polygons)
           local z = Mesh_Height(c[1], c[2], x, y)
           local d = abs(z - pz)
-          if d <= lim and (not bestD or d < bestD) then best, bestD = z, d end
+          if d <= lim and (not bestD or d < bestD) then best, bestD, bestT, bestP = z, d, c[1], c[2] end
         end
       end
-      if best then return best end
-      GN.Slice() -- fallback candidate lookup outside the corridor is costlier than the corridor grid
-      for _, c in ipairs(Mesh_Candidates(map, x, y, nil, 0.05)) do
-        local t, pp = Mesh_Of(map, c.gid)
-        local d = abs(c.z - pz)
-        if t and d <= lim and (not bestD or d < bestD) and not Mesh_Steep(t, pp) and not Mesh_Cliff(t, pp) and not Mesh_Hard(t, pp) and not Mesh_Water(t, pp) then
-          best, bestD = c.z, d
-        end
-      end
+      if best then lastT, lastP = bestT, bestP; return best end
+      best, bestT, bestP = Mesh_WalkableZ(map, x, y, pz, lim, 0.05)
+      if best then lastT, lastP = bestT, bestP end
       return best
     end
     local loose = opts.loose == true
@@ -1349,6 +1348,15 @@ function Search.Find(map, from, to, opts)
     else
       r.steepRisk = true
     end
+  end
+  if r.ok and not r.partial and r.finish and type(opts.onDraft) == "function" and r.points and #r.points >= 2 then
+    -- Progressive draft: hand the walkable funnel path to the caller immediately before chord smoothing and second-opinion search.
+    local draftPts = {}
+    for i = 1, #r.points do
+      local p = r.points[i]
+      draftPts[i] = { x = p.x, y = p.y, z = p.z, kind = p.kind, wet = false }
+    end
+    pcall(opts.onDraft, { ok = true, map = map, points = draftPts, length = r.length, length3d = r.length3d, provisional = true, draft = true })
   end
   if r.finish then r.finish() end
   -- A second opinion on a cheap search (see Search.SECOND_STEPS): skip when loose, when strictSteep already rescued an uphill cliff climb,
