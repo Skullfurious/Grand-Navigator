@@ -812,7 +812,7 @@ local function repair(route, bi, px, py, q, dist)
     planning = false
     Nav.calcSince = nil
     if not Nav.dest then return end
-    if not (res.ok and res.points and #res.points > 0) then return plan(false) end
+    if not (res.ok and res.points and #res.points > 0) or res.steepRisk then return plan(false) end
     local new = {}
     for _, p in ipairs(res.points) do new[#new + 1] = p end
     for i = tj + 1, #base do new[#new + 1] = base[i] end

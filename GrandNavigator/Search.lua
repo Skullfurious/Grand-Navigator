@@ -147,7 +147,7 @@ local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached 
 -- Yards a run of steep polygons may rise or fall in all (steep polygons are the ones of 50 degrees and more, which the client does not let a player stand on):
 -- STEEP_LOOSE (stairs and ramps, but also hillsides) is the limit of every search; STEEP_SAFE (a step or a kerb) is the limit of the follow-up search that
 -- Search.Find makes when a route climbs more than that (opts.strictSteep). STEEP_DETOUR: how much longer than the climbing route the walkable one may be.
-local STEEP_SAFE, STEEP_LOOSE, STEEP_DETOUR = 4, 20, 4
+local STEEP_SAFE, STEEP_LOOSE, STEEP_DETOUR, STEEP_DETOUR_YD = 4, 20, 4, 1200
 local function steepMax(opts) return opts.strictSteep and STEEP_SAFE or STEEP_LOOSE end
 -- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
 -- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
@@ -1339,21 +1339,32 @@ function Search.Find(map, from, to, opts)
       if tc and tc.pa[pc] % 8 >= 4 then mayHaveSteep = true break end
     end
   end
+  local rescuedClimb = false
   if r.ok and not r.partial and not opts.strictSteep and not opts.single and not opts.loose and not opts.allow and mayHaveSteep and Search.SteepRisk(map, r.points) then
-    local rs = findImpl(map, from, to, copyOpts(opts, { strictSteep = true, steepUp = STEEP_UP, stepCount = false, limit = min(15000, max(6000, 2 * (r.expansions or 0))), maxMs = max(1500, min(4000, r.ms or 0)) }))
-    if rs.ok and not rs.partial and (r.length or 0) > 0 and rs.length <= (r.length or 0) * STEEP_DETOUR then r = rs else r.steepRisk = true end
+    local rs = findImpl(map, from, to, copyOpts(opts, { strictSteep = true, steepUp = STEEP_UP, stepCount = false, limit = min(15000, max(8000, 2 * (r.expansions or 0))), maxMs = max(1500, min(4000, r.ms or 0)) }))
+    local maxDetour = r.climbed and max((r.length or 0) * STEEP_DETOUR, (r.length or 0) + STEEP_DETOUR_YD) or (r.length or 0) * STEEP_DETOUR
+    if rs.ok and not rs.partial and (r.length or 0) > 0 and rs.length <= maxDetour then
+      if r.climbed then rescuedClimb = true end
+      r = rs
+    else
+      r.steepRisk = true
+    end
   end
   if r.finish then r.finish() end
-  -- A second opinion on a cheap search (see Search.SECOND_STEPS): skip when loose or when the first route is already within 3% of straight line.
+  -- A second opinion on a cheap search (see Search.SECOND_STEPS): skip when loose, when strictSteep already rescued an uphill cliff climb,
+  -- or when the first route is already within 3% of straight line. Never let a climbing r2 overwrite a safe route with a SteepRisk cliff.
   local straight2 = (from.x - to.x) ^ 2 + (from.y - to.y) ^ 2
-  if r.ok and not r.partial and not r.jump and not opts.loose and tally.n <= Search.SECOND_STEPS and straight2 <= Search.SECOND_YD ^ 2 and not (opts.allow or opts.midEdge or opts.single)
+  if r.ok and not r.partial and not r.jump and not opts.loose and not rescuedClimb and tally.n <= Search.SECOND_STEPS and straight2 <= Search.SECOND_YD ^ 2 and not (opts.allow or opts.midEdge or opts.single)
     and (r.length or 0) > sqrt(straight2) * 1.03 then
     local o2 = copyOpts(opts, { midEdge = true, stepCount = false })
     local r2 = findImpl(map, from, to, o2)
     if r2.finish then r2.finish() end
     if r2.ok and not r2.partial and not r2.jump then
-      local c1, c2 = Search.PathCost(map, r.points, opts), Search.PathCost(map, r2.points, opts)
-      if c1 and c2 and c2 < c1 * 0.99 then r2.second = true; r2.secondGain = c1 - c2; r = r2 end
+      local r2BadClimb = r2.climbed and not r.steepRisk and not opts.strictSteep and Search.SteepRisk(map, r2.points)
+      if not r2BadClimb then
+        local c1, c2 = Search.PathCost(map, r.points, opts), Search.PathCost(map, r2.points, opts)
+        if c1 and c2 and c2 < c1 * 0.99 then r2.second = true; r2.secondGain = c1 - c2; r = r2 end
+      end
     end
   end
   if r.jump then Search.AddJump(r, to) end
