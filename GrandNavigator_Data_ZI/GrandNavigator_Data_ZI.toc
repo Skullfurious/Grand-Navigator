@@ -4,7 +4,7 @@
 ## Category: Grand Navigator
 ## Notes: Navigation tiles of the Zephras Isle for Grand Navigator (33 tiles in 2 files), loaded while the continent loads or when a route first needs them. Generated offline; do not edit.
 ## Author: skullfurious
-## Version: 1.1.0
+## Version: 1.1.1
 ## LoadOnDemand: 1
 ## Dependencies: GrandNavigator
 

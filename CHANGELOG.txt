@@ -1,5 +1,10 @@
 Grand Navigator changelog
 
+1.1.1 (2026-12-21)
+
+Fixed
+- Floor detection on Stormwind streets and beside walls: the player could be placed on the underground layer or the canals below.
+
 1.1.0 (2026-12-21)
 
 The radar is now the separate add-on Grand Radar, Zephras Isle has mesh data, and a route takes a way round rather than a climb the client may refuse.

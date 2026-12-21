@@ -3,7 +3,7 @@
 
 GrandNavigator = GrandNavigator or {}
 local GN = GrandNavigator
-GN.version = "1.1.0"
+GN.version = "1.1.1"
 GN.API_VERSION = 1
 GN.Mesh, GN.Anchors, GN.Floor, GN.Search, GN.Audit, GN.Overlay = {}, {}, {}, {}, {}, {}
 
