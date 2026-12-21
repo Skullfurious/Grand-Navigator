@@ -52,7 +52,7 @@ Optional: OpenMap, to draw routes on its map; QuestieDB (comes with Questie), fo
 
 ## Credits
 
-Navigation data recipe, transport timetables and road textures: Shortest Path Forever (GPL-3.0-or-later). Walked-trail data and road textures: Polestar (GPL-3.0-only). Flight durations: InFlight (MIT). Timetables and NPC spawn positions: CMaNGOS (GPL-2.0) and classic-db (GPL-3.0). The logo is an illustration made with an image generator for this add-on.
+Navigation data recipe, transport timetables and road textures: Shortest Path Forever (GPL-3.0-or-later). Walked-trail data and road textures: Polestar (GPL-3.0-only). Flight durations: InFlight (MIT). Timetables and NPC spawn positions: CMaNGOS (GPL-2.0) and classic-db (GPL-3.0). The logo was drawn by Skullfurious in MS Paint.
 
 ## License
 

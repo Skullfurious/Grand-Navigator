@@ -10,7 +10,7 @@ The `GrandNavigator_Data_*` addons and three data files in `GrandNavigator` are 
 |---|---|
 | `GrandNavigator_Data_EK`, `GrandNavigator_Data_KA`, `GrandNavigator_Data_ZI` | Navigation polygons (vertex coordinates, links, one-way drops) per tile, generated with the recipe of Shortest Path Forever's data generator |
 | `GrandNavigator_Data_Gates`, `CoarseData.lua`, `CoarseVerts.lua` | Crossings between neighbouring tiles, connectivity of walkable patches, walking lengths between them, computed from the polygons |
-| `media/icon.tga` | The add-on's icon in the addon list: the project logo, an illustration made with an image generator, scaled to 64 x 64 |
+| `media/icon.tga` | The add-on's icon in the addon list: the project logo, drawn by Skullfurious in MS Paint, scaled to 64 x 64 |
 | `TrailData.lua` | Where players walk, in 46 tiles (the six capitals, the ground round some of them, Goldshire, Booty Bay and Feathermoon Stronghold): 128 x 128 cells per tile, three levels by how many distinct players walked them (3 to 9, 10 to 49, 50 or more). Converted from the trail layer of Polestar (GPL-3.0-or-later, by Fitz), which was aggregated from players' recordings and holds counts, not positions of individuals |
 | `RoadData.lua` | Road coverage (0 to 63) on a 128 x 128 grid per tile; the list of road textures comes from Shortest Path Forever |
 | `AnchorsData.lua` | Heights of NPC spawns used as floor anchors: spawn positions from classic-db idle creature spawns (through the author's CHUD data file), heights computed from the polygons |
