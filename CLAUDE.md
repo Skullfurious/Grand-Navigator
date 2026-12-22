@@ -51,6 +51,10 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 - GN does not automate movement, target, cast or interact with the game world. It draws and reports.
 - GN does not read or change other addons' data.
 
+## Full deploy
+
+`full-deploy.ps1` (double-click `full-deploy.cmd`) pushes `main` when everything is committed, deploys into the game, writes a new zip beside `..\deploy.ps1` and deletes this addon's older zips there. It takes `-DryRun` and `-Clean`. Because it pushes, run it only when the user asks for a full deploy.
+
 ## Fixed rules
 
 1. Change only addons the user created. Other addons are read, never modified.

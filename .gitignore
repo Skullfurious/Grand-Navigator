@@ -10,5 +10,7 @@
 !/CHANGELOG.txt
 !/CURSEFORGE.md
 !/LICENSE
+!/full-deploy.ps1
+!/full-deploy.cmd
 __pycache__/
 *.pyc
