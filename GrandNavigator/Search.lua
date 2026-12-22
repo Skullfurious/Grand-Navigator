@@ -1063,12 +1063,18 @@ local function findImpl(map, from, to, opts)
   -- Steep polygons (50 degrees and more) are what the client will not let you stand on: the surface decides, not the direction you cross it. Stairs and
   -- ramps are short, so a route may use a run of steep polygons that rises or falls at most STEEP_SAFE yards in all. A longer run (a hillside, the back
   -- wall of Ironforge) has its polygons banned and the search runs again, a few times, until no run is too long.
-  local function solve(over)
+  -- have: the result of this exact first attempt when the caller already ran it, so it is not searched a second time (its steps are still tallied).
+  local function solve(over, have)
     over = copyOpts(over, { defer = true })
     local ban = opts.ban
     local r
     for _ = 1, 6 do
-      r = findOnce(map, from, to, copyOpts(opts, ban and copyOpts(over, { ban = ban }) or over))
+      if have then
+        r, have = have, nil
+        if opts.stepCount then opts.stepCount.n = opts.stepCount.n + (r.expansions or 0) end
+      else
+        r = findOnce(map, from, to, copyOpts(opts, ban and copyOpts(over, { ban = ban }) or over))
+      end
       if not r.ok then return r end
       local bad = false
       for _, run in ipairs(r.climbRuns or {}) do
@@ -1174,7 +1180,7 @@ local function findImpl(map, from, to, opts)
   -- way round is far longer ends the attempt early and the climbing search below decides.
   local sx, sy = (from.x or 0) - (to.x or 0), (from.y or 0) - (to.y or 0)
   local straight = sqrt(sx * sx + sy * sy)
-  local firstLimit = floor(min(opts.limit or Search.defaults.limit, 6000 + 30 * straight))
+  local firstLimit = floor(min(opts.limit or Search.defaults.limit, 6000 + 15 * straight))
   local first = solve({ steepUp = false, limit = firstLimit })
   if first.ok and not first.partial and first.length <= CLIMB_GAIN * max(0, straight - 30) then return first end -- (a route that stops short is not an answer)
   -- The climbing search runs once, without the ban loop: its length is all the comparison below needs. Only a climbing route that is kept is made valid.
@@ -1183,7 +1189,7 @@ local function findImpl(map, from, to, opts)
   if (c.climbs or 0) == 0 then return c end
   -- a route that climbs more than a few steep faces is a mountain crossing: the walk round it may be several times longer, so it gets a larger search before the
   -- climb is believed (Searing Gorge to Ironforge climbed 23 cliff faces to save 2000 yards)
-  local oLimit = min(opts.limit or Search.defaults.limit, 4 * (c.expansions or 0) + 5000)
+  local oLimit = min(opts.limit or Search.defaults.limit, 2 * (c.expansions or 0) + 5000)
   -- (a mountain: more than four faces and a real height in all; eight short ramps that rise 28 yd together are not)
   local rise = 0
   for _, run in ipairs(c.climbRuns or {}) do rise = rise + run.rise end
@@ -1194,7 +1200,7 @@ local function findImpl(map, from, to, opts)
   local bad = false
   for _, run in ipairs(c.climbRuns or {}) do if run.rise > steepMax(opts) then bad = true break end end
   if bad then
-    local c2 = solve({ steepUp = STEEP_UP })
+    local c2 = solve({ steepUp = STEEP_UP }, c)
     if c2.ok then c = c2 end
   end
   c.climbed = true

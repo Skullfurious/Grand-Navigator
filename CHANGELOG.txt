@@ -6,6 +6,7 @@ Changed
 - A first plan shows a draft route while the final smoothing is still running.
 - The on-screen beacon is a chevron that follows the drawn route, with only the distance under it. It stays calm while you are roughly on line.
 - Route finishing does less repeated ground lookup.
+- Searches that lead nowhere are cut off sooner and one search is no longer run twice, so some routes are found with less work.
 
 Fixed
 - A quest route no longer stops by itself shortly after it starts.
