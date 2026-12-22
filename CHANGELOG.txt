@@ -2,6 +2,9 @@ Grand Navigator changelog
 
 Unreleased
 
+Added
+- `/gn find` (also a key binding): one search box for NPCs, enemies, rares, services, ammo vendors and places. Pick a result to route to it.
+
 Changed
 - A first plan shows a draft route while the final smoothing is still running.
 - The on-screen beacon is a chevron that follows the drawn route, with only the distance under it. It stays calm while you are roughly on line.

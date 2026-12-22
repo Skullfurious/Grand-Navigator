@@ -1,4 +1,5 @@
 <Bindings>
+	<Binding name="GRANDNAVIGATOR_FIND" category="Grand Navigator">GrandNavigator_Binding("find")</Binding>
 	<Binding name="GRANDNAVIGATOR_STOP" category="Grand Navigator">GrandNavigator_Binding("stop")</Binding>
 	<Binding name="GRANDNAVIGATOR_PIN" category="Grand Navigator">GrandNavigator_Binding("pin")</Binding>
 	<Binding name="GRANDNAVIGATOR_CORPSE" category="Grand Navigator">GrandNavigator_Binding("corpse")</Binding>

@@ -131,6 +131,7 @@ function C.help()
   S("  corpse [auto on|off|prep on|off]   route to your corpse (automatic when you release as a ghost; prep pre-bakes a loose path in the background);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
   S("  beacon [on|off|hud on|off|radius N|alpha N]   on-screen chevron pointing along the route")
   S("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
+  S("  find [words]   search box for NPCs, enemies, rares, services, ammo vendors and places; Enter routes to the pick")
   S("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   S("  silent [on|off]   silence routine chat output from Grand Navigator (explicit queries like /gn help still show)")
   S("  avoid [on|off]   skirt opposing-faction towns and guard hubs when routing (on by default)")
@@ -356,6 +357,11 @@ function C.near(args)
   end
   if not S.Ready() then P("near: reading the service NPCs from QuestieDB (first time only)") end
   S.Go(text)
+end
+
+-- /gn find [words]: the search box (tools/Spotlight.lua)
+function C.find(args)
+  GN.Spotlight.Open((args or ""):match("^%s*(.-)%s*$"))
 end
 
 -- /gn errors [clear]: the Lua errors the add-on caught in itself (it keeps working after one; this is where they are listed)

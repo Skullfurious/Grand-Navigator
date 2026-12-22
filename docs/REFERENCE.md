@@ -17,6 +17,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]` | Route from you to world coordinates (no numbers: your map pin). With no flags it starts the autopath; with flags it draws one route using those options. |
 | `trip [x y] [go] [all] [noflight] [norides] [speed=N]` | Lists the legs of a trip (flights, boats, zeppelins, tram, portals). `go` follows it. |
 | `quest [on\|off\|source auto\|native\|questie]` | Route to the focused quest now; `on`/`off` turns the automatic following of the focused quest on or off; `source` chooses where the place comes from. |
+| `find [words]` | Search box (also a key binding) for NPCs, enemies, rares, services, ammunition vendors and places. Type, pick with the arrow keys, Enter routes. Creatures need QuestieDB. |
 | `near <kind> [word]` | Route to the nearest repair, inn, flight, bank, auction, stable, battle, vendor, trainer or spirit service, narrowed by a word; a word alone looks through every service. Needs QuestieDB. |
 | `style [fastest\|balanced\|next]` | How routes trade length for roads and hills. |
 | `look [solid\|dots\|dashes\|next]` | How route lines are drawn on the maps (saved; solid is the default). |
