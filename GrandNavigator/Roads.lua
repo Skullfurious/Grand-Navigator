@@ -127,6 +127,23 @@ end
 -- Soft cost multiplier inside enemy guard perimeters: pass-through routes skirt enemy towns while routes starting or ending inside one still work.
 local Hazards = { RADIUS = 100, BUFFER = 30, PENALTY = 8, END_SKIP = 300 }
 GN.Hazards = Hazards
+-- Cities and guarded towns that one flight master circle does not cover: { map, x, y, radius, owning faction, name }. The positions and radii are
+-- estimates; check them in game. A route that starts or ends inside an area ignores that area.
+Hazards.AREAS = {
+  { 0, -8850, 620, 450, "A", "Stormwind" },
+  { 0, -4920, -950, 300, "A", "Ironforge" },
+  { 1, 9950, 2250, 400, "A", "Darnassus" },
+  { 0, -9460, 60, 130, "A", "Goldshire" },
+  { 0, -5600, -480, 130, "A", "Kharanos" },
+  { 1, 9840, 960, 130, "A", "Dolanaar" },
+  { 1, 1700, -4400, 420, "H", "Orgrimmar" },
+  { 0, 1590, 240, 280, "H", "Undercity" },
+  { 1, -1250, 80, 300, "H", "Thunder Bluff" },
+  { 0, 2260, 290, 130, "H", "Brill" },
+  { 1, 320, -4710, 130, "H", "Razor Hill" },
+  { 1, -820, -4900, 120, "H", "Sen'jin Village" },
+  { 1, -2330, -370, 130, "H", "Bloodhoof Village" },
+}
 local sqrt = math.sqrt
 local hzCache = {} -- [map .. ":" .. enemyFaction] = { list = { { x, y, r, b, name }, ... }, byTile = { [tIdx] = { ... } } }
 
@@ -167,8 +184,25 @@ local function buildHazards(map, enemy)
   end
   local list, byTile = {}, {}
   local R, B = Hazards.RADIUS, Hazards.BUFFER
-  local RB = R + B
   local T = 1600 / 3
+  local function add(x, y, r, name, area)
+    local rb = r + B
+    local h = { x = x, y = y, r = r, rb = rb, rb2 = rb * rb, name = name, area = area }
+    list[#list + 1] = h
+    local r0, r1 = 31 - floor((x + rb) / T), 31 - floor((x - rb) / T)
+    local c0, c1 = 31 - floor((y + rb) / T), 31 - floor((y - rb) / T)
+    for tr = r0, r1 do
+      for tc = c0, c1 do
+        local ti = tr * 64 + tc
+        local b = byTile[ti]
+        if not b then b = {}; byTile[ti] = b end
+        b[#b + 1] = h
+      end
+    end
+  end
+  for _, a in ipairs(Hazards.AREAS) do
+    if a[1] == map and a[5] == enemy then add(a[2], a[3], a[4], a[6], true) end
+  end
   for _, n in ipairs(eList) do
     local x, y = n[2], n[3]
     local neutral = false
@@ -176,20 +210,7 @@ local function buildHazards(map, enemy)
       local dx, dy = fn[2] - x, fn[3] - y
       if dx * dx + dy * dy <= 260 * 260 then neutral = true break end
     end
-    if not neutral then
-      local h = { x = x, y = y, r = R, rb = RB, rb2 = RB * RB, name = n[5] }
-      list[#list + 1] = h
-      local r0, r1 = 31 - floor((x + RB) / T), 31 - floor((x - RB) / T)
-      local c0, c1 = 31 - floor((y + RB) / T), 31 - floor((y - RB) / T)
-      for tr = r0, r1 do
-        for tc = c0, c1 do
-          local ti = tr * 64 + tc
-          local b = byTile[ti]
-          if not b then b = {}; byTile[ti] = b end
-          b[#b + 1] = h
-        end
-      end
-    end
+    if not neutral then add(x, y, R, n[5]) end
   end
   cached = #list > 0 and { list = list, byTile = byTile } or false
   hzCache[key] = cached
@@ -210,7 +231,8 @@ function Hazards.For(map, from, to, opts)
   for _, h in ipairs(base.list) do
     local dfx, dfy = from.x - h.x, from.y - h.y
     local dtx, dty = to.x - h.x, to.y - h.y
-    if dfx * dfx + dfy * dfy <= skip2 or dtx * dtx + dty * dty <= skip2 then
+    local near2 = h.area and h.rb2 or skip2 -- a flight master circle is also dropped near an end; an area only when an end is inside it
+    if dfx * dfx + dfy * dfy <= near2 or dtx * dtx + dty * dty <= near2 then
       skip = skip or {}
       skip[h] = true
     end

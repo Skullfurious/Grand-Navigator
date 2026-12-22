@@ -4032,6 +4032,15 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
     local hzE = H.For(0, { x = -10000, y = 0 }, { x = -13000, y = 0 }, { faction = "A", avoidEnemies = true })
     local rBB, cBB = GN.Mesh.TileOf(-14444.3, 509.6)
     t.check(not hzE or H.Factor(hzE, rBB * 64 + cBB, -14444.3, 509.6) == 1, "Hazards excludes neutral Booty Bay")
+    local function at(map, x, y, faction, fx, fy)
+      local hz = H.For(map, { x = fx or -10000, y = fy or 0 }, { x = -13000, y = 0 }, { faction = faction, avoidEnemies = true })
+      local r, c = GN.Mesh.TileOf(x, y)
+      return hz and H.Factor(hz, r * 64 + c, x, y) or 1
+    end
+    t.check(at(1, 1700, -4100, "A") > 5, "Hazards covers Orgrimmar beyond its flight master circle, for Alliance")
+    t.check(at(1, 320, -4710, "A") > 5, "Hazards covers Razor Hill, a town with no flight master, for Alliance")
+    t.check(at(0, -8850, 900, "H") > 5 and at(0, -8850, 900, "A") == 1, "Hazards covers Stormwind for Horde only")
+    t.check(at(1, 320, -4710, "A", 300, -4700) == 1, "Hazards drops an area that a route starts inside")
   end
 end)
 

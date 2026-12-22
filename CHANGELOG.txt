@@ -9,6 +9,7 @@ Changed
 - Searches that lead nowhere are cut off sooner and one search is no longer run twice, so some routes are found with less work.
 
 Fixed
+- Routes now skirt whole opposing-faction cities and several guarded towns, not only a small circle at each flight master.
 - A quest route no longer stops by itself shortly after it starts.
 - The arrow's rejoin point no longer stays behind you after you ride past it on a long stretch.
 
