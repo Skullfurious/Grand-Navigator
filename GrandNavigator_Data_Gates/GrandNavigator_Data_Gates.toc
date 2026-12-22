@@ -5,7 +5,7 @@
 ## Category: Grand Navigator
 ## Notes: Precomputed tile crossings and walking legs for long routes (Grand Navigator). Generated offline; do not edit.
 ## Author: skullfurious
-## Version: 1.1.1
+## Version: 1.2.0
 ## LoadOnDemand: 1
 ## Dependencies: GrandNavigator
 

@@ -1,6 +1,6 @@
 Grand Navigator changelog
 
-Unreleased
+1.2.0 (2026-12-22)
 
 Added
 - `/gn find` (also a key binding): one search box for NPCs, enemies, rares, services, ammo vendors and places. Pick a result to route to it.
