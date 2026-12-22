@@ -12,10 +12,6 @@ The five features below are the focus. Anything else waits until the maintainer 
 
 Suggested order after testing 1 and 3: 4, then 2, then 5. Features 4 and 5 both read creature spawns from QuestieDB, so 4 builds what 5 needs.
 
-## Risk
-
-QuestieDB 1.1.12 added `GetLibQuestieDB(contract, addonName)` and plans to remove the `LibQuestieDB` global this addon reads. Move `tools/QuestieData.lua` to it before that happens.
-
 ## Tried: where not to go
 
 | Idea | Result |

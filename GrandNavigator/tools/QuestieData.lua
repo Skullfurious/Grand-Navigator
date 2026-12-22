@@ -1,6 +1,8 @@
 -- Grand Navigator: QuestieDB as a source of places. Questie's database (the add-on QuestieDB, read through its public library LibQuestieDB, contract 2) knows where
 -- quest givers, quest objectives and service NPCs stand. Nothing is copied: it is read while the game runs, and every part is checked before it is used, so a
 -- QuestieDB that is missing, still starting or not the version this was written for gives nil and a reason instead of an error.
+-- The library is asked for with GetLibQuestieDB(contract, addon name), as QuestieDB's docs/api.md asks; the LibQuestieDB global is read only when that
+-- function does not exist (a QuestieDB from before contract 6). A refused contract does not fall back to the global.
 -- Spawns are listed by area id with coordinates in percent of the area's map; the area is turned into a map the game knows with QuestieDB's own tables
 -- (areaIdToUiMapId and subZoneToParentZone, each with its override), as Shortest Path Forever reads them, and the point into the world with GN.World.
 
@@ -8,7 +10,8 @@ local GN = GrandNavigator
 local QDB = {}
 GN.QDB = QDB
 
-QDB.CONTRACT = 2
+QDB.CONTRACT = 6         -- asked for through GetLibQuestieDB
+QDB.OLD_CONTRACT = 2     -- checked on the global of a QuestieDB without that function
 QDB.MAX_POINTS = 400     -- the most points taken from one entity
 
 -- A zone table QuestieDB keeps as Lua source; nil when it does not read as a table.
@@ -25,16 +28,29 @@ QDB.TableFrom = tableFrom
 local fit
 function QDB.Forget() fit = nil end
 
--- QuestieDB as this file reads it, or nil and "missing" (not installed), "waiting" (Questie has not finished starting) or "failed" (not the version this fits).
-function QDB.Fit()
-  if fit then return fit end
+-- The library, or nil and "missing" or "failed".
+local function library()
+  local get = GN.Global("GetLibQuestieDB")
+  if type(get) == "function" then
+    local ok, lib = pcall(get, QDB.CONTRACT, "GrandNavigator")
+    if ok and type(lib) == "table" then return lib end
+    return nil, "failed" -- refused: QuestieDB tells the player what to update
+  end
   local lib = GN.Global("LibQuestieDB")
   if lib == nil then return nil, "missing" end
   if type(lib) ~= "table" or type(lib.RequireContract) ~= "function" then return nil, "failed" end
+  local ok, fits = pcall(lib.RequireContract, QDB.OLD_CONTRACT)
+  if not (ok and fits) then return nil, "failed" end
+  return lib
+end
+
+-- QuestieDB as this file reads it, or nil and "missing" (not installed), "waiting" (Questie has not finished starting) or "failed" (not the version this fits).
+function QDB.Fit()
+  if fit then return fit end
   local Q = GN.Global("Questie")
   if type(Q) == "table" and type(Q.API) == "table" and Q.API.isReady == false then return nil, "waiting" end -- Questie's corrections change what the database says
-  local ok, fits = pcall(lib.RequireContract, QDB.CONTRACT)
-  if not (ok and fits) then return nil, "failed" end
+  local lib, why = library()
+  if not lib then return nil, why end
   local support = lib.Support
   local zoneDB
   if type(support) == "table" and type(support.Get) == "function" then

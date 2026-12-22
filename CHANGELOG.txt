@@ -6,6 +6,7 @@ Added
 - `/gn find` (also a key binding): one search box for NPCs, enemies, rares, services, ammo vendors and places. Pick a result to route to it.
 
 Changed
+- QuestieDB is now read the way its authors ask (`GetLibQuestieDB`), so its planned removal of the old global will not break search or quest routes.
 - A first plan shows a draft route while the final smoothing is still running.
 - The on-screen beacon is a chevron that follows the drawn route, with only the distance under it. It stays calm while you are roughly on line.
 - Route finishing does less repeated ground lookup.

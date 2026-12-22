@@ -142,7 +142,7 @@ end
 -- (a global an add-on assigns stays tainted until /reload, even when the old value is put back). nil makes the name absent. Only names the add-on
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
 local ROUTED = { C_Timer = true, Settings = true, UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
-  GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, MenuResponse = true, LibQuestieDB = true, Questie = true,
+  GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, MenuResponse = true, LibQuestieDB = true, GetLibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
   GetBindLocation = true, GetMouseFoci = true, GetMouseFocus = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
@@ -3159,6 +3159,7 @@ local function fakeQuestieDB(t, def)
     Object = { spawns = function(id) return def.objects and def.objects[id] end },
     Item = { npcDrops = function(id) return def.npcDrops and def.npcDrops[id] end, objectDrops = function(id) return def.objectDrops and def.objectDrops[id] end },
   }
+  swap(t, "GetLibQuestieDB", nil) -- the stand-in is the old global; an installed QuestieDB must not answer instead
   swap(t, "LibQuestieDB", lib)
   GN.QDB.Forget()
   return lib
@@ -3283,7 +3284,24 @@ def("options", "quest: QuestieDB places - nearest objective, finished ones skipp
   t.check(pt and pt.x == 200 and pt.y == 200, "a sub-zone is placed on its parent zone's map")
 end)
 
+def("options", "quest: QuestieDB is asked for by contract, and a refusal does not fall back to the global", function(t)
+  local lib = fakeQuestieDB(t, {})
+  local asked, name
+  lib.RequireContract = function() error("the old check must not run") end
+  swap(t, "LibQuestieDB", nil)
+  swap(t, "GetLibQuestieDB", function(v, who) asked, name = v, who return lib end)
+  GN.QDB.Forget()
+  t.check(GN.QDB.Fit() ~= nil and asked == 6 and name == "GrandNavigator", "GetLibQuestieDB(6, addon name) is used", tostring(asked))
+  swap(t, "LibQuestieDB", lib)
+  swap(t, "GetLibQuestieDB", function() return nil, "refused" end)
+  GN.QDB.Forget()
+  local f, why = GN.QDB.Fit()
+  t.check(f == nil and why == "failed", "a refused contract says so", tostring(why))
+  GN.QDB.Forget()
+end)
+
 def("options", "quest: QuestieDB missing, still starting or the wrong version gives a reason, not an error", function(t)
+  swap(t, "GetLibQuestieDB", nil)
   local env = questEnv(t)
   local Q, QDB = GN.Quest, GN.QDB
   local f, why = QDB.Fit()
