@@ -23,7 +23,7 @@ Set a pin on the World Map and Grand Navigator draws a walking route to it on th
 
 1. Extract the zip into `World of Warcraft\_forever_\Interface\AddOns`. It holds `GrandNavigator` and four `GrandNavigator_Data_*` folders.
 2. Enable all five on the character selection screen. The data folders load on demand.
-3. The data takes about 117 MB on disk.
+3. The data takes about 103 MB on disk.
 
 A new data folder needs a full client restart, not a `/reload`.
 

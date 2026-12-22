@@ -2,6 +2,35 @@
 
 Guide for anyone (human or coding assistant) changing this repository. Read it first. Architecture details are in `docs/ARCHITECTURE.md`, data sources in `NOTICE.md`.
 
+## Where you are, and where builds go
+
+| What | Where |
+|---|---|
+| Source (edit and commit here) | This folder: `GrandNavigator/` (main addon), `GrandNavigator_Data_*/`, `docs/` |
+| Deploy script | `..\deploy.ps1`, one folder above this one. It is not part of this repository |
+| Game folder (build output) | The `-AddOns` default inside `..\deploy.ps1` |
+| Zip builds | Written next to `..\deploy.ps1` |
+
+Do not read, write or run git in the game's `Interface\AddOns` folder; deploying with the script is the only contact with it. It holds deployed copies, which the next deploy overwrites. `Interface\AddOns\...` paths inside Lua and TOC files are the game client's runtime paths; keep them.
+
+Run from this folder, in PowerShell, when the user asks for a deploy or an in-game test:
+
+```powershell
+# -ExecutionPolicy Bypass: lets this unsigned script run, for this one process only
+# -File: the script to run; what follows goes to the script
+# -DryRun: list what would be copied and removed, and change nothing
+powershell -ExecutionPolicy Bypass -File ..\deploy.ps1 GrandNavigator -DryRun
+# no switch: copy into the game, then write a timestamped zip
+powershell -ExecutionPolicy Bypass -File ..\deploy.ps1 GrandNavigator
+```
+
+- `-Clean` deletes this addon's game folders and copies everything fresh, discarding edits made there. Use it only when the user asks.
+- `-ZipOnly` packages without touching the game folder. `-NoZip` deploys without packaging.
+- If the script reports newer files in the game folder, stop and show the user. `-Force` overwrites them.
+- A Lua change needs `/reload`. A new file or a TOC change needs a full client restart.
+
+If `AGENTS.md` exists beside this file, read it too: it holds the maintainer's local test commands.
+
 ## What this project is
 
 Grand Navigator (GN) is a navigation provider addon for World of Warcraft Forever (client 1.60.1, Interface 16001). It routes over a navigation mesh precomputed offline, draws routes on the minimap and the world maps, plans trips that combine walking with flights, boats, zeppelins, the tram and portals, and exposes `GrandNavigatorAPI` to other addons. Its consumers are Grand Compass HUD and Grand Radar, which must keep working when GN is absent.
@@ -25,7 +54,7 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 ## Fixed rules
 
 1. Change only addons the user created. Other addons are read, never modified.
-2. Never write into the game folder by hand. Deploying goes through `..\deploy.ps1` (see Deploying to the game). If a task needs files from the game folder, copy what the task needs to a temporary folder, work there, delete the copies afterwards, and say that you did.
+2. Never write into the game folder by hand. Deploying goes through `..\deploy.ps1` (see Where you are). If a task needs files from the game folder, copy what the task needs to a temporary folder, work there, delete the copies afterwards, and say that you did.
 3. Generated data is never edited by hand. Change the generator (the maintainer's offline tooling, kept outside this repository), regenerate, and keep the build number and recipe hash in the header.
 4. Do not push, tag or publish a release unless the user asks.
 5. The client refuses addons that register for `COMBAT_LOG_EVENT_UNFILTERED`. Do not.
@@ -66,7 +95,7 @@ Goals are ordered. A lower goal never justifies breaking a higher one.
 | Suite cases | Suite window in game (`/gn test suite`) | Before every release |
 | In game | `/diag`, then the Suite, then a few pin routes | Anything that touches the client API or drawing |
 
-How to run the offline checks is in the maintainer's local tooling notes, which are not part of this repository.
+How to run the offline checks is in `AGENTS.md` (local, not part of this repository).
 
 The offline checks cannot judge drawing, click handling or the client's API behaviour. State plainly what was and was not verified, and ask the user to test the rest in game.
 
@@ -99,20 +128,3 @@ The offline checks cannot judge drawing, click handling or the client's API beha
 5. Confirm `NOTICE.md` matches the data headers.
 6. Commit, confirm `git status --short` is clean, then build the zip with `..\deploy.ps1 GrandNavigator -ZipOnly`. The script packages the files on disk, so a clean tree is what keeps untracked work out.
 7. Push, tag and publish only when the user asks.
-
-## Deploying to the game
-
-Edit and commit here, in the development folder. The copy inside the game's `Interface\AddOns` folder is build output; never edit it. `..\deploy.ps1` is the only way files get there. Run it when the user asks for a deploy or an in-game test.
-
-```powershell
-# -ExecutionPolicy Bypass lets this unsigned script run, for this one process only.
-# -File names the script; what follows it goes to the script.
-# -DryRun lists what would be copied and removed, and changes nothing.
-powershell -ExecutionPolicy Bypass -File ..\deploy.ps1 GrandNavigator -DryRun
-# Without a switch: deploy, then write a timestamped zip next to the script.
-powershell -ExecutionPolicy Bypass -File ..\deploy.ps1 GrandNavigator
-```
-
-- `-ZipOnly` packages without touching the game folder; `-NoZip` deploys without packaging.
-- If the script reports files that are newer in the game folder, stop and show the user. `-Force` overwrites them.
-- After a deploy, a Lua change needs `/reload`; a new file or a TOC change needs a full client restart.
