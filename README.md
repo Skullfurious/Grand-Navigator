@@ -15,7 +15,7 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 - **Roads, Comfort & Lifts** — `Balanced` routing favors painted roads, avoids steep climbs when a gentler path exists, and rides lifts (Undercity, Thunder Bluff, Great Lift, Freewind Post, Gnomeregan, Searing Gorge) when faster than walking around.
 - **Multi-Leg Trip Planner** — Compares walking against discovered flight paths, boats, zeppelins, the Deeprun Tram, portals, Hearthstone, Astral Recall, and class teleports, accounting for timetables and expected waits.
 - **Fast Long-Range Start & Corpse Pre-Caching** — Long routes draw their opening stretch in a fraction of a second while the remainder streams in frame-sliced (capped at ≤ 2.5 ms/frame via the Frame Guard). Optional background corpse pre-caching keeps a loose return path warm so ghost routes switch almost instantly.
-- **Active Beacon & 3D Arrow** — Hybrid 1.60.2-safe on-screen marker (`/gn beacon`) combining native UserWaypoint 3D pin sync with a radial HUD ring, paired with a customizable 48-frame 3D arrow and class-colored party portrait arrows.
+- **Active Beacon & 3D Arrow** — 1.60.2-safe on-screen marker (`/gn beacon`) a chevron on a ring around the middle of the screen that follows the drawn route, paired with a customizable 48-frame 3D arrow and class-colored party portrait arrows.
 - **Clean UX & Silent Mode** — `/gn` opens Options directly, a FlareUI-compatible minimap button provides one-click access to Options and the Quick Menu, and Silent Mode (`/gn silent on`) silences routine chat output.
 
 ---
@@ -63,7 +63,7 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 | `/gn style [fastest\|balanced\|next]` | Switch between shortest-path and road/comfort-aware routing |
 | `/gn look [solid\|dots\|dashes\|next]` | Choose route line rendering style on maps |
 | `/gn arrow [on\|off\|unlock\|lock\|reset\|shape\|party]` | Configure the 3D direction arrow and party portrait arrows |
-| `/gn beacon [on\|off\|pin\|hud\|radius N\|alpha N]` | Configure the on-screen active quest/node beacon |
+| `/gn beacon [on\|off\|hud\|radius N\|alpha N]` | Configure the on-screen active quest/node beacon |
 | `/gn silent [on\|off]` | Silence routine chat output (explicit queries like `/gn help` still reply) |
 | `/gn guard [on\|off\|share N]` | Configure the per-frame CPU budget guard (default `40%`, max `2.5 ms`) |
 | `/gn preload [on\|off\|now]` | Control loading-screen continent preloading |

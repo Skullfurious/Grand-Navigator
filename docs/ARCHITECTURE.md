@@ -58,7 +58,7 @@ The TOC loads, in order:
 | `tools/Quest.lua` | 311 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 245 | `/gn near`: nearest repair vendor, inn, flight master and so on |
 | `tools/Arrow.lua` | 410 | Direction arrow on the screen |
-| `tools/Beacon.lua` | 280 | 1.60.2-safe hybrid on-screen active quest/node marker (`/gn beacon`: native UserWaypoint 3D pin sync + radial HUD ring, and `BeaconTarget` for companion overlays such as Grand Radar; saved options `beacon`, `beaconPin`, `beaconHud`, `beaconRadius`, `beaconAlpha`) |
+| `tools/Beacon.lua` | 249 | On-screen chevron that points along the route (`/gn beacon`), and `BeaconTarget` for companion overlays such as Grand Radar; saved options `beacon`, `beaconHud`, `beaconRadius`, `beaconAlpha` |
 | `tools/Party.lua` | 235 | Arrows on the party members' portraits |
 | `tools/Menu.lua` | 215 | Minimap button (`GrandNavigatorMinimapButton`, FlareUI drawer compatible; left-click Options, right-click Quick Menu) and the short right-click menu (`/gn menu`, arrow right-click): arrow and silent mode toggles, options page, reports, tests |
 | `tools/UI.lua` | 240 | The widgets of the options page, in the style of Grand Compass HUD: headings with a rule, check boxes, sliders with a typed value, cycle buttons, tooltips |

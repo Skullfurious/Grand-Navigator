@@ -123,11 +123,9 @@ function Options.Build()
   end
   if B then
     bcheck("Show On-Screen Beacon", function() return B.On() end, function(on) B.SetOn(on) end,
-      "On-Screen Beacon", "Displays the active quest or destination marker on screen (native 3D pin + radial HUD ring).")
-    bcheck("Sync Native 3D Pin", function() return B.PinOn() end, function(on) B.SetPin(on) end,
-      "Sync Native 3D Pin", "Syncs Blizzard's open-world UserWaypoint/SuperTrack 3D beacon to the active goal.")
+      "On-Screen Beacon", "Shows a chevron on screen pointing along the route to your goal, with the distance.")
     bcheck("Show Radial HUD Ring", function() return B.HudOn() end, function(on) B.SetHud(on) end,
-      "Radial HUD Ring", "Shows a directional reticle around screen center pointing toward your active goal.")
+      "Radial HUD Ring", "Shows the chevron on a ring around the middle of the screen.")
     y = y - 6
     page:Slider(panel, "Beacon Ring Radius", bx, y, 108, B.RADIUS_MIN, B.RADIUS_MAX, 5,
       function() return B.Radius() end, function(v) B.SetRadius(v) end,

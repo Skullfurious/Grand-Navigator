@@ -550,7 +550,6 @@ function Nav.Stop(quiet)
   planning = false
   Nav.calcSince = nil
   if status.state == "calc" then Nav.Status(nil) end -- the orange "calculating" line must not outlive the search it showed
-  if GN.Beacon and GN.Beacon.ClearPin then GN.Beacon.ClearPin() end
   Overlay.Clear("route")
   if had then GN.API.Fire("destination", nil) end
 end
@@ -1050,7 +1049,6 @@ end)
 Nav.pinEvents = {} -- the last few pin events the client sent (shown in the route info report)
 local lastPin
 GN.On("USER_WAYPOINT_UPDATED", function()
-  if GN.Beacon and GN.Beacon.IsOwnPin and GN.Beacon.IsOwnPin() then return end
   local pin = GN.MapPin and GN.MapPin()
   if pin then
     -- Another addon that also sets a pin on a map click makes the client send this event twice for one spot: the second does not start the route again.

@@ -12,7 +12,7 @@ Set a pin on the World Map and Grand Navigator draws a walking route to it on th
 - **A detour instead of a scramble.** Where a route would climb ground steep enough that the client may refuse to let you stand on it, the route takes a longer way round instead.
 - **Long routes start at once.** From 3500 yd the first part of the route appears within a fraction of a second while the rest is worked out.
 - **Arrow.** A turning arrow with the distance under it. Five shapes, four sizes. Right-click it for the menu, and lock it in place when you have it where you want it.
-- **Beacon.** An on-screen marker for where you are heading (`/gn beacon`): the client's own 3D waypoint pin and a ring around the edge of the screen.
+- **Beacon.** An on-screen marker for where you are heading (`/gn beacon`): a chevron around the middle of the screen that follows the drawn route.
 - **Party arrows.** A class-coloured arrow on each party portrait that points to that member.
 - **Quests and services.** With QuestieDB installed, routes to the focused quest and to the nearest repair, inn, flight master, bank, trainer and more (`/gn near repair`).
 - **Places by name.** `/gn way Elwynn Forest 42.1 65.8 Goldshire`.

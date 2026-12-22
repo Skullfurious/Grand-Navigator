@@ -129,7 +129,7 @@ function C.help()
   S("  set a pin on the world map: autopath from you to the pin (remove the pin or /gn stop to end it)")
   S("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
   S("  corpse [auto on|off|prep on|off]   route to your corpse (automatic when you release as a ghost; prep pre-bakes a loose path in the background);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
-  S("  beacon [on|off|pin on|off|hud on|off|radius N|alpha N]   on-screen active quest/node marker (native 3D pin sync + radial HUD ring)")
+  S("  beacon [on|off|hud on|off|radius N|alpha N]   on-screen chevron pointing along the route")
   S("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   S("  near repair|inn|flight|bank|auction|stable|battle|vendor|trainer|spirit [word]   route to the nearest of that service (places from QuestieDB); a word alone looks through every service")
   S("  silent [on|off]   silence routine chat output from Grand Navigator (explicit queries like /gn help still show)")
@@ -646,10 +646,6 @@ function C.beacon(args)
   local a, b = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
   if a == "on" then B.SetOn(true); return P("beacon: ON") end
   if a == "off" then B.SetOn(false); return P("beacon: OFF") end
-  if a == "pin" then
-    if b == "on" then B.SetPin(true) elseif b == "off" then B.SetPin(false) else B.SetPin(not B.PinOn()) end
-    return P("beacon native 3D pin sync: %s", B.PinOn() and "ON" or "OFF")
-  end
   if a == "hud" then
     if b == "on" then B.SetHud(true) elseif b == "off" then B.SetHud(false) else B.SetHud(not B.HudOn()) end
     return P("beacon HUD ring: %s", B.HudOn() and "ON" or "OFF")
@@ -664,7 +660,7 @@ function C.beacon(args)
     if not ok then return P("beacon alpha: %s (0.1..1.0)", tostring(v)) end
     return P("beacon HUD alpha: %.2f", v)
   end
-  P("beacon: %s (native 3D pin %s, HUD ring %s, radius %d px, alpha %.2f)", B.On() and "ON" or "OFF", B.PinOn() and "ON" or "OFF", B.HudOn() and "ON" or "OFF", B.Radius(), B.Alpha())
+  P("beacon: %s (HUD ring %s, radius %d px, alpha %.2f)", B.On() and "ON" or "OFF", B.HudOn() and "ON" or "OFF", B.Radius(), B.Alpha())
 end
 
 function C.overlay() Overlay.Retry(); P("overlay restarted") end
