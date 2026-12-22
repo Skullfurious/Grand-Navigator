@@ -13,9 +13,13 @@ Guide for anyone (human or coding assistant) changing this repository. Read it f
 
 Do not read, write or run git in the game's `Interface\AddOns` folder; deploying with the script is the only contact with it. It holds deployed copies, which the next deploy overwrites. `Interface\AddOns\...` paths inside Lua and TOC files are the game client's runtime paths; keep them.
 
+When you give the user a command to run, start the block with `cd` to the full path of the folder it runs in (here `cd D:\dev\mods\wowf\GrandNavigator`), so it can be pasted from anywhere.
+
 Run from this folder, in PowerShell, when the user asks for a deploy or an in-game test:
 
 ```powershell
+# cd: go to the folder the script path is relative to
+cd D:\dev\mods\wowf\GrandNavigator
 # -ExecutionPolicy Bypass: lets this unsigned script run, for this one process only
 # -File: the script to run; what follows goes to the script
 # -DryRun: list what would be copied and removed, and change nothing
