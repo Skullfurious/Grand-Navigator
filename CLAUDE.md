@@ -31,6 +31,12 @@ powershell -ExecutionPolicy Bypass -File ..\deploy.ps1 GrandNavigator
 
 If `AGENTS.md` exists beside this file, read it too: it holds the maintainer's local test commands.
 
+## Focus and workflow
+
+- Work from `docs/ROADMAP.md`. Do not start other features or explorations unless asked.
+- Commit finished, tested changes straight to `main`, one change per commit so it can be reverted. No feature branches. Leave nothing uncommitted.
+- Push only when asked. The maintainer deploys and tests in game.
+
 ## What this project is
 
 Grand Navigator (GN) is a navigation provider addon for World of Warcraft Forever (client 1.60.1, Interface 16001). It routes over a navigation mesh precomputed offline, draws routes on the minimap and the world maps, plans trips that combine walking with flights, boats, zeppelins, the tram and portals, and exposes `GrandNavigatorAPI` to other addons. Its consumers are Grand Compass HUD and Grand Radar, which must keep working when GN is absent.
