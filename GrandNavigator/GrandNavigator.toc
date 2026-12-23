@@ -36,6 +36,7 @@ tools\Goals.lua
 tools\QuestieData.lua
 tools\Quest.lua
 tools\Services.lua
+tools\Theme.lua
 tools\Spotlight.lua
 tools\Arrow.lua
 tools\Beacon.lua

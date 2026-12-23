@@ -201,6 +201,11 @@ function Options.Build()
   y = y - 28
   page:Button(panel, "Tests", cx, y, 112, function() GN.Cmd("test") end, "Tests", "Runs the unified fast in-game test suite (core regression + edge cases). /gn test all runs everything.")
 
+  UI.Label(panel, "Search Theme", 320, -594, "GameFontNormal")
+  local themes = GN.SearchTheme
+  page:Cycle(panel, 420, -588, 170, themes.Names(), themes.Name, themes.Set, themes.Label,
+    "Search Theme", "Colors and font of the search box (Ctrl+Space or /gn find). Match Grand Compass follows the compass.")
+
   -- the bottom bar
   local rule = panel:CreateTexture(nil, "ARTWORK")
   rule:SetPoint("TOPLEFT", 16, -576)

@@ -245,6 +245,50 @@ function Spotlight.Go(r)
   return true
 end
 
+-- The default key ----------------------------------------------------------------------------------------------------------------------------------
+-- Ctrl+Space, claimed once for each binding set and only when it is free. macOS uses Ctrl+Space to switch keyboard input sources, so a Mac gets no default.
+Spotlight.KEY = "CTRL-SPACE"
+local ACTION = "GRANDNAVIGATOR_FIND"
+local waiting = false
+
+local function ask(name, ...)
+  local fn = GN.Global(name)
+  if not fn then return nil end
+  local ok, v = pcall(fn, ...)
+  if ok then return v end
+end
+
+function Spotlight.ClaimKey()
+  if ask("IsMacClient") then return end
+  if ask("InCombatLockdown") then waiting = true return end
+  waiting = false
+  local set, bind = ask("GetCurrentBindingSet"), GN.Global("SetBinding")
+  if not ((set == 1 or set == 2) and bind and GN.Global("GetBindingKey") and GN.Global("GetBindingAction")) then return end
+  local id = "account"
+  if set == 2 then
+    local who, realm = ask("UnitName", "player"), ask("GetRealmName")
+    if not (type(who) == "string" and type(realm) == "string") then return end
+    id = who .. "-" .. realm
+  end
+  local o = GN.DB().opts
+  if type(o.findKeySets) ~= "table" then o.findKeySets = {} end
+  if o.findKeySets[id] then return end
+  o.findKeySets[id] = true
+  if ask("GetBindingKey", ACTION) then return end
+  local owner = ask("GetBindingAction", Spotlight.KEY)
+  if owner and owner ~= "" then
+    GN.Print("find: Ctrl+Space is already in use; choose a key under Key Bindings > AddOns > Grand Navigator")
+    return
+  end
+  if ask("SetBinding", Spotlight.KEY, ACTION) then
+    ask("SaveBindings", set)
+    GN.Print("find: Ctrl+Space opens the search box (change it under Key Bindings > AddOns)")
+  end
+end
+
+GN.On("PLAYER_LOGIN", function() Spotlight.ClaimKey() end)
+GN.On("PLAYER_REGEN_ENABLED", function() if waiting then Spotlight.ClaimKey() end end)
+
 -- The window ---------------------------------------------------------------------------------------------------------------------------------------
 local ui
 Spotlight.results, Spotlight.selected = {}, 1
@@ -319,6 +363,34 @@ local function text(parent, template, point, x, y, width)
   return s
 end
 
+local function font(s, path, size)
+  if s.SetFont and path then s:SetFont(path, size, "") end
+end
+
+local function colour(s, c, a)
+  if s.SetTextColor then s:SetTextColor(c[1], c[2], c[3], a or 1) end
+end
+
+-- Puts the picked theme on the box.
+function Spotlight.Skin()
+  if not ui then return end
+  local p = GN.SearchTheme.Palette()
+  local bg, accent, ink = p.bg, p.accent, p.text
+  local face = p.font or GN.Global("STANDARD_TEXT_FONT")
+  ui.back:SetColorTexture(bg[1], bg[2], bg[3], p.alpha or 0.94)
+  for _, line in ipairs(ui.lines) do line:SetColorTexture(accent[1], accent[2], accent[3], 0.9) end
+  font(ui.box, face, 16)
+  colour(ui.box, ink)
+  for _, row in ipairs(ui.rows) do
+    row.mark:SetColorTexture(accent[1], accent[2], accent[3], 0.22)
+    font(row.name, face, 12) colour(row.name, accent)
+    font(row.detail, face, 10) colour(row.detail, ink)
+    font(row.where, face, 10) colour(row.where, ink)
+  end
+  font(ui.note, face, 10)
+  colour(ui.note, ink, 0.6)
+end
+
 local function make()
   local f = CreateFrame("Frame", "GrandNavigatorFind", UIParent)
   f:SetSize(440, 60)
@@ -327,7 +399,14 @@ local function make()
   f:EnableMouse(true)
   local back = f:CreateTexture(nil, "BACKGROUND")
   back:SetAllPoints()
-  back:SetColorTexture(0.05, 0.05, 0.05, 0.92)
+  local lines = {}
+  for i, side in ipairs({ "TOP", "BOTTOM" }) do
+    local line = f:CreateTexture(nil, "BORDER")
+    line:SetPoint(side .. "LEFT")
+    line:SetPoint(side .. "RIGHT")
+    line:SetHeight(1)
+    lines[i] = line
+  end
   local box = CreateFrame("EditBox", nil, f)
   box:SetPoint("TOPLEFT", 12, -8)
   box:SetSize(416, 24)
@@ -349,7 +428,6 @@ local function make()
     row:SetSize(428, 32)
     row.mark = row:CreateTexture(nil, "BACKGROUND")
     row.mark:SetAllPoints()
-    row.mark:SetColorTexture(0.6, 0.5, 0.3, 0.35)
     row.name = text(row, "GameFontNormal", "TOPLEFT", 6, -3, 290)
     row.detail = text(row, "GameFontHighlightSmall", "BOTTOMLEFT", 6, 3, 290)
     row.where = text(row, "GameFontHighlightSmall", "TOPRIGHT", -6, -3, 125)
@@ -359,7 +437,7 @@ local function make()
   end
   local note = text(f, "GameFontDisableSmall", "BOTTOMLEFT", 12, 6, 416)
   f:Hide()
-  ui = { frame = f, box = box, rows = rows, note = note }
+  ui = { frame = f, box = box, rows = rows, note = note, back = back, lines = lines }
   Spotlight.ui = ui
 end
 
@@ -369,6 +447,7 @@ function Spotlight.Open(words)
     if not CreateFrame then return false end
     make()
   end
+  Spotlight.Skin() -- every time: the compass's colours can change between two openings
   Spotlight.results, Spotlight.note, Spotlight.selected = {}, "repair, ammo, warrior trainer, rare, a name or a place", 1
   paint()
   ui.frame:Show()

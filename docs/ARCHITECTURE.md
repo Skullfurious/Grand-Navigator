@@ -57,6 +57,7 @@ The TOC loads, in order:
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 311 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 245 | `/gn near`: nearest repair vendor, inn, flight master and so on |
+| `tools/Theme.lua` | 140 | Colour themes of the search box, matching Grand Radar and Grand Notifier |
 | `tools/Spotlight.lua` | 383 | `/gn find`: the search box for NPCs, enemies, rares, services, ammo vendors and places |
 | `tools/Arrow.lua` | 410 | Direction arrow on the screen |
 | `tools/Beacon.lua` | 249 | On-screen chevron that points along the route (`/gn beacon`), and `BeaconTarget` for companion overlays such as Grand Radar; saved options `beacon`, `beaconHud`, `beaconRadius`, `beaconAlpha` |

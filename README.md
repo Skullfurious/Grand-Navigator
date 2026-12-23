@@ -58,7 +58,7 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 | `/gn way [zone] x y [title]` | Route to map coordinates (also `/way` when free) |
 | `/gn quest [on\|off\|source auto\|native\|questie]` | Follow the focused quest automatically |
 | `/gn near <kind> [word]` | Route to the nearest `repair`, `inn`, `flight`, `bank`, `auction`, `stable`, `battle`, `vendor`, `trainer`, or `spirit` |
-| `/gn find [words]` | Search NPCs, enemies, rares, services, ammo vendors and places, then route to one (needs QuestieDB) |
+| `/gn find [words]` | Search NPCs, enemies, rares, services, ammo vendors and places, then route to one (Ctrl+Space; needs QuestieDB for NPCs) |
 | `/gn corpse [auto on\|off\|prep on\|off]` | Route to your corpse (auto on ghost release; `prep` pre-caches a loose path) |
 | `/gn trip [x y] [go] [all] [noflight] [norides]` | Plan or follow a multi-leg trip across rides and continents |
 | `/gn style [fastest\|balanced\|next]` | Switch between shortest-path and road/comfort-aware routing |

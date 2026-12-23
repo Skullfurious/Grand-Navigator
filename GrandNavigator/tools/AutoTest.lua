@@ -144,6 +144,7 @@ end
 local ROUTED = { C_Timer = true, Settings = true, UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, MenuResponse = true, LibQuestieDB = true, GetLibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
+  IsMacClient = true, InCombatLockdown = true, UnitName = true, GetRealmName = true, GrandCompassHUDDB = true, STANDARD_TEXT_FONT = true,
   UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
   GetBindLocation = true, GetMouseFoci = true, GetMouseFocus = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
 local function swap(t, name, value)
@@ -3621,6 +3622,47 @@ def("options", "find: the box opens, moves, picks and closes", function(t)
   t.check(S.Pick() and went and went.name == "b", "Enter routes to the selected row", went and went.name)
   S.results = {}
   t.check(S.Pick() == false, "nothing to pick")
+end)
+
+def("options", "find: Ctrl+Space is claimed once, only when free and not on a Mac", function(t)
+  local o = GN.DB().opts
+  local old = o.findKeySets
+  t.cleanup(function() o.findKeySets = old end)
+  local owner, bound = "", nil
+  swap(t, "InCombatLockdown", function() return false end)
+  swap(t, "GetCurrentBindingSet", function() return 1 end)
+  swap(t, "GetBindingKey", function() return nil end)
+  swap(t, "GetBindingAction", function() return owner end)
+  swap(t, "SetBinding", function(key) bound = key return true end)
+  swap(t, "SaveBindings", function() end)
+  local function claim(mac, taken)
+    o.findKeySets, bound, owner = nil, nil, taken
+    swap(t, "IsMacClient", function() return mac end)
+    GN.Spotlight.ClaimKey()
+    return bound
+  end
+  t.check(claim(false, "") == "CTRL-SPACE", "a free key is claimed", tostring(bound))
+  bound = nil
+  GN.Spotlight.ClaimKey()
+  t.check(bound == nil, "only once")
+  t.check(claim(false, "OTHER") == nil, "a taken key is left alone")
+  t.check(claim(true, "") == nil, "no default on a Mac")
+end)
+
+def("options", "find: themes follow the list and the compass", function(t)
+  local T = GN.SearchTheme
+  local o = GN.DB().opts
+  local old = o.findTheme
+  t.cleanup(function() o.findTheme = old end)
+  swap(t, "GrandCompassHUDDB", { bgMode = "solid", bgSolid = { 0.1, 0.2, 0.3 }, cardinalColor = { 1, 0, 0 }, textColor = { 0, 1, 0 }, themes = { Mine = {} } })
+  T.Set(T.MATCH)
+  t.check(T.Palette().bg[3] == 0.3, "match reads the compass")
+  T.Set("Dracula")
+  t.check(T.Name() == "Dracula" and T.Palette().accent[3] > 0.9, "a built-in theme", T.Name())
+  local names = T.Names()
+  t.check(names[#names] == "hud:Mine", "the compass's saved themes are listed", names[#names])
+  T.Set("hud:Mine")
+  t.check(T.Palette().bg ~= nil, "a broken saved theme falls back to the faction colours")
 end)
 
 def("options", "services: queries are read as a kind and a word", function(t)

@@ -17,7 +17,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `go [x y [z]] [cliffs] [nodrops] [nowater] [climb] [inset=N] [swim=N]` | Route from you to world coordinates (no numbers: your map pin). With no flags it starts the autopath; with flags it draws one route using those options. |
 | `trip [x y] [go] [all] [noflight] [norides] [speed=N]` | Lists the legs of a trip (flights, boats, zeppelins, tram, portals). `go` follows it. |
 | `quest [on\|off\|source auto\|native\|questie]` | Route to the focused quest now; `on`/`off` turns the automatic following of the focused quest on or off; `source` chooses where the place comes from. |
-| `find [words]` | Search box (also a key binding) for NPCs, enemies, rares, services, ammunition vendors and places. Type, pick with the arrow keys, Enter routes. Creatures need QuestieDB. |
+| `find [words]` | Search box (also a key binding) for NPCs, enemies, rares, services, ammunition vendors and places. Ctrl+Space by default when free (none on macOS). Type, pick with the arrow keys, Enter routes. Theme on the options page. Creatures need QuestieDB. |
 | `near <kind> [word]` | Route to the nearest repair, inn, flight, bank, auction, stable, battle, vendor, trainer or spirit service, narrowed by a word; a word alone looks through every service. Needs QuestieDB. |
 | `style [fastest\|balanced\|next]` | How routes trade length for roads and hills. |
 | `look [solid\|dots\|dashes\|next]` | How route lines are drawn on the maps (saved; solid is the default). |
@@ -89,6 +89,8 @@ A setting equal to its default is removed from the file.
 | `silent` | `/gn silent`, the options page, the menu | `true` when routine chat output is silenced. |
 | `avoidEnemies` | `/gn avoid`, the options page | `false` when opposing-faction town avoidance is turned off (on by default). |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
+| `findTheme` | search box | Theme picked for the search box (`opts.findTheme`); absent follows Grand Compass HUD. |
+| `findKeySets` | search box | Binding sets that already had the Ctrl+Space default handled (`opts.findKeySets`). |
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |
 | `arrive`, `tolerance` | `/gn arrive`, `/gn tolerance` | Yards. |
 | `corpseAuto` | `/gn corpse auto` | `false` when the automatic corpse route is off. |
