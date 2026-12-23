@@ -6,6 +6,9 @@ Added
 - Ctrl+Space opens the search box, when that key is free (no default on macOS, which uses it to switch input sources).
 - Themes for the search box, with the same list as Grand Radar and Grand Notifier (options page).
 
+Fixed
+- Corpse route after a death in a dungeon: asked for again after the loading screen, falls back to the dungeon entrance when the client shows no marker, and says why when it cannot route.
+
 1.2.0 (2026-12-22)
 
 Added

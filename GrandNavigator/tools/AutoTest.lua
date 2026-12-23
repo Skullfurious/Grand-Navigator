@@ -3665,6 +3665,26 @@ def("options", "find: themes follow the list and the compass", function(t)
   t.check(T.Palette().bg ~= nil, "a broken saved theme falls back to the faction colours")
 end)
 
+def("options", "corpse: a death in a dungeon leads back to its entrance", function(t)
+  local G, db = GN.Goals, GN.DB()
+  local oldE, oldD, env, pw, ghost = db.entrance, db.diedInside, GN.Env.inInstance, GN.PlayerWorld, GN.IsGhost
+  t.cleanup(function() db.entrance, db.diedInside, GN.Env.inInstance, GN.PlayerWorld, GN.IsGhost = oldE, oldD, env, pw, ghost end)
+  local inside = false
+  GN.Env.inInstance = function() return inside end
+  GN.IsGhost = function() return false end
+  GN.PlayerWorld = function() return 0, 100, 200 end
+  G.TrackOutside()
+  inside = true
+  GN.PlayerWorld = function() return nil end
+  G.TrackOutside()
+  G.EnteredWorld()
+  db.diedInside = true
+  local map, x, y = G.Entrance()
+  t.check(map == 0 and x == 100 and y == 200, "the last spot outside is the entrance", tostring(x))
+  db.diedInside = nil
+  t.check(G.Entrance() == nil, "not used for a death outdoors")
+end)
+
 def("options", "services: queries are read as a kind and a word", function(t)
   local S = GN.Services
   local k, f = S.Parse("repair")

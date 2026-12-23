@@ -230,6 +230,27 @@ function Goals.Restore(saved)
   if title or arrive then Goals.Decorate(title, arrive) end
 end
 
+-- Dungeon entrances -----------------------------------------------------------------------------------------------------------------
+-- Inside an instance the client gives no outdoor position, so the spot you were last outside is kept and saved as the way back in
+-- (GrandNavigatorDB.entrance). A summon or teleport into an instance saves where you left from, so the client's corpse marker always comes first.
+local outside = nil
+
+function Goals.TrackOutside()
+  if GN.Env.inInstance() or GN.IsGhost() then return end
+  local map, x, y = GN.PlayerWorld()
+  if map and GN.GoodXY(x, y) then outside = { map = map, x = x, y = y } end
+end
+
+function Goals.EnteredWorld()
+  if GN.Env.inInstance() and outside then GN.DB().entrance = outside end
+end
+
+function Goals.Entrance()
+  local db = GN.DB()
+  local e = db.diedInside and db.entrance
+  if type(e) == "table" and type(e.map) == "number" and GN.GoodXY(e.x, e.y) then return e.map, e.x, e.y end
+end
+
 -- Corpse ----------------------------------------------------------------------------------------------------------------------------
 -- The corpse as a world point (map, x, y), or nil, reason. Asks the client for the corpse on the map you are on and, failing that, on that
 -- map's parent maps (a continent map shows the corpse of a ghost who stands in another zone).
@@ -261,6 +282,7 @@ function Goals.CorpsePoint()
       if map then break end
     end
   end
+  if not map and GN.IsGhost() then map, x, y = Goals.Entrance() end -- died in an instance and no marker: back to the way in
   if not map then return nil, "no corpse on this map" end
   return map, x, y
 end
@@ -398,7 +420,11 @@ local function autoCorpse(tries)
   if not Goals.CorpseAuto() or not ghostNow() then return end
   local pmap, px, py = GN.PlayerWorld()
   if pmap and GN.GoodXY(px, py) then Goals.RecordGraveyard(pmap, px, py) end
-  if Nav.dest and Nav.dest.src ~= "quest" then return end
+  if Nav.dest and Nav.dest.src == "corpse" then return end
+  if Nav.dest and Nav.dest.src ~= "quest" then
+    if tries == 0 then P("corpse: your route is left as it is (/gn corpse to go to your body)") end
+    return
+  end
   local ok, mode = Goals.Corpse(true)
   if ok then
     if mode == "cached" then
@@ -408,11 +434,14 @@ local function autoCorpse(tries)
     end
   elseif tries < 3 and GN.Global("C_Timer") and GN.Global("C_Timer").After then
     GN.Global("C_Timer").After(3, function() autoCorpse(tries + 1) end)
+  else
+    P("corpse: no route to your body: %s (/gn corpse tries again)", tostring(mode))
   end
 end
 function Goals.AutoCorpse() autoCorpse(0) end
 
 local function onDead()
+  GN.DB().diedInside = GN.Env.inInstance() and true or nil
   local map, px, py = GN.PlayerWorld()
   if map and GN.GoodXY(px, py) then
     deathSpot = { map = map, x = px, y = py, at = GetTime and GetTime() or 0 }
@@ -433,15 +462,25 @@ local function onLife()
     Nav.Stop(true)
   end
 end
+-- Releasing inside a dungeon goes through a loading screen, where the requests made on PLAYER_ALIVE can all fail: ask again once the world is in.
+local function onWorld()
+  Goals.EnteredWorld()
+  local ct = GN.Global("C_Timer")
+  if GN.IsGhost() and ct and ct.After then ct.After(2, Goals.AutoCorpse) end
+end
+GN.On("PLAYER_LEAVING_WORLD", Goals.TrackOutside)
+GN.On("PLAYER_ENTERING_WORLD", onWorld)
 GN.On("PLAYER_DEAD", onDead)
 GN.On("PLAYER_ALIVE", onLife)
 GN.On("PLAYER_UNGHOST", onLife)
 GN.On("PLAYER_REGEN_DISABLED", Goals.CancelCorpsePrep)
 
 if CreateFrame then
-  local prepAcc = 0
+  local prepAcc, outAcc = 0, 0
   local pf = CreateFrame("Frame")
   pf:SetScript("OnUpdate", GN.Timed("corpse prep check", function(_, dt)
+    outAcc = outAcc + (dt or 0)
+    if outAcc >= 1 then outAcc = 0; Goals.TrackOutside() end
     prepAcc = prepAcc + (dt or 0)
     if prepAcc < Goals.CORPSE_PREP_EVERY then return end
     prepAcc = 0

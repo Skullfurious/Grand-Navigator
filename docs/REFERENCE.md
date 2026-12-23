@@ -91,6 +91,8 @@ A setting equal to its default is removed from the file.
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
 | `findTheme` | search box | Theme picked for the search box (`opts.findTheme`); absent follows Grand Compass HUD. |
 | `findKeySets` | search box | Binding sets that already had the Ctrl+Space default handled (`opts.findKeySets`). |
+| `entrance` | corpse route | `GrandNavigatorDB.entrance`: the last spot outside before an instance, the way back after dying in it. |
+| `diedInside` | corpse route | `GrandNavigatorDB.diedInside`: set when the last death was inside an instance. |
 | `bar` | the bar | Position, hidden flag and layout version of the action bar. |
 | `arrive`, `tolerance` | `/gn arrive`, `/gn tolerance` | Yards. |
 | `corpseAuto` | `/gn corpse auto` | `false` when the automatic corpse route is off. |
