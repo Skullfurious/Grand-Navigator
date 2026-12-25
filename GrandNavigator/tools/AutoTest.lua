@@ -430,6 +430,17 @@ def("engine", "a search that hits its step limit ends at the closest spot it rea
   t.check(not plain.ok and plain.reason == "limit", "without the switch the same search fails with 'limit'", tostring(plain.reason))
 end)
 
+def("engine", "a goal with no height at the harbor takes the dock, and a route across the city stays dry", function(t)
+  local start = { x = -8830, y = 630, z = 94.6 }
+  local r = GN.Search.Find(0, start, { x = -8656.7, y = 1333.3 }, { maxMs = 30000 })
+  if not t.check(r.ok, "the dock is reached", (not r.ok) and tostring(r.reason) or nil) then return end
+  local last = r.points[#r.points]
+  t.check(last.z > 3, "it ends on the dock, above the water", format("height %.1f", last.z))
+  local wet = 0
+  for _, q in ipairs(r.points) do if q.wet then wet = wet + 1 end end
+  t.check(wet == 0, "no point of the way is a swim", tostring(wet))
+end)
+
 def("engine", "lifts: a route rides the Undercity lifts, reaches the bankers behind their counter, and /gn nolift walks instead", function(t)
   local T = GN.Transport
   if not (T and T.Has() and GN.Mesh.Has(0)) then return t.skip("no transport or mesh data") end

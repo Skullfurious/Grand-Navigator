@@ -266,6 +266,22 @@ local function underSheet(map, x, y, z)
   return hits >= SHEET_HITS
 end
 
+-- In a capital a swim is never the way: bridges and quays cross all of its water. Water there costs CITY_SWIM yards a yard, so a swimmer still gets the
+-- shortest way out, and a route on foot never dips in. Circles { x, y, radius } per map; Stormwind has a second one over its harbor.
+local CITY_SWIM = 40
+local CITY_WATER = {
+  [0] = { { -8850, 620, 450 }, { -8620, 1150, 400 }, { -4920, -950, 300 }, { 1590, 240, 280 } },
+  [1] = { { 1700, -4400, 420 }, { 9950, 2250, 400 }, { -1250, 80, 300 } },
+}
+local function cityWater(cities, x, y)
+  for i = 1, #cities do
+    local c = cities[i]
+    local dx, dy = x - c[1], y - c[2]
+    if dx * dx + dy * dy < c[3] * c[3] then return true end
+  end
+  return false
+end
+
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
   if polys and #polys > 0 then
@@ -292,6 +308,14 @@ local function ends(map, pt, polys, snap, opts, which)
       else
         for _, c in ipairs(list) do if c.z and top - c.z > 3 then c.pen = GOAL_LOWER_PENALTY end end
       end
+    end
+    if which == "to" and pt.z == nil and #list > 1 then
+      -- a click has no height: where dry ground (a dock, a bridge deck) lies above water, the water under it is never the goal
+      local top = -huge
+      for _, c in ipairs(list) do if not c.water and c.z and c.z > top then top = c.z end end
+      local seen = {}
+      for _, c in ipairs(list) do if not (c.water and c.z and c.z < top) then seen[#seen + 1] = c end end
+      list = seen
     end
     if which == "to" and pt.z == nil and #list > 0 then
       local wet = true
@@ -320,6 +344,7 @@ local function findOnce(map, from, to, opts)
   local def = Search.defaults
   local inset = opts.inset or def.inset
   local swim = opts.swim or def.swim
+  local cities = not opts.swim and CITY_WATER[map] -- (a swim cost given by the caller is used as it is)
   local snap = opts.snap or def.snap
   local limit = opts.limit or def.limit
   local climb = opts.steepUp
@@ -443,7 +468,7 @@ local function findOnce(map, from, to, opts)
       local flags = pa[p]
       local water = flags >= 8
       local steepU = flags % 8 >= 4
-      local wf = water and swim or 1
+      local wf = water and ((cities and cityWater(cities, kx, ky)) and CITY_SWIM or swim) or 1
       if not water and hardCost ~= 1 then
         if steepU then
           wf = wf * hardCost
@@ -1257,6 +1282,7 @@ function Search.PathCost(map, points, opts)
   local detour = style.detour or (GN.Roads and GN.Roads.DETOUR) or 0
   local hardCost = opts.comfort or style.hard
   local swim = opts.swim or def.swim
+  local cities = not opts.swim and CITY_WATER[map]
   local Roads = GN.Roads
   local Hazards = GN.Hazards
   local hz = Hazards and Hazards.For(map, points[1], points[#points], opts)
@@ -1277,7 +1303,7 @@ function Search.PathCost(map, points, opts)
         local u = (k - 0.5) / n
         local x, y, z = a.x + dx * u, a.y + dy * u, a.z + (b.z - a.z) * u
         local f = 1
-        if a.wet then f = swim
+        if a.wet then f = (cities and cityWater(cities, x, y)) and CITY_SWIM or swim
         else
           local best, bd
           for _, c in ipairs(Mesh.Candidates(map, x, y, nil, 0.05)) do
