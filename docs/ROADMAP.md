@@ -28,6 +28,6 @@ Walk-only searches with no possible route took 34 to 45% of search steps on 32 t
 
 ## Parked
 
-- Stormwind harbor jump: baked drops stop at 14.57 yd; a hand-recorded jump list is the likely fix (cause not verified).
+- Stormwind harbor jump: the data holds no drop over 13.4 yd (fall damage); a hand-recorded jump list is the likely fix (cause not verified).
 - Undercity and Ironforge floors: NPC anchors exist only for southern Eastern Kingdoms. The client gives no player height.
 - Road network and culling hidden floors.

@@ -77,13 +77,13 @@ local CASES = {
   { "Stormwind to Goldshire", 0, -8855, 644, -9464, 62, 909, 1017 },
   { "Duskwood ore on a hill", 0, -10960, -192, -10935, -128, 98, 289 },
   { "Log case 4", 0, -10314, 531, -10323, 488, 44, 3 },
-  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 138, 1119 },
+  { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 338, 1394 },
   { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 817, 1025 },
   { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1373, 6928 },
-  { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 3996, 2414 },
+  { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 3800, 8416 },
   { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3002, 45280 },
   { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2460, 121675, slow = true },
-  { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 5478, 34589, slow = true },
+  { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 2044, 34907, slow = true },
   { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5174, 85436, slow = true },
 }
 Auto.cases = CASES

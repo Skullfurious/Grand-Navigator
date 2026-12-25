@@ -84,7 +84,7 @@ The data addons (`GrandNavigator_Data_*`) are load-on-demand: four of them, so t
 
 All of this is about 117 MB on disk. The floor anchors (`AnchorsData.lua`) and the transport table (`TransportData.lua`, flight masters and legs, boats, zeppelins, trams, lifts, portals, timetables, 20 KB) are generated files of the main addon. Every block file records the build number and the recipe hash it came from, and `Regions.lua` repeats both. The data is generated offline by tooling that is not part of this repository, which holds the output only.
 
-**Tile format (version 1).** A tile is Base64 text of a zlib stream. The stream holds varint counts, delta-coded vertices (x and y in 1/2000 of a tile, z in half-yard steps), polygon vertex counts and flags, shared vertex indices, internal links with their portal edges, cross-tile links, and one-way drops with their ledge and landing points. The local `decode` function in `Mesh.lua` reads them in that order.
+**Tile format (version 1).** A tile is Base64 text of a zlib stream. The stream holds varint counts, delta-coded vertices (x and y in 1/2000 of a tile, z in half-yard steps), polygon vertex counts and flags, shared vertex indices, internal links with their portal edges, cross-tile links, and one-way drops (at most 13.4 yd, below the height where fall damage should start) with their ledge and landing points. The local `decode` function in `Mesh.lua` reads them in that order.
 
 ## 5. Modules
 

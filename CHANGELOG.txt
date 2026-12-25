@@ -6,7 +6,12 @@ Added
 - Ctrl+Space opens the search box, when that key is free (no default on macOS, which uses it to switch input sources).
 - Themes for the search box, with the same list as Grand Radar and Grand Notifier (options page).
 
+Changed
+- Eastern Kingdoms map data rebuilt: 6% fewer polygons, more places to drop down from ledges (57,552 to 96,249).
+- Routes no longer use drops of more than 13.4 yards, on any continent, to stay clear of fall damage. Some routes that relied on a high jump are longer.
+
 Fixed
+- The hidden flat layers under Stormwind and Stratholme are gone from the map data.
 - Routes avoid swimming inside the capital cities.
 - A goal clicked over a dock or bridge no longer picks the water under it.
 - Trips no longer treat a short walk through a drop or lift as blocked (from the zeppelin tower into Undercity).
