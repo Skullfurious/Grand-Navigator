@@ -489,6 +489,9 @@ def("engine", "Stormwind to a pin in Undercity: the walk the tile graph calls cu
   t.check(r.ok and last and abs(last.x - to.x) < 15 and abs(last.y - to.y) < 15 and last.z < 0, "the whole walk is found and ends on the floor of Undercity", r.ok and format("%.0f yd, ends at z %.1f", r.length, last.z) or tostring(r.reason))
   local trip = GN.Transport.Check({ map = 0, x = from.x, y = from.y }, { map = 0, x = to.x, y = to.y }, {})
   t.check(trip.ok, "a trip is planned too (its walking legs are checked against the shortcut table)", trip.ok and format("%d legs, %.0f s", #trip.legs, trip.seconds) or tostring(trip.reason))
+  -- the zeppelin tower and the city are one tile, which the shortcut table cannot answer: with every walk between them struck out no zeppelin could be used
+  local tower = GN.Transport.Check({ map = 0, x = 2062.6, y = 235.3, z = 117.7 }, { map = 0, x = to.x, y = to.y }, { noRides = true, noFlight = true })
+  t.check(tower.ok and #tower.legs == 1 and tower.legs[1].kind == "walk", "the walk from the zeppelin tower into Undercity is accepted", tower.ok and format("%.0f yd", tower.legs[1].yards or 0) or tostring(tower.reason))
 end)
 
 def("engine", "a long route smoothed round its gates only is close to the fully smoothed one, and polishing it stretch by stretch keeps it sound", function(t)

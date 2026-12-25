@@ -834,14 +834,21 @@ end
 
 -- A trip with checked walking legs ---------------------------------------------------------------------------------------------
 local WALK_DETOUR = 1.15 -- tile-chain length to real walking distance
+local CHECK_STEPS, CHECK_MS = 40000, 4000 -- bounds of the real search that settles a walk inside one tile
 local function checkWalk(l, speed)
   local C = GN.Coarse
   if not (C and l.a.map == l.b.map and C.Has(l.a.map)) then return "skip" end
   local path, d = C.Path(l.a.map, l.a, l.b) -- (d is the chain length, or the reason when there is no path)
   if not path and d == "disconnected" and GN.Gates and GN.Gates.Has(l.a.map) then
     -- the tile graph knows walking links only; the shortcut table, made from real searches, also crosses drops and lifts (the way into Undercity)
-    local plan = GN.Gates.Plan(l.a.map, l.a, l.b)
-    if plan then path, d = true, plan.length end
+    local plan, why = GN.Gates.Plan(l.a.map, l.a, l.b)
+    if plan then
+      path, d = true, plan.length
+    elseif why == "same_tile" then
+      -- both ends in one tile: the table holds no answer (the zeppelin tower to the floor of Undercity), so a bounded real search decides
+      local r = GN.Search.Find(l.a.map, l.a, l.b, { noCoarse = true, limit = CHECK_STEPS, maxMs = CHECK_MS })
+      if r.ok and not r.partial then path, d = true, r.length / WALK_DETOUR end -- a real length: the detour factor below must not be added to it
+    end
   end
   if not path then return "blocked" end
   local straight = sqrt((l.a.x - l.b.x) ^ 2 + (l.a.y - l.b.y) ^ 2)

@@ -9,6 +9,7 @@ Added
 Fixed
 - Routes avoid swimming inside the capital cities.
 - A goal clicked over a dock or bridge no longer picks the water under it.
+- Trips no longer treat a short walk through a drop or lift as blocked (from the zeppelin tower into Undercity).
 - Routes to places in Stormwind could drop out of the city to a hidden layer under it (for example out of the back of the Cathedral).
 - Corpse route after a death in a dungeon: asked for again after the loading screen, falls back to the dungeon entrance when the client shows no marker, and says why when it cannot route.
 
