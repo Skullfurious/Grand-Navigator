@@ -7,7 +7,7 @@ Added
 - Themes for the search box, with the same list as Grand Radar and Grand Notifier (options page).
 
 Changed
-- Eastern Kingdoms map data rebuilt: 6% fewer polygons, more places to drop down from ledges (57,552 to 96,249).
+- Eastern Kingdoms map data rebuilt: 6% fewer polygons, more places to drop down from ledges (57,552 to 94,124).
 - Routes no longer use drops of more than 13.4 yards, on any continent, to stay clear of fall damage. Some routes that relied on a high jump are longer.
 
 Fixed
