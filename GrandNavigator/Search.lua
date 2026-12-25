@@ -252,6 +252,20 @@ function Search.LiftsNear(map, x, y, radius)
   return out
 end
 
+-- Under some cities (Stormwind) the mesh has a flat sheet of terrain far below the streets that nobody can stand on. It is told from a cave floor by being
+-- level far and wide: a layer at the same height (within SHEET_Z) under at least SHEET_HITS of 16 points 30 and 80 yards around.
+local SHEET_Z, SHEET_HITS = 0.5, 8
+local function underSheet(map, x, y, z)
+  local hits = 0
+  for k = 0, 15 do
+    local a, r = k % 8 * math.pi / 4, k < 8 and 30 or 80
+    for _, c in ipairs(Mesh.Candidates(map, x + r * math.cos(a), y + r * math.sin(a), nil, 1, true, true)) do
+      if c.z and math.abs(c.z - z) <= SHEET_Z then hits = hits + 1 break end
+    end
+  end
+  return hits >= SHEET_HITS
+end
+
 local function ends(map, pt, polys, snap, opts, which)
   local list = {}
   if polys and #polys > 0 then
@@ -270,7 +284,10 @@ local function ends(map, pt, polys, snap, opts, which)
       -- than GOAL_CAVE_GAP are the cave case: the lowest wins instead.
       local top, bottom = -huge, huge
       for _, c in ipairs(list) do if c.z and c.z > top then top = c.z end; if c.z and c.z < bottom then bottom = c.z end end
-      if top - bottom > GOAL_CAVE_GAP then
+      if top - bottom > GOAL_CAVE_GAP and underSheet(map, pt.x, pt.y, bottom) then
+        -- not a cave: the sheet is set aside and the highest of the real floors is the one meant
+        for _, c in ipairs(list) do if c.z then c.pen = c.z - bottom <= SHEET_Z and GOAL_UPPER_PENALTY or (top - c.z > 3 and GOAL_LOWER_PENALTY or nil) end end
+      elseif top - bottom > GOAL_CAVE_GAP then
         for _, c in ipairs(list) do if c.z and c.z - bottom > GOAL_CAVE_GAP then c.pen = GOAL_UPPER_PENALTY end end
       else
         for _, c in ipairs(list) do if c.z and top - c.z > 3 then c.pen = GOAL_LOWER_PENALTY end end

@@ -3685,6 +3685,14 @@ def("options", "corpse: a death in a dungeon leads back to its entrance", functi
   t.check(G.Entrance() == nil, "not used for a death outdoors")
 end)
 
+def("options", "goal floor: the flat sheet under Stormwind is not taken for a cave", function(t)
+  if not GN.Mesh.Has(0) then return t.skip("no data for the Eastern Kingdoms") end
+  local r = GN.Search.Find(0, { x = -8600.6, y = 796, z = 104.3 }, { x = -8440, y = 329 }, {})
+  if not r.ok then return t.skip("the route is not found") end
+  local last = r.points[#r.points]
+  t.check(last.z > 100, "a goal without a height ends on the floor above, not under the city", format("z %.1f", last.z))
+end)
+
 def("options", "services: queries are read as a kind and a word", function(t)
   local S = GN.Services
   local k, f = S.Parse("repair")
