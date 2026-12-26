@@ -4,6 +4,7 @@
 -- walking leg through the navmesh search, replacing the estimate, and replan without any leg the mesh cannot walk.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local T = GN.Transport or {}
 GN.Transport = T
 local floor, sqrt, huge = math.floor, math.sqrt, math.huge
@@ -169,8 +170,16 @@ end
 -- The taxi map shows one continent at a time, so the flight masters of a continent the player has not opened a flight map on are unknown to us.
 -- Until a continent is witnessed (one of its masters is recorded, or its taxi map was opened) every master on it is assumed discovered, so a trip
 -- across to it can use the flights there; afterwards only the recorded ones count. Returns { [map] = true } and a signature for the graph cache.
-local MAP_NAME = { [0] = "Eastern Kingdoms", [1] = "Kalimdor" }
-T.MapName = MAP_NAME
+local MAP_NAME = { [0] = LocKey("Eastern Kingdoms"), [1] = LocKey("Kalimdor") }
+-- The names of a list of continent map ids as one text, "Eastern Kingdoms and Kalimdor", in the language in use.
+function T.MapNames(maps)
+  local out
+  for _, m in ipairs(maps) do
+    local name = MAP_NAME[m] and L[MAP_NAME[m]] or tostring(m)
+    out = out and string.format(L["%s and %s"], out, name) or name
+  end
+  return out or ""
+end
 local function assumedMaps(data, known, all)
   local seen, maps = {}, {}
   for id, n in pairs(data.nodes) do
@@ -319,15 +328,15 @@ end
 local HEARTHSTONE, ASTRAL_RECALL, RUNE_OF_TELEPORTATION = 6948, 556, 17031
 local TELEPORT_SECONDS = 15   -- the cast (10 s) and the loading screen
 local COOLDOWN_WAIT = 120     -- a ride still cooling down for longer than this is not offered
--- spell -> map, x, y (world yards, x north, y west), place name, whether it needs a Rune of Teleportation
+-- spell -> map, x, y (world yards, x north, y west), the spell's name (translated when shown), whether it needs a Rune of Teleportation
 local TELEPORTS = {
-  [3561] = { 0, -9003.5, 870.0, "Stormwind", true },
-  [3562] = { 0, -4613.6, -915.4, "Ironforge", true },
-  [3563] = { 0, 1773.5, 61.1, "Undercity", true },
-  [3565] = { 1, 9664.1, 2526.4, "Darnassus", true },
-  [3566] = { 1, -965.0, 283.4, "Thunder Bluff", true },
-  [3567] = { 1, 1469.9, -4221.5, "Orgrimmar", true },
-  [18960] = { 1, 7991.9, -2679.8, "Moonglade", false },
+  [3561] = { 0, -9003.5, 870.0, LocKey("Teleport: Stormwind"), true },
+  [3562] = { 0, -4613.6, -915.4, LocKey("Teleport: Ironforge"), true },
+  [3563] = { 0, 1773.5, 61.1, LocKey("Teleport: Undercity"), true },
+  [3565] = { 1, 9664.1, 2526.4, LocKey("Teleport: Darnassus"), true },
+  [3566] = { 1, -965.0, 283.4, LocKey("Teleport: Thunder Bluff"), true },
+  [3567] = { 1, 1469.9, -4221.5, LocKey("Teleport: Orgrimmar"), true },
+  [18960] = { 1, 7991.9, -2679.8, LocKey("Teleport: Moonglade"), false },
 }
 T.TELEPORTS = TELEPORTS
 
@@ -397,15 +406,15 @@ function T.Teleports()
   if (ghost and ghost("player")) or T.Disabled("teleport") then return out end
   local bind = T.Bind()
   if bind then
-    local left, name = itemLeft(HEARTHSTONE), "Hearthstone"
-    if not left then left, name = spellLeft(ASTRAL_RECALL), "Astral Recall" end
+    local left, name = itemLeft(HEARTHSTONE), LocKey("Hearthstone")
+    if not left then left, name = spellLeft(ASTRAL_RECALL), LocKey("Astral Recall") end
     if left and left <= COOLDOWN_WAIT then out[#out + 1] = { name = name, map = bind.map, x = bind.x, y = bind.y, seconds = left + TELEPORT_SECONDS } end
   end
   local runes = itemCount(RUNE_OF_TELEPORTATION)
   for spell, t in pairs(TELEPORTS) do
     local left = spellLeft(spell)
     if left and left <= COOLDOWN_WAIT and (not t[5] or runes == nil or runes > 0) then
-      out[#out + 1] = { name = "Teleport: " .. t[4], map = t[1], x = t[2], y = t[3], seconds = left + TELEPORT_SECONDS }
+      out[#out + 1] = { name = t[4], map = t[1], x = t[2], y = t[3], seconds = left + TELEPORT_SECONDS }
     end
   end
   table.sort(out, function(a, b) return a.name < b.name end)
@@ -567,9 +576,28 @@ function T.Plan(from, to, opts)
   return { ok = true, legs = out, seconds = total, speed = speed, faction = faction, assumed = assumed }
 end
 
-local function legName(v)
-  if v.kind == "start" then return "you" end
-  if v.kind == "goal" then return "the goal" end
+-- The texts of a leg, in English here: they are looked up in the L given to the function that builds the line. PLAIN stands in for L where another add-on
+-- reads the line (GrandNavigatorAPI), which gets it in English whatever language is chosen.
+local PLAIN = setmetatable({}, { __index = function(_, key) return key end })
+-- By kind of ride: its name, with the place it goes to, on arrival, the chat line and the line of the trip plan.
+local RIDE = {
+  flight = { name = LocKey("Flight"), to = LocKey("Flight to %s"), here = LocKey("Flight arrives here") },
+  portal = { name = LocKey("Portal"), to = LocKey("Portal to %s"), here = LocKey("Portal arrives here") },
+  teleport = { name = LocKey("Teleport"), to = LocKey("Teleport to %s"), here = LocKey("Teleport arrives here") },
+  boat = { name = LocKey("Boat"), to = LocKey("Boat to %s"), here = LocKey("Boat arrives here"), take = LocKey("take the boat at %s to %s (wait about %s, then ride %s)"),
+    plan = LocKey("boat%s %s -> %s: wait about %s, ride %s (loop %s)") },
+  zeppelin = { name = LocKey("Zeppelin"), to = LocKey("Zeppelin to %s"), here = LocKey("Zeppelin arrives here"), take = LocKey("take the zeppelin at %s to %s (wait about %s, then ride %s)"),
+    plan = LocKey("zeppelin%s %s -> %s: wait about %s, ride %s (loop %s)") },
+  tram = { name = LocKey("Tram"), to = LocKey("Tram to %s"), here = LocKey("Tram arrives here"), take = LocKey("take the tram at %s to %s (wait about %s, then ride %s)"),
+    plan = LocKey("tram%s %s -> %s: wait about %s, ride %s (loop %s)") },
+  lift = { name = LocKey("Lift"), to = LocKey("Lift to %s"), here = LocKey("Lift arrives here"), take = LocKey("take the lift at %s to %s (wait about %s, then ride %s)"),
+    plan = LocKey("lift%s %s -> %s: wait about %s, ride %s (loop %s)") },
+}
+
+-- A stop as a word in a line. The names of flight masters, docks and portals come from the transport data, which is in English.
+local function legName(v, L)
+  if v.kind == "start" then return L["you"] end
+  if v.kind == "goal" then return L["the goal"] end
   return v.name or v.kind
 end
 
@@ -599,35 +627,34 @@ local function playerDist(p)
 end
 
 local function legText(l, i, n, legs)
-  local from, to = legName(l.a), legName(l.b)
+  local from, to = legName(l.a, L), legName(l.b, L)
   local left = 0
   for q = i, n do left = left + (legs[q].seconds or 0) end
-  local head = string.format("Trip %d/%d (%s left): ", i, n, mmss(left))
-  if l.kind == "walk" then return head .. string.format("walk to %s (about %.0f yd, %s)", to, l.yards or 0, mmss(l.seconds or 0)) end
-  if l.kind == "flight" then return head .. string.format("fly from %s to %s (about %s): talk to the flight master", from, to, mmss(l.seconds or 0)) end
-  if l.kind == "portal" then return head .. string.format("take the portal at %s to %s", from, to) end
-  if l.kind == "teleport" then return head .. string.format("cast %s (about %s)", l.edge.name or "a teleport", mmss(l.seconds or 0)) end
-  return head .. string.format("take the %s at %s to %s (wait about %s, then ride %s)", l.kind, from, to, mmss(l.wait or 0), mmss(l.ride or ((l.seconds or 0) - (l.wait or 0))))
+  local text
+  if l.kind == "walk" then text = string.format(L["walk to %s (about %.0f yd, %s)"], to, l.yards or 0, mmss(l.seconds or 0))
+  elseif l.kind == "flight" then text = string.format(L["fly from %s to %s (about %s): talk to the flight master"], from, to, mmss(l.seconds or 0))
+  elseif l.kind == "portal" then text = string.format(L["take the portal at %s to %s"], from, to)
+  elseif l.kind == "teleport" then text = string.format(L["cast %s (about %s)"], L[l.edge.name or "a teleport"], mmss(l.seconds or 0))
+  else text = string.format(L[RIDE[l.kind].take], from, to, mmss(l.wait or 0), mmss(l.ride or ((l.seconds or 0) - (l.wait or 0)))) end
+  return string.format(L["Trip %d/%d (%s left): %s"], i, n, mmss(left), text)
 end
 
--- The one-line form for the status line under the bar: "2/5 12:30  Boat to Theramore".
+-- The one-line form for the status line under the bar: "2/5 12:30  Boat to Theramore". L is GN.L, or PLAIN for English.
 local function placeName(p) return ((p or "?"):gsub(",.*$", "")) end
-local function legShort(l, i, n, legs)
+local function legShort(l, i, n, legs, L)
   local left = 0
   for q = i, n do left = left + (legs[q].seconds or 0) end
-  local to = placeName(legName(l.b))
+  local to = placeName(legName(l.b, L))
   local what
-  if l.kind == "walk" then what = string.format("Walk to %s (%.0f yd)", to, l.yards or 0)
-  elseif l.kind == "flight" then what = "Fly to " .. to
-  elseif l.kind == "portal" then what = "Portal to " .. to
-  elseif l.kind == "teleport" then what = "Cast " .. (l.edge.name or "a teleport")
-  else what = (l.kind:sub(1, 1):upper() .. l.kind:sub(2)) .. " to " .. to end
+  if l.kind == "walk" then what = string.format(L["Walk to %s (%.0f yd)"], to, l.yards or 0)
+  elseif l.kind == "flight" then what = string.format(L["Fly to %s"], to)
+  elseif l.kind == "teleport" then what = string.format(L["Cast %s"], L[l.edge.name or "a teleport"])
+  else what = string.format(L[RIDE[l.kind].to], to) end
   return string.format("%d/%d  %s  %s", i, n, mmss(left), what)
 end
 
 -- Drawing the whole trip: rides as straight green lines with their duration, the walking legs after the first as searched routes (yellow, blue in water).
 local tripLayers = {}
-local KIND_NAME = { flight = "Flight", boat = "Boat", tram = "Tram", zeppelin = "Zeppelin", portal = "Portal", teleport = "Teleport" }
 local function clearTrip()
   local O = GN.Overlay
   for name in pairs(tripLayers) do if O then O.Clear(name) end end
@@ -645,8 +672,9 @@ local function drawTrip(legs, all, cb)
   cancelDraw()
   local tok = tripToken
   if not (O and O.Set) then return end
+  -- (label(L) makes the text at the far end: `label` in English, which the API hands out with the points, `shown` in the language in use)
   local function ride(name, from, to, label)
-    O.Set(name, { { x = from.x, y = from.y, z = from.z or 0, label = "" }, { x = to.x, y = to.y, z = to.z or 0, label = label } }, { map = from.map, color = O.GREEN, thick = 1.2, plain = true, dots = "ends", labels = true })
+    O.Set(name, { { x = from.x, y = from.y, z = from.z or 0, label = "" }, { x = to.x, y = to.y, z = to.z or 0, label = label(PLAIN), shown = label(L) } }, { map = from.map, color = O.GREEN, thick = 1.2, plain = true, dots = "ends", labels = true })
     tripLayers[name] = true
   end
   local i = 1
@@ -657,12 +685,12 @@ local function drawTrip(legs, all, cb)
       -- a way underground or into another zone and back out (the Deeprun Tram): one green line across the surface map, from the entrance to the far exit
       for j = i + 1, #legs do
         if legs[j].kind == "portal" and legs[j].b.map == l.a.map then
-          local secs, what = 0, "Portal"
+          local secs, kind = 0, "portal"
           for q = i, j do
             secs = secs + (legs[q].seconds or 0)
-            if legs[q].kind ~= "walk" and legs[q].kind ~= "portal" then what = KIND_NAME[legs[q].kind] or legs[q].kind end
+            if legs[q].kind ~= "walk" and legs[q].kind ~= "portal" then kind = legs[q].kind end
           end
-          ride("trip" .. i, l.a, legs[j].b, what .. " " .. mmss(secs))
+          ride("trip" .. i, l.a, legs[j].b, function(L) return L[RIDE[kind].name] .. " " .. mmss(secs) end)
           i, handled = j, true
           break
         end
@@ -670,12 +698,12 @@ local function drawTrip(legs, all, cb)
     end
     if not handled and l.kind ~= "walk" then
       if l.a.map == l.b.map and l.kind ~= "portal" then
-        ride("trip" .. i, l.a, l.b, (KIND_NAME[l.kind] or l.kind) .. " " .. mmss(l.seconds or 0))
+        ride("trip" .. i, l.a, l.b, function(L) return L[RIDE[l.kind].name] .. " " .. mmss(l.seconds or 0) end)
       elseif l.a.map ~= l.b.map then
         -- across continents: a marked stop on each map
-        local what = KIND_NAME[l.kind] or l.kind
-        ride("trip" .. i, l.a, l.a, what .. " to " .. tostring(l.b.name or "another map") .. " " .. mmss(l.seconds or 0))
-        ride("trip" .. i .. "b", l.b, l.b, what .. " arrives here")
+        local words = RIDE[l.kind]
+        ride("trip" .. i, l.a, l.a, function(L) return string.format(L[words.to], tostring(l.b.name or L["another map"])) .. " " .. mmss(l.seconds or 0) end)
+        ride("trip" .. i .. "b", l.b, l.b, function(L) return L[words.here] end)
       end
     end
     i = i + 1
@@ -759,13 +787,14 @@ local function advance()
     clearTrip()
     GN.Print("trip: arrived")
     follow = nil
-    if GN.Nav and GN.Nav.Status then GN.Nav.Status("done", "Trip finished", 6) end
+    if GN.Nav and GN.Nav.Status then GN.Nav.Status("done", L["Trip finished"], 6) end
     return
   end
   local text = legText(l, follow.i, #follow.legs, follow.legs)
-  follow.text = legShort(l, follow.i, #follow.legs, follow.legs) -- the status line under the bar; chat gets the long line
+  follow.text = legShort(l, follow.i, #follow.legs, follow.legs, PLAIN) -- what the API gives
+  follow.shown = legShort(l, follow.i, #follow.legs, follow.legs, L) -- the status line under the bar; chat gets the long line
   GN.Print(text)
-  if GN.Nav and GN.Nav.Status then GN.Nav.Status("info", follow.text, 1800) end
+  if GN.Nav and GN.Nav.Status then GN.Nav.Status("info", follow.shown, 1800) end
   if l.kind == "walk" and GN.Nav and GN.Nav.GoTo then
     GN.Nav.GoTo(l.b.map, l.b.x, l.b.y, l.b.z, "trip")
   elseif GN.Nav and GN.Nav.Stop and GN.Nav.dest then
@@ -795,7 +824,13 @@ end
 
 function T.Following() return follow end
 -- The line for the leg being followed (with the time left in the whole trip); the status line shows it whenever nothing else is being reported.
-function T.StatusText() return follow and follow.text end
+function T.StatusText() return follow and follow.shown end
+GN.OnLocaleChange(function()
+  local l = follow and follow.legs[follow.i]
+  if not l then return end
+  follow.shown = legShort(l, follow.i, #follow.legs, follow.legs, L)
+  if GN.Nav and GN.Nav.Status then GN.Nav.Status("info", follow.shown, 1800) end
+end)
 
 if CreateFrame then
   local acc = 0
@@ -816,16 +851,16 @@ function T.Describe(trip)
   for i, l in ipairs(trip.legs) do
     local s
     if l.kind == "walk" then
-      s = string.format("walk %.0f yd%s (%s) to %s", l.yards or 0, l.estimate and " est." or "", mmss(l.seconds), legName(l.b))
+      s = string.format(l.estimate and L["walk %.0f yd est. (%s) to %s"] or L["walk %.0f yd (%s) to %s"], l.yards or 0, mmss(l.seconds), legName(l.b, L))
     elseif l.kind == "flight" then
-      s = string.format("fly %s -> %s (%s)", legName(l.a), legName(l.b), mmss(l.seconds))
+      s = string.format(L["fly %s -> %s (%s)"], legName(l.a, L), legName(l.b, L), mmss(l.seconds))
     elseif l.kind == "portal" then
-      s = string.format("take the %s (%s)", legName(l.a), mmss(l.seconds))
+      s = string.format(L["take the %s (%s)"], legName(l.a, L), mmss(l.seconds))
     elseif l.kind == "teleport" then
-      s = string.format("cast %s (%s)", l.edge.name or "a teleport", mmss(l.seconds))
+      s = string.format(L["cast %s (%s)"], L[l.edge.name or "a teleport"], mmss(l.seconds))
     else
       local site = (l.edge.site and l.edge.site ~= "") and (" " .. l.edge.site) or ""
-      s = string.format("%s%s %s -> %s: wait about %s, ride %s (loop %s)", l.edge.kind, site, legName(l.a), legName(l.b), mmss(l.edge.wait), mmss(l.edge.ride), mmss(l.edge.period))
+      s = string.format(L[RIDE[l.kind].plan], site, legName(l.a, L), legName(l.b, L), mmss(l.edge.wait), mmss(l.edge.ride), mmss(l.edge.period))
     end
     lines[#lines + 1] = i .. ". " .. s
   end
@@ -929,13 +964,13 @@ if CreateFrame then
         local n = 0
         for _ in pairs(T.Known()) do n = n + 1 end
         local chat = GN.Global("DEFAULT_CHAT_FRAME")
-        if n > 0 and chat then chat:AddMessage("|cff66ccffGN:|r |cff40e660" .. n .. " Flight masters available for routing.|r") end
+        if n > 0 and chat then chat:AddMessage("|cff66ccffGN:|r |cff40e660" .. string.format(L["%d Flight masters available for routing."], n) .. "|r") end
         local data = T.data
         local ts = GN.DB().taxiSeen or {}
         if data and chat then
           local missing = {}
-          for _, m in ipairs({ 0, 1 }) do if not ts[m] then missing[#missing + 1] = MAP_NAME[m] or tostring(m) end end
-          if #missing > 0 then chat:AddMessage("|cff66ccffGN:|r Flight masters on " .. table.concat(missing, " and ") .. " are assumed available until you open a flight map there.") end
+          for _, m in ipairs({ 0, 1 }) do if not ts[m] then missing[#missing + 1] = m end end
+          if #missing > 0 then chat:AddMessage("|cff66ccffGN:|r " .. string.format(L["Flight masters on %s are assumed available until you open a flight map there."], T.MapNames(missing))) end
         end
       end
     end)

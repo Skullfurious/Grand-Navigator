@@ -5,6 +5,7 @@
 -- The minimap's own right-click (the tracking menu) is closed when this one opens; the options page has a switch to leave the minimap alone.
 
 local GN = GrandNavigator
+local L = GN.L
 local Menu = {}
 GN.Menu = Menu
 
@@ -45,17 +46,17 @@ function Menu.Button() return minimapBtn end
 function Menu.Entries()
   local A = GN.Arrow
   local out = { { kind = "title", text = "Grand Navigator " .. tostring(GN.version or "") } }
-  if A then out[#out + 1] = { kind = "check", text = "Show the arrow", get = function() return A.On() end, set = function() A.SetOn(not A.On()) end } end
+  if A then out[#out + 1] = { kind = "check", text = L["Show the arrow"], get = function() return A.On() end, set = function() A.SetOn(not A.On()) end } end
   -- Checked (default) = arrow is locked in place; uncheck to drag & reposition it.
-  if A then out[#out + 1] = { kind = "check", text = "Lock arrow", get = function() return not A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end } end
-  out[#out + 1] = { kind = "check", text = "Silent mode", get = function() return GN.SilentOn() end, set = function() GN.SetSilent(not GN.SilentOn()) end }
-  out[#out + 1] = { kind = "button", text = "Options...", fn = function() if GN.Options then GN.Options.Open() end end }
+  if A then out[#out + 1] = { kind = "check", text = L["Lock arrow"], get = function() return not A.Unlocked() end, set = function() A.Unlock(not A.Unlocked()) end } end
+  out[#out + 1] = { kind = "check", text = L["Silent mode"], get = function() return GN.SilentOn() end, set = function() GN.SetSilent(not GN.SilentOn()) end }
+  out[#out + 1] = { kind = "button", text = L["Options..."], fn = function() if GN.Options then GN.Options.Open() end end }
   out[#out + 1] = { kind = "divider" }
-  out[#out + 1] = { kind = "button", text = "Route info", fn = function() cmd("info") end }
-  out[#out + 1] = { kind = "button", text = "Status", fn = function() cmd("status") end }
-  out[#out + 1] = { kind = "button", text = "Tests", fn = function() cmd("test") end }
+  out[#out + 1] = { kind = "button", text = L["Route info"], fn = function() cmd("info") end }
+  out[#out + 1] = { kind = "button", text = L["Status"], fn = function() cmd("status") end }
+  out[#out + 1] = { kind = "button", text = L["Tests"], fn = function() cmd("test") end }
   out[#out + 1] = { kind = "divider" }
-  out[#out + 1] = { kind = "button", text = "Reset all routes", fn = function() GN.Reset() end }
+  out[#out + 1] = { kind = "button", text = L["Reset all routes"], fn = function() GN.Reset() end }
   return out
 end
 
@@ -212,9 +213,9 @@ local function buildMinimapButton()
     if not GameTooltip then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Grand Navigator", 1, 1, 1)
-    GameTooltip:AddLine("Left-click: Open Options", 0.85, 0.85, 0.85)
-    GameTooltip:AddLine("Right-click: Quick Menu", 0.85, 0.85, 0.85)
-    GameTooltip:AddLine("Drag: Move around minimap", 0.65, 0.65, 0.65)
+    GameTooltip:AddLine(L["Left-click: Open Options"], 0.85, 0.85, 0.85)
+    GameTooltip:AddLine(L["Right-click: Quick Menu"], 0.85, 0.85, 0.85)
+    GameTooltip:AddLine(L["Drag: Move around minimap"], 0.65, 0.65, 0.65)
     GameTooltip:Show()
   end))
   b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)

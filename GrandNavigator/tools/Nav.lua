@@ -2,6 +2,7 @@
 -- is drawn and kept up to date while you walk. It stops when you arrive or on /gn stop. The waypoint path (Test.lua) is separate and unaffected.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local API, Overlay = GN.API, GN.Overlay
 local sqrt, abs, floor, min, max = math.sqrt, math.abs, math.floor, math.min, math.max
 local format = string.format
@@ -139,7 +140,7 @@ local function statusUpdate()
   local now = GetTime()
   if status.state == "calc" then
     if now - status.t0 < 0.5 then return f:Hide() end
-    f.text:SetText(format("Calculating route... %.1f s", now - status.t0))
+    f.text:SetText(format(L["Calculating route... %.1f s"], now - status.t0))
     f.text:SetTextColor(1, 0.75, 0.2)
     place(f)
     f:Show()
@@ -186,11 +187,12 @@ function Nav.Status(state, text, seconds)
 end
 
 local lastMsg, lastMsgT = nil, 0
-local function say(...)
-  local m = string.format(...)
+-- A chat line about the route; fmt is given in English and translated here.
+local function say(fmt, ...)
+  local m = select("#", ...) > 0 and format(L[fmt], ...) or L[fmt]
   if m == lastMsg and GetTime() - lastMsgT < 60 then return end -- the same line twice in a minute is noise
   lastMsg, lastMsgT = m, GetTime()
-  P("%s", m)
+  P(m)
 end
 
 -- A search that has not come back in WATCH seconds (a repair 8, a trip 60, a route 90) is dropped; planSince/planKind are set where planning starts.
@@ -216,9 +218,12 @@ function Nav.Quick(d, map, px, py, tok)
     GN.lastRoute = q
     Overlay.Set("route", q.points, { map = map, dots = "ends", thick = 1.2, plain = true })
     GN.API.Fire("route", GN.API.Current())
-    Nav.Status("info", format("Showing the first %.0f yd while the rest of the route is worked out", q.length), 60)
+    Nav.Status("info", format(L["Showing the first %.0f yd while the rest of the route is worked out"], q.length), 60)
   end)
 end
+
+-- The status line for a finished search, by route style.
+local READY = { fastest = LocKey("Route ready: %.0f yd (%.1f s), fastest style"), balanced = LocKey("Route ready: %.0f yd (%.1f s), balanced style") }
 
 local function plan(first)
   local d = Nav.dest
@@ -227,7 +232,7 @@ local function plan(first)
   if isCarried() and d.src ~= "trip" then
     if first then
       d.waitLand = true -- planned as soon as the player is set down
-      Nav.Status("info", "Waiting until you are off the boat or flight path to plan the route", 600)
+      Nav.Status("info", L["Waiting until you are off the boat or flight path to plan the route"], 600)
     end
     return
   end
@@ -337,9 +342,9 @@ local function plan(first)
     local kept = not first and not res.ok and GN.lastRoute and GN.lastRoute.ok and GN.lastRoute.points and #GN.lastRoute.points > 1
       and GN.lastRoute.goalKey == d.map .. ":" .. d.x .. ":" .. d.y and (d.misses or 0) < 6
     if res.ok then
-      if first or took > 0.5 then Nav.Status("done", format("Route ready: %.0f yd (%.1f s), %s style", res.length, took, GN.Search.StyleName(o1.style))) else Nav.Status(nil) end
+      if first or took > 0.5 then Nav.Status("done", format(L[READY[GN.Search.StyleName(o1.style)]], res.length, took)) else Nav.Status(nil) end
     elseif not kept then
-      Nav.Status("fail", format("No walking route (%s) after %.1f s", tostring(res.reason), took))
+      Nav.Status("fail", format(L["No walking route (%s) after %.1f s"], tostring(res.reason), took))
     end
     if not res.ok then
       local fx, fy = select(2, GN.PlayerWorld())
@@ -385,21 +390,21 @@ local function plan(first)
       GN.lastRoute = res
       GN.API.Fire("route", GN.API.Current())
       if first then
-        P("route: %.0f yd, %d points, %s style%s", res.length, #res.points, GN.StyleTag(), res.audit and res.audit.off > 0 and format(" (audit: %d of %d samples off the mesh)", res.audit.off, res.audit.samples) or "")
+        P("route: %.0f yd, %d points, %s style%s", res.length, #res.points, GN.StyleTag(), res.audit and res.audit.off > 0 and format(L[" (audit: %d of %d samples off the mesh)"], res.audit.off, res.audit.samples) or "")
       end
       if res.steepRisk then
-        Nav.Status("warn", "No route over walkable ground was found; this one climbs steep ground that may not be walkable")
+        Nav.Status("warn", L["No route over walkable ground was found; this one climbs steep ground that may not be walkable"])
         say("route to map %s: no route without a steep climb; the route drawn climbs steep ground and may not be walkable", GN.Zone(d.map, d.x, d.y) or "?")
       end
       if res.shore and res.shore > 3 and not (res.partial and res.partial > 3) then
         d.nearest = true -- the goal is in water: the route ends on the shore above it, and arriving there ends the route
-        Nav.Status("fail", format("The spot is in the water; the route ends on the shore %.0f yd from it", res.shore))
+        Nav.Status("fail", format(L["The spot is in the water; the route ends on the shore %.0f yd from it"], res.shore))
         say("route to map %s: the spot is in the water - routing to the shore %.0f yd from it instead of swimming round", GN.Zone(d.map, d.x, d.y) or "?", res.shore)
       end
       if res.partial and res.partial > 3 then
         d.nearest = true -- later plans for this pin end at the closest spot too, and arriving there ends the route
         -- the pin is on ground the walker cannot reach: the route ends at the closest spot that can be reached
-        Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", res.partial))
+        Nav.Status("fail", format(L["The pin cannot be reached on foot; the route ends %.0f yd short of it"], res.partial))
         say("route to map %s: the pin cannot be reached on foot - routing to the closest walkable spot instead, %.0f yd short of the pin", GN.Zone(d.map, d.x, d.y) or "?", res.partial)
       end
     else
@@ -407,12 +412,12 @@ local function plan(first)
       Overlay.Clear("route")
       GN.lastRoute = nil
       if first then
-        local base = format("route to map %s: none (%s)", GN.Zone(d.map, d.x, d.y) or "?", d.reason)
-        if dist < 400 then base = base .. format(" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh treats very steep slopes as down-only)", dist) end
-        if dist > 3000 and d.reason == "limit" then base = base .. " - gave up: too long to search on foot, or the mesh does not join the two spots"
-        elseif dist >= 400 and d.reason == "limit" then base = base .. " - no walkable way found: the spot is probably cut off (water, steep ground or a closed area)" end
+        local base = format(L["route to map %s: none (%s)"], GN.Zone(d.map, d.x, d.y) or "?", d.reason)
+        if dist < 400 then base = base .. format(L[" - only %.0f yd away, so the spot is probably on ground too steep to walk up (the mesh treats very steep slopes as down-only)"], dist) end
+        if dist > 3000 and d.reason == "limit" then base = base .. L[" - gave up: too long to search on foot, or the mesh does not join the two spots"]
+        elseif dist >= 400 and d.reason == "limit" then base = base .. L[" - no walkable way found: the spot is probably cut off (water, steep ground or a closed area)"] end
         if dist > 1500 and d.src ~= "trip" and GN.Transport and GN.Transport.Has and GN.Transport.Has() then
-          say("%s", base)
+          say(base)
           return GN.Transport.Suggest({ map = d.map, x = px, y = py }, { map = d.map, x = d.x, y = d.y })
         end
         -- the pin is on ground the walker cannot reach: go to the closest spot that can be reached, and say how far short it ends
@@ -428,14 +433,14 @@ local function plan(first)
               r3.base, r3.goalKey = r3.points, d.map .. ":" .. d.x .. ":" .. d.y
               Overlay.Set("route", r3.points, { map = r3.map, dots = "ends", thick = 1.2, plain = true })
               GN.API.Fire("route", GN.API.Current())
-              Nav.Status("fail", format("The pin cannot be reached on foot; the route ends %.0f yd short of it", r3.partial))
+              Nav.Status("fail", format(L["The pin cannot be reached on foot; the route ends %.0f yd short of it"], r3.partial))
               say("%s - routing to the closest walkable spot instead, %.0f yd short of the pin", base, r3.partial)
             else
-              say("%s", base)
+              say(base)
             end
           end)
         end
-        if opts(false).cliffs then return say("%s", base) end
+        if opts(false).cliffs then return say(base) end
         -- one more try with cliff polygons allowed, so the message says whether the cliff filter is what blocks it
         local o = opts(false)
         o.cliffs = true
@@ -902,6 +907,12 @@ local function polish(route, base, bi, map)
   end)
 end
 
+-- The chat line for a search the watch stopped, by kind.
+local STOPPED = {
+  repair = LocKey("autopath: the repair search ran %.0f s without an answer and was stopped"), trip = LocKey("autopath: the trip search ran %.0f s without an answer and was stopped"),
+  route = LocKey("autopath: the route search ran %.0f s without an answer and was stopped"),
+}
+
 function Nav.Install()
   if Nav.frame or not CreateFrame then return end
   Nav.frame = CreateFrame("Frame")
@@ -924,7 +935,7 @@ function Nav.Install()
     if planning and jb and jb.cpu and jb.cpu > planCpu then planCpu, planAlive = jb.cpu, GetTime() end
     if planning and planKind and (GetTime() - math.max(planSince, planAlive) > WATCH[planKind] or GetTime() - planSince > 900) then
       local kind = planKind
-      P("autopath: the %s search ran %.0f s without an answer and was stopped", kind, GetTime() - planSince)
+      P(STOPPED[kind] or STOPPED.route, GetTime() - planSince)
       GN.Log("nav", { event = "watchdog", kind = kind, secs = floor(GetTime() - planSince) })
       if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
       Nav.planToken = (Nav.planToken or 0) + 1
@@ -933,7 +944,7 @@ function Nav.Install()
       if kind == "repair" then offTicks = 0; offSince = nil; acc = 0; return plan(false) end
       d.failed, d.reason = true, "timeout"
       lastPlan, lastX, lastY = GetTime(), select(2, GN.PlayerWorld()) or 0, select(3, GN.PlayerWorld()) or 0
-      Nav.Status("fail", "The route search took too long and was stopped; it will try again after you move on")
+      Nav.Status("fail", L["The route search took too long and was stopped; it will try again after you move on"])
       return
     end
     acc = acc + dt
@@ -1080,7 +1091,8 @@ GN.On("USER_WAYPOINT_UPDATED", function()
         if okM and mp then rec.menethilU, rec.menethilV = floor(mp.x * 10000) / 100, floor(mp.y * 10000) / 100 end
       end
       GN.Log("pin", rec)
-      P("pin on %s %s,%s (%s) -> world %d, %d", tostring(rec.mapName), tostring(rec.mu), tostring(rec.mv), tostring(rec.under or "?"), rec.x, rec.y)
+      local line = "pin on %s %s,%s (%s) -> world %d, %d" -- (for the author, so it has no translation)
+      P(line, tostring(rec.mapName), tostring(rec.mu), tostring(rec.mv), tostring(rec.under or "?"), rec.x, rec.y)
     end
     Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
   elseif Nav.dest and (Nav.dest.src == "pin" or Nav.fromPin) then

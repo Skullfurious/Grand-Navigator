@@ -10,6 +10,7 @@
 -- ends it until the quest changes or you focus another.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Nav, QDB = GN.Nav, GN.QDB
 local sqrt, floor = math.sqrt, math.floor
 local P = function(...) GN.Print(...) end
@@ -167,12 +168,15 @@ function Quest.Points(id, isComplete)
   return points, name
 end
 
+-- Where a place came from, in words for chat (English here, translated when it is said).
+local FOUND = { objective = LocKey("Questie objective"), area = LocKey("Questie area"), ["turn in"] = LocKey("Questie turn in") }
+
 function Quest.FromQuestie(id, isComplete, map, px, py)
-  if not (QDB and QDB.Fit()) then return nil, "no Questie data" end
+  if not (QDB and QDB.Fit()) then return nil, L["no Questie data"] end
   local points, name = Quest.Points(id, isComplete)
-  if #points == 0 then return nil, "Questie has no place for it" end
+  if #points == 0 then return nil, L["Questie has no place for it"] end
   local p = Quest.Nearest(points, map, px, py)
-  return { map = p.map, x = p.x, y = p.y, how = "Questie " .. tostring(name) }
+  return { map = p.map, x = p.x, y = p.y, how = FOUND[name] or "Questie" }
 end
 
 -- A place from the client ---------------------------------------------------------------------------------------------------------------------
@@ -213,10 +217,10 @@ function Quest.FromClient(id, isComplete)
   end
   -- as the client's own quest pins: a waypoint (a door, a zone edge) leads while the quest is open; a finished quest prefers its turn-in pin
   local at = (waypoint and (not isComplete or not destination)) and waypoint or destination or start
-  if not at then return nil, "the client has no place for it" end
+  if not at then return nil, L["the client has no place for it"] end
   local map, x, y = GN.World(at.ui, at.x, at.y)
-  if not (map and GN.GoodXY(x, y)) then return nil, "the client has no world position for it" end
-  return { map = map, x = x, y = y, how = waypoint and at == waypoint and "client waypoint" or "client pin" }
+  if not (map and GN.GoodXY(x, y)) then return nil, L["the client has no world position for it"] end
+  return { map = map, x = x, y = y, how = waypoint and at == waypoint and LocKey("client waypoint") or LocKey("client pin") }
 end
 
 -- Resolves where a quest goes: { map, x, y, title, how } or nil and a reason.
@@ -227,7 +231,8 @@ function Quest.Resolve(id, source)
   local pt, why
   if source ~= "questie" then pt, why = Quest.FromClient(id, isComplete) end
   if not pt and source ~= "native" then pt, why = Quest.FromQuestie(id, isComplete, map, px or 0, py or 0) end
-  if not pt then return nil, why or "no place" end
+  if not pt then return nil, why or L["no place"] end
+  -- (saved with the destination and read by the beacon, so it is kept in English; Goals.ShownTitle translates it)
   pt.title = title(id) and (isComplete and (title(id) .. " (turn in)") or title(id)) or ("quest " .. id)
   return pt
 end
@@ -242,7 +247,7 @@ function Quest.Go(id, force)
   local pt, why = Quest.Resolve(id)
   if not pt then return false, why end
   local ok, err = Nav.GoTo(pt.map, pt.x, pt.y, nil, "quest")
-  if not ok then return false, "cannot route there: " .. tostring(err) end
+  if not ok then return false, string.format(L["cannot route there: %s"], tostring(err)) end
   if Nav.dest then Nav.dest.questID = id end
   if GN.Goals and GN.Goals.Decorate then GN.Goals.Decorate(pt.title, Quest.ARRIVE) end
   st.id, st.key, st.running, st.suppress = id, Quest.State(id), true, nil
@@ -287,7 +292,7 @@ function Quest.Step()
   local pt, why = Quest.Resolve(id)
   if not pt then
     st.retryAt = now + Quest.RETRY
-    if st.said ~= id then st.said = id; P("quest: no place for %s: %s", title(id) or ("quest " .. id), tostring(why)) end
+    if st.said ~= id then st.said = id; P("quest: no place for %s: %s", title(id) or string.format(L["quest %s"], id), tostring(why)) end
     return
   end
   if st.running and d and d.map == pt.map and (d.x - pt.x) ^ 2 + (d.y - pt.y) ^ 2 <= Quest.SAME_SPOT ^ 2 then
@@ -300,7 +305,7 @@ function Quest.Step()
   if Nav.dest then Nav.dest.questID = id end
   if GN.Goals and GN.Goals.Decorate then GN.Goals.Decorate(pt.title, Quest.ARRIVE) end
   st.id, st.key, st.running, st.said = id, key, true, nil
-  P("quest: routing to %s (%s; /gn stop to cancel, /gn quest off to stop this)", pt.title, pt.how)
+  P("quest: routing to %s (%s; /gn stop to cancel, /gn quest off to stop this)", GN.Goals.ShownTitle(pt.title), L[pt.how])
 end
 
 local acc = 0

@@ -86,10 +86,11 @@ A setting equal to its default is removed from the file.
 | `arrowShape`, `arrowSize`, `arrowLabel`, `arrowDim`, `arrowSmooth`, `partyArrows`, `partyArrowScale` | the options page | Shape (default `classic`), defaults not saved; Size in pixels (default 44); `false` when the distance label, the dimming, the smoothing of route changes or the party arrows are off; the party arrows' size name (default `medium`, not saved). |
 | `arrowLog` (in the saved variables, not an option) | `/gn info` | The last 40 changes of the arrow's state as text lines. |
 | `minimapMenu`, `minimapAngle` | the options page, minimap button | `false` when the minimap button is hidden; saved angle in radians around the minimap rim after dragging. |
+| `language` | the options page | The language of the addon's own texts as a locale code (`frFR`); absent follows the client. `GrandNavigatorAPI` answers in English whatever is chosen. |
 | `silent` | `/gn silent`, the options page, the menu | `true` when routine chat output is silenced. |
 | `avoidEnemies` | `/gn avoid`, the options page | `false` when opposing-faction town avoidance is turned off (on by default). |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
-| `findTheme` | search box | Theme picked for the search box (`opts.findTheme`); absent follows Grand Compass HUD. |
+| `findTheme` | search box | Theme picked for the search box (`opts.findTheme`); absent follows what Grand Compass HUD shows. `opts.themeLink` holds the switch that keeps all Grand addons on one theme, `opts.themeCache` a copy of a picked saved theme. |
 | `findKeySets` | search box | Binding sets that already had the Ctrl+Space default handled (`opts.findKeySets`). |
 | `entrance` | corpse route | `GrandNavigatorDB.entrance`: the last spot outside before an instance, the way back after dying in it. |
 | `diedInside` | corpse route | `GrandNavigatorDB.diedInside`: set when the last death was inside an instance. |

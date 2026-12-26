@@ -3,6 +3,7 @@
 
 GrandNavigator = GrandNavigator or {}
 local GN = GrandNavigator
+local L = GN.L
 GN.version = "1.2.0"
 GN.API_VERSION = 1
 GN.Mesh, GN.Anchors, GN.Floor, GN.Search, GN.Audit, GN.Overlay = {}, {}, {}, {}, {}, {}
@@ -36,16 +37,19 @@ function GN.SetSilent(on)
   return GN.SilentOn()
 end
 
--- Always writes a line to chat (used for explicit user queries such as /gn help, /gn status, /gn silent).
+-- Always writes a line to chat (used for explicit user queries such as /gn help, /gn status, /gn silent). fmt is given in English and translated here (GN.L);
+-- words put in through the arguments are translated by the caller.
 function GN.Say(fmt, ...)
+  fmt = L[fmt]
   local text = select("#", ...) > 0 and format(fmt, ...) or fmt
   if GN.Debug and GN.Debug.on then GN.Debug.Add("print", (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
   local chat = GN.Global("DEFAULT_CHAT_FRAME")
   if chat then chat:AddMessage("|cff66ccffGN:|r " .. text) else print("GN: " .. text) end
 end
 
--- Routine addon chat message; suppressed when Silent Mode is on (still recorded when /gn debug is active).
+-- Routine addon chat message; suppressed when Silent Mode is on (still recorded when /gn debug is active). fmt is translated here, as in GN.Say.
 function GN.Print(fmt, ...)
+  fmt = L[fmt]
   local text = select("#", ...) > 0 and format(fmt, ...) or fmt
   if GN.Debug and GN.Debug.on then GN.Debug.Add("print", (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
   if GN.SilentOn() then return end
@@ -543,7 +547,7 @@ function GN.Zone(map, x, y)
   if not (ok2 and type(u) == "number" and type(v) == "number") then return nil end
   return string.format("%.1f, %.1f", u * 100, v * 100)
 end
-function GN.ZoneTag(map, x, y) local z = GN.Zone(map, x, y); return z and (" (map " .. z .. ")") or "" end
+function GN.ZoneTag(map, x, y) local z = GN.Zone(map, x, y); return z and format(L[" (map %s)"], z) or "" end
 
 -- The player's world position: map, x, y (nil when the client cannot place the player).
 function GN.PlayerWorld()
@@ -687,5 +691,5 @@ local function scrubSaved()
   if n > 0 then GN.scrubbed = (GN.scrubbed or 0) + n end
 end
 GN.ScrubSaved = scrubSaved
-GN.On("ADDON_LOADED", function(_, name) if name == "GrandNavigator" then scrubSaved(); GN.DB() end end)
+GN.On("ADDON_LOADED", function(_, name) if name == "GrandNavigator" then scrubSaved(); GN.DB(); GN.ApplyLocale() end end)
 GN.On("PLAYER_LOGOUT", scrubSaved)

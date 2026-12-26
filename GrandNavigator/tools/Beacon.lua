@@ -3,6 +3,7 @@
 --   /gn beacon [on|off|hud on|off|radius N|alpha N]
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Nav, Arrow = GN.Nav, GN.Arrow
 local sqrt, sin, cos, abs, min, max, floor = math.sqrt, math.sin, math.cos, math.abs, math.min, math.max, math.floor
 local format = string.format
@@ -51,7 +52,7 @@ function Beacon.Radius()
 end
 function Beacon.SetRadius(v)
   v = tonumber(v)
-  if not (v and GN.Finite(v)) then return false, "not a number" end
+  if not (v and GN.Finite(v)) then return false, LocKey("not a number") end
   v = clamp(floor(v + 0.5), Beacon.RADIUS_MIN, Beacon.RADIUS_MAX)
   GN.DB().opts.beaconRadius = v ~= Beacon.RADIUS_DEFAULT and v or nil
   return true, v
@@ -64,7 +65,7 @@ function Beacon.Alpha()
 end
 function Beacon.SetAlpha(v)
   v = tonumber(v)
-  if not (v and GN.Finite(v)) then return false, "not a number" end
+  if not (v and GN.Finite(v)) then return false, LocKey("not a number") end
   v = clamp(floor(v * 100 + 0.5) / 100, 0.1, 1)
   GN.DB().opts.beaconAlpha = abs(v - Beacon.ALPHA_DEFAULT) > 0.005 and v or nil
   return true, v
@@ -167,7 +168,7 @@ local curRel, curA, curIdx
 local aimX, aimY -- the smoothed aim point
 
 local function formatDist(d)
-  return d >= 1000 and format("%.1fk yd", d / 1000) or format("%d yd", floor(d + 0.5))
+  return d >= 1000 and format(L["%.1fk yd"], d / 1000) or format(L["%d yd"], floor(d + 0.5))
 end
 
 -- Builds the chevron and its distance line on first use. Returns the frame, or nil outside the game.

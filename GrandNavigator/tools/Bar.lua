@@ -3,6 +3,7 @@
 -- Buttons that are switches light up while they are on; Debug pulses red while recording.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Bar = {}
 GN.Bar = Bar
 local Test, Overlay, Floor, Debug, Rec = GN.Test, GN.Overlay, GN.Floor, GN.Debug, GN.Rec
@@ -17,52 +18,52 @@ local COLORS = {
 local P = function(...) GN.Print(...) end
 local function cmd(line) GN.Cmd(line) end
 
--- Button definitions: label, group, width, tip = { title, text, command, right = "what a right-click does" }, click(btn, mouse), lit() ------
+-- Button definitions (texts in English, translated when shown): label, group, width, tip = { title, text, command, right = "what a right-click does" }, click(btn, mouse), lit() ------
 local DEFS = {
-  { id = "info", label = "Route info", group = "debug", w = 72,
-    tip = { "Route info", "Opens a compact route snapshot (position, floor, mesh under you, active route local window, recent searches) ready to copy. Full data is also saved in GrandNavigatorDB.bad.", "/gn info [note]" },
+  { id = "info", label = LocKey("Route info"), group = "debug", w = 72,
+    tip = { LocKey("Route info"), LocKey("Opens a compact route snapshot (position, floor, mesh under you, active route local window, recent searches) ready to copy. Full data is also saved in GrandNavigatorDB.bad."), "/gn info [note]" },
     click = function() cmd("info") end },
-  { id = "status", label = "Status", group = "debug", w = 48,
-    tip = { "Status", "Prints what is loaded (map data, shortcut table, transport data), the destination, the trip being followed and the last trip checks and searches. The same lines open every route info report.", "/gn status" },
+  { id = "status", label = LocKey("Status"), group = "debug", w = 48,
+    tip = { LocKey("Status"), LocKey("Prints what is loaded (map data, shortcut table, transport data), the destination, the trip being followed and the last trip checks and searches. The same lines open every route info report."), "/gn status" },
     click = function() cmd("status") end },
-  { id = "auto", label = "Tests", group = "debug", w = 44,
-    tip = { "Tests", "Runs the unified fast in-game test suite (core regression + edge cases) and opens a compact copyable report (counts + FAIL/WARN only). Stand still while it runs. Right-click runs every test across all groups.", "/gn test [all | verbose | list | group | words]", right = "Run all tests" },
+  { id = "auto", label = LocKey("Tests"), group = "debug", w = 44,
+    tip = { LocKey("Tests"), LocKey("Runs the unified fast in-game test suite (core regression + edge cases) and opens a compact copyable report (counts + FAIL/WARN only). Stand still while it runs. Right-click runs every test across all groups."), "/gn test [all | verbose | list | group | words]", right = LocKey("Run all tests") },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "test all" or "test") end },
-  { id = "switches", label = "Switches", group = "debug", w = 58,
-    tip = { "Trip switches", "Shows or hides the test switches that stop the trip planner from using flight paths, zeppelins, boats or the Deeprun Tram. The button lights up while the switches are shown or while any of them is on.", "(no command)" },
+  { id = "switches", label = LocKey("Switches"), group = "debug", w = 58,
+    tip = { LocKey("Trip switches"), LocKey("Shows or hides the test switches that stop the trip planner from using flight paths, zeppelins, boats or the Deeprun Tram. The button lights up while the switches are shown or while any of them is on."), LocKey("(no command)") },
     click = function() Bar.expanded = not Bar.expanded; Bar.Layout() end,
     lit = function()
       local T = GN.Transport
       return Bar.expanded or (T and (T.Disabled("flight") or T.Disabled("zeppelin") or T.Disabled("boat") or T.Disabled("tram"))) or false
     end },
-  { id = "noflight", label = "No flights", group = "debug", w = 64, sub = true,
-    tip = { "Disable flight paths", "Stops the trip planner from using flight paths. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn noflight" },
-    click = function() local off = GN.Transport.Toggle("flight"); P("Disable flight paths: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
+  { id = "noflight", label = LocKey("No flights"), group = "debug", w = 64, sub = true,
+    tip = { LocKey("Disable flight paths"), LocKey("Stops the trip planner from using flight paths. Test switch: it only changes what the trip planner may use. Press again to allow it."), "/gn noflight" },
+    click = function() local off = GN.Transport.Toggle("flight"); P(off and "Disable flight paths: OFF, the planner will not use them" or "Disable flight paths: allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("flight") end },
-  { id = "nozeppelin", label = "No zeppelins", group = "debug", w = 76, sub = true,
-    tip = { "Disable zeppelins", "Stops the trip planner from using zeppelins. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn nozeppelin" },
-    click = function() local off = GN.Transport.Toggle("zeppelin"); P("Disable zeppelins: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
+  { id = "nozeppelin", label = LocKey("No zeppelins"), group = "debug", w = 76, sub = true,
+    tip = { LocKey("Disable zeppelins"), LocKey("Stops the trip planner from using zeppelins. Test switch: it only changes what the trip planner may use. Press again to allow it."), "/gn nozeppelin" },
+    click = function() local off = GN.Transport.Toggle("zeppelin"); P(off and "Disable zeppelins: OFF, the planner will not use them" or "Disable zeppelins: allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("zeppelin") end },
-  { id = "noboat", label = "No boats", group = "debug", w = 62, sub = true,
-    tip = { "Disable boats", "Stops the trip planner from using boats and ships. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn noboat" },
-    click = function() local off = GN.Transport.Toggle("boat"); P("Disable boats: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
+  { id = "noboat", label = LocKey("No boats"), group = "debug", w = 62, sub = true,
+    tip = { LocKey("Disable boats"), LocKey("Stops the trip planner from using boats and ships. Test switch: it only changes what the trip planner may use. Press again to allow it."), "/gn noboat" },
+    click = function() local off = GN.Transport.Toggle("boat"); P(off and "Disable boats: OFF, the planner will not use them" or "Disable boats: allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("boat") end },
-  { id = "notram", label = "No tram", group = "debug", w = 56, sub = true,
-    tip = { "Disable the tram", "Stops the trip planner from using the Deeprun Tram. Test switch: it only changes what the trip planner may use. Press again to allow it.", "/gn notram" },
-    click = function() local off = GN.Transport.Toggle("tram"); P("Disable the tram: %s", off and "OFF, the planner will not use them" or "allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
+  { id = "notram", label = LocKey("No tram"), group = "debug", w = 56, sub = true,
+    tip = { LocKey("Disable the tram"), LocKey("Stops the trip planner from using the Deeprun Tram. Test switch: it only changes what the trip planner may use. Press again to allow it."), "/gn notram" },
+    click = function() local off = GN.Transport.Toggle("tram"); P(off and "Disable the tram: OFF, the planner will not use them" or "Disable the tram: allowed again"); if GN.Nav and GN.Nav.dest then local d = GN.Nav.dest; GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end end,
     lit = function() return GN.Transport and GN.Transport.Disabled("tram") end },
-  { id = "style", label = "Balanced", group = "route", w = 70,
-    textf = function() local n = GN.Search.StyleName(); return n:sub(1, 1):upper() .. n:sub(2) end, -- the button names the style in use
-    tip = { "Route style", "Fastest cuts across fields and goes straight over hills. Balanced takes roads when they are not much longer and goes round steep hills (the default). Click to switch between them; the route on screen is planned again.", "/gn style", right = "back to Balanced" },
+  { id = "style", label = LocKey("Balanced"), group = "route", w = 70,
+    textf = function() return GN.UI.Word(GN.Search.StyleName()) end, -- the button names the style in use
+    tip = { LocKey("Route style"), LocKey("Fastest cuts across fields and goes straight over hills. Balanced takes roads when they are not much longer and goes round steep hills (the default). Click to switch between them; the route on screen is planned again."), "/gn style", right = LocKey("back to Balanced") },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "style balanced" or "style next") end,
     lit = function() return GN.Search.StyleName() ~= "balanced" end },
-  { id = "look", label = "Solid", group = "route", w = 56,
-    textf = function() local n = GN.Overlay.Look(); return n:sub(1, 1):upper() .. n:sub(2) end, -- the button names the look in use
-    tip = { "Line look", "How the route lines are drawn on the minimap and the world map: solid, dots (small round beads) or dashes (thicker rectangles with gaps). Click to step through them; right-click for solid.", "/gn look" },
+  { id = "look", label = LocKey("Solid"), group = "route", w = 56,
+    textf = function() return GN.UI.Word(GN.Overlay.Look()) end, -- the button names the look in use
+    tip = { LocKey("Line look"), LocKey("How the route lines are drawn on the minimap and the world map: solid, dots (small round beads) or dashes (thicker rectangles with gaps). Click to step through them; right-click for solid."), "/gn look" },
     click = function(btn, mouse) cmd(mouse == "RightButton" and "look solid" or "look next") end,
     lit = function() return GN.Overlay.Look() ~= "solid" end },
-  { id = "reset", label = "Reset", group = "route", w = 46,
-    tip = { "Reset all routes", "Removes the route, the destination and every drawn line. Setting a pin on the world map starts a new route from where you stand.", "/gn clear" },
+  { id = "reset", label = LocKey("Reset"), group = "route", w = 46,
+    tip = { LocKey("Reset all routes"), LocKey("Removes the route, the destination and every drawn line. Setting a pin on the world map starts a new route from where you stand."), "/gn clear" },
     click = function() GN.Reset() end, lit = function() return GN.Nav and GN.Nav.dest ~= nil end },
 }
 
@@ -74,11 +75,11 @@ local function showTip(self)
   local def = self.def
   local tip = type(def.tip) == "function" and def.tip() or def.tip
   GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-  GameTooltip:SetText(tip[1], 1, 1, 1)
-  GameTooltip:AddLine(tip[2], 0.85, 0.85, 0.85, true)
-  if def.lit then GameTooltip:AddLine("Now: " .. (def.lit() and "ON" or "off"), 0.4, 1, 0.5) end
-  GameTooltip:AddLine("Command: " .. tip[3], 0.5, 0.8, 1)
-  if tip.right and tip.right ~= "" then GameTooltip:AddLine("Right-click: " .. tip.right, 1, 0.82, 0.3, true) end
+  GameTooltip:SetText(L[tip[1]], 1, 1, 1)
+  GameTooltip:AddLine(L[tip[2]], 0.85, 0.85, 0.85, true)
+  if def.lit then GameTooltip:AddLine(def.lit() and L["Now: ON"] or L["Now: off"], 0.4, 1, 0.5) end
+  GameTooltip:AddLine(string.format(L["Command: %s"], L[tip[3]]), 0.5, 0.8, 1)
+  if tip.right and tip.right ~= "" then GameTooltip:AddLine(string.format(L["Right-click: %s"], L[tip.right]), 1, 0.82, 0.3, true) end
   GameTooltip:Show()
 end
 
@@ -97,16 +98,26 @@ local function makeButton(parent, def)
   b.hl = b:CreateTexture(nil, "HIGHLIGHT")
   b.hl:SetAllPoints(); b.hl:SetTexture(WHITE); b.hl:SetVertexColor(1, 1, 1, 0.14)
   b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  b.text:SetPoint("CENTER", 0, 0); b.text:SetText(def.label)
+  b.text:SetPoint("CENTER", 0, 0); GN.LocText(b.text, def.label)
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   b:SetScript("OnClick", function(self, mouse)
     local ok, err = pcall(def.click, self, mouse)
-    if not ok then P("button %s: %s", def.label, tostring(err)) end
+    if not ok then P("button %s: %s", L[def.label], tostring(err)) end
     Bar.Update()
   end)
   b:SetScript("OnEnter", showTip)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   return b
+end
+
+-- Widens a button whose translated label does not fit the width its English one has (never narrower, and English keeps its widths).
+local function fitWidth(b)
+  local w = b.def.w or 40
+  if GN.CurrentLocale() ~= "enUS" then
+    local tw = b.text:GetStringWidth()
+    if type(tw) == "number" then w = max(w, floor(tw + 10.5)) end
+  end
+  b:SetWidth(w)
 end
 
 function Bar.Layout()
@@ -119,6 +130,8 @@ function Bar.Layout()
       b:Hide()
     else
       b:Show()
+      if b.def.textf then b.text:SetText(b.def.textf()) end
+      fitWidth(b)
       local w = b:GetWidth()
       local gap = (lastGroup and b.def.group ~= lastGroup) and GROUP_GAP or GAP
       if x + gap + w > maxW then x, y = 30, y - (BH + 3); gap = 0 end
@@ -214,7 +227,7 @@ function Bar.Build()
   grip:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:SetText("Grand Navigator " .. GN.version, 1, 1, 1)
-    GameTooltip:AddLine("Drag to move the bar. Right-click to hide it (/gn bar shows it again, /gn bar reset puts it back at the top left).", 0.85, 0.85, 0.85, true)
+    GameTooltip:AddLine(L["Drag to move the bar. Right-click to hide it (/gn bar shows it again, /gn bar reset puts it back at the top left)."], 0.85, 0.85, 0.85, true)
     GameTooltip:Show()
   end)
   grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -246,10 +259,14 @@ local pulse = false
 function Bar.Update()
   if not frame then return end
   pulse = not pulse
+  local relayout = false
   for _, b in ipairs(buttons) do
     local def = b.def
     local on = def.lit and def.lit() or false
-    if def.textf then b.text:SetText(def.textf()) end
+    if def.textf then
+      local now = def.textf()
+      if b.shownText ~= now then b.shownText = now; b.text:SetText(now); relayout = true end
+    end
     local c = COLORS[def.group] or COLORS.path
     if on then
       local k = (def.pulse and pulse) and 0.6 or 1
@@ -260,10 +277,13 @@ function Bar.Update()
       b.text:SetTextColor(1, 0.82, 0)
     end
   end
+  if relayout and GN.CurrentLocale() ~= "enUS" then Bar.Layout() end -- the new word may need another width
   updateProgress()
   local n = #Test.wps
   if Bar.gripText then Bar.gripText:SetText(n > 0 and ("GN " .. n) or "GN") end
 end
+
+GN.OnLocaleChange(function() Bar.Layout(); Bar.Update() end)
 
 function Bar.Show(on)
   if not frame then Bar.Build() end

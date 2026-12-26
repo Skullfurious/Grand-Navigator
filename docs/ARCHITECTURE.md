@@ -34,6 +34,10 @@ The TOC loads, in order:
 
 | File | Lines | Role |
 |---|---|---|
+| `Locales/Setup.lua` | 15 | Tells the runtime where to put its functions (`GN.L`, `GN.LocText`...) and where the choice is saved (`opts.language`) |
+| `Locales/Locale.lua` | 178 | Localization runtime, shared by the Grand addons (one master copy, never edited here). The English text is the key |
+| `Locales/deDE.lua`, `esES.lua`, `frFR.lua`, `koKR.lua`, `ptBR.lua`, `ruRU.lua`, `zhCN.lua`, `zhTW.lua` | text | One translation each; a text with none shows in English |
+| `ThemeKit.lua` | 410 | Themes, shared by the Grand addons (one master copy, never edited here): built-in themes, reading saved ones, the link to Grand Creator Kit |
 | `Core.lua` | 561 | Namespace, job runner, error guard, positions, axis calibration, events, saved data, log |
 | `Mesh.lua` | 865 | Tile decoder, polygon geometry, candidate lookup, closed-pocket test |
 | `Bridges.lua` | 254 | Generated patches to the precomputed mesh (see 5.2) |
@@ -57,7 +61,7 @@ The TOC loads, in order:
 | `tools/QuestieData.lua` | 114 | `GN.QDB`: reads QuestieDB's public library (quest givers, objectives, NPC spawns) with every shape checked |
 | `tools/Quest.lua` | 311 | Follows the focused quest when no other goal is set |
 | `tools/Services.lua` | 245 | `/gn near`: nearest repair vendor, inn, flight master and so on |
-| `tools/Theme.lua` | 140 | Colour themes of the search box, matching Grand Radar and Grand Notifier |
+| `tools/Theme.lua` | 50 | Picks the theme of the search box (see `ThemeKit.lua`) |
 | `tools/Spotlight.lua` | 383 | `/gn find`: the search box for NPCs, enemies, rares, services, ammo vendors and places |
 | `tools/Arrow.lua` | 410 | Direction arrow on the screen |
 | `tools/Beacon.lua` | 249 | On-screen chevron that points along the route (`/gn beacon`), and `BeaconTarget` for companion overlays such as Grand Radar; saved options `beacon`, `beaconHud`, `beaconRadius`, `beaconAlpha` |

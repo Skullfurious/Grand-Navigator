@@ -6,6 +6,7 @@
 -- Nothing in here searches: every goal ends in Nav.GoTo, so it is planned, followed and repaired like a pin is.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Nav = GN.Nav
 local floor, min, max = math.floor, math.min, math.max
 local P = function(...) GN.Print(...) end
@@ -24,7 +25,7 @@ local function clamp(v, lo, hi) return max(lo, min(hi, v)) end
 -- Saved in GrandNavigatorDB.opts; a value equal to the default is not saved, so an add-on update that moves a default reaches everyone who never changed it.
 function Goals.SetArrive(v)
   v = tonumber(v)
-  if not (v and GN.Finite(v)) then return false, "not a number" end
+  if not (v and GN.Finite(v)) then return false, LocKey("not a number") end
   v = clamp(floor(v + 0.5), Goals.ARRIVE_MIN, Goals.ARRIVE_MAX)
   local db = GN.DB()
   db.opts.arrive = v ~= Goals.ARRIVE_DEFAULT and v or nil
@@ -34,7 +35,7 @@ end
 
 function Goals.SetTolerance(v)
   v = tonumber(v)
-  if not (v and GN.Finite(v)) then return false, "not a number" end
+  if not (v and GN.Finite(v)) then return false, LocKey("not a number") end
   v = clamp(floor(v + 0.5), Goals.OFF_MIN, Goals.OFF_MAX)
   local db = GN.DB()
   db.opts.tolerance = v ~= Goals.OFF_DEFAULT and v or nil
@@ -74,7 +75,7 @@ function Goals.ParseWay(text)
   for i = 1, #words - 1 do
     local x, y = tonumber(words[i]), tonumber(words[i + 1])
     if x and y and GN.GoodNumber(x) and GN.GoodNumber(y) then
-      if x < 0 or x > 100 or y < 0 or y > 100 then return nil, "coordinates run from 0 to 100" end
+      if x < 0 or x > 100 or y < 0 or y > 100 then return nil, LocKey("coordinates run from 0 to 100") end
       local zone = table.concat(words, " ", 1, i - 1)
       local title = table.concat(words, " ", i + 2)
       return { zone = zone ~= "" and zone or nil, x = x, y = y, title = title ~= "" and title:sub(1, 60) or nil }
@@ -130,9 +131,9 @@ function Goals.Way(text)
   local r, why = Goals.ParseWay(text)
   if not r then
     if why == "no coordinates" then
-      return false, "usage: /gn way [zone] x y [title]   e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire   (no zone: the zone you are in)"
+      return false, L["usage: /gn way [zone] x y [title]   e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire   (no zone: the zone you are in)"]
     end
-    return false, why
+    return false, L[why]
   end
   local zone, x, y, title = r.zone, r.x, r.y, r.title
   local ui, name
@@ -140,19 +141,19 @@ function Goals.Way(text)
     local names
     ui, name, names = Goals.ZoneMap(zone)
     if not ui then
-      if name == "ambiguous" then return false, "'" .. zone .. "' fits several zones: " .. table.concat(names, ", ") end
-      return false, "no zone called '" .. zone .. "'"
+      if name == "ambiguous" then return false, format(L["'%s' fits several zones: %s"], zone, table.concat(names, ", ")) end
+      return false, format(L["no zone called '%s'"], zone)
     end
   else
     local ok, here = pcall(C_Map.GetBestMapForUnit, "player")
-    if not (ok and here) then return false, "no zone given and the client cannot say where you are" end
+    if not (ok and here) then return false, L["no zone given and the client cannot say where you are"] end
     ui = here
     local okI, info = pcall(C_Map.GetMapInfo, here)
     name = okI and info and info.name or nil
   end
   local map, wx, wy = GN.World(ui, x / 100, y / 100)
-  if not map then return false, "the client has no world position for " .. tostring(name or ui) .. format(" %.1f, %.1f", x, y) end
-  if not GN.GoodXY(wx, wy) then return false, "that place is outside the world" end
+  if not map then return false, format(L["the client has no world position for %s %.1f, %.1f"], tostring(name or ui), x, y) end
+  if not GN.GoodXY(wx, wy) then return false, L["that place is outside the world"] end
   local d = Nav.dest
   local label = title or (name and format("%s %.1f, %.1f", name, x, y)) or format("%.1f, %.1f", x, y)
   if d and d.src == "way" and d.map == map and (d.x - wx) ^ 2 + (d.y - wy) ^ 2 <= Goals.SAME_SPOT ^ 2 then
@@ -160,7 +161,7 @@ function Goals.Way(text)
     return true, label, "same"
   end
   local ok, err = Nav.GoTo(map, wx, wy, nil, "way")
-  if not ok then return false, "cannot route there: " .. tostring(err) end
+  if not ok then return false, format(L["cannot route there: %s"], tostring(err)) end
   Goals.Decorate(label, nil)
   return true, label
 end
@@ -204,11 +205,24 @@ function Goals.TrackerText()
   local r = GN.lastRoute
   if not (r and r.ok and type(r.length) == "number" and GN.Finite(r.length) and r.map == d.map) then return nil end
   local left = r.length
-  local text = format("%d yd, about %s", floor(left + 0.5), Goals.Clock(left / Goals.Speed()))
-  if type(d.title) == "string" and d.title ~= "" then text = d.title .. ": " .. text end
-  if type(r.partial) == "number" and r.partial >= 1 then text = text .. format(" (ends %d yd short)", floor(r.partial + 0.5)) end
+  local text = format(L["%d yd, about %s"], floor(left + 0.5), Goals.Clock(left / Goals.Speed()))
+  if type(d.title) == "string" and d.title ~= "" then text = Goals.ShownTitle(d.title) .. ": " .. text end
+  if type(r.partial) == "number" and r.partial >= 1 then text = text .. format(L[" (ends %d yd short)"], floor(r.partial + 0.5)) end
   trackCache = text
   return text
+end
+
+-- A goal's title as the player reads it. Titles are saved and compared, so the ones Grand Navigator makes itself are kept in English: "your corpse",
+-- "<quest> (turn in)" and "quest <id>". Any other title is a name and stays as it is.
+Goals.CORPSE_TITLE = LocKey("your corpse")
+function Goals.ShownTitle(title)
+  if type(title) ~= "string" then return tostring(title) end
+  if title == Goals.CORPSE_TITLE then return L[title] end
+  local quest = title:match("^(.*) %(turn in%)$")
+  if quest then return format(L["%s (turn in)"], quest) end
+  local id = title:match("^quest (%d+)$")
+  if id then return format(L["quest %s"], id) end
+  return title
 end
 
 -- A goal's title and arrival distance also go into the saved destination, so a /reload carries on with them.
@@ -391,7 +405,7 @@ function Goals.Corpse(quiet)
   local dead = GN.IsGhost() or (UnitIsDead and UnitIsDead("player") == true)
   local map, x, y = Goals.CorpsePoint()
   if not map then
-    if not quiet then return false, dead and "the client shows no corpse on this map" or "you are alive: there is no corpse to find" end
+    if not quiet then return false, dead and L["the client shows no corpse on this map"] or L["you are alive: there is no corpse to find"] end
     return false
   end
   -- Instant switch if a loose background corpse path covers this graveyard -> corpse pair.
@@ -402,13 +416,13 @@ function Goals.Corpse(quiet)
     local dEnd = (c.tx - x) ^ 2 + (c.ty - y) ^ 2
     local lim2 = Goals.CORPSE_PREP_MATCH * Goals.CORPSE_PREP_MATCH
     if dStart <= lim2 and dEnd <= lim2 and Nav.UseCachedCorpse(map, x, y, c.route, px, py) then
-      Goals.Decorate("your corpse", Goals.CORPSE_ARRIVE)
+      Goals.Decorate(Goals.CORPSE_TITLE, Goals.CORPSE_ARRIVE)
       return true, "cached"
     end
   end
   local ok, err = Nav.GoTo(map, x, y, nil, "corpse")
-  if not ok then return false, "cannot route there: " .. tostring(err) end
-  Goals.Decorate("your corpse", Goals.CORPSE_ARRIVE)
+  if not ok then return false, format(L["cannot route there: %s"], tostring(err)) end
+  Goals.Decorate(Goals.CORPSE_TITLE, Goals.CORPSE_ARRIVE)
   return true
 end
 
@@ -512,12 +526,17 @@ end)
 
 -- Key bindings --------------------------------------------------------------------------------------------------------------------------
 -- Key Bindings > AddOns > Grand Navigator (Bindings.xml calls GrandNavigator_Binding with one of these words).
-BINDING_NAME_GRANDNAVIGATOR_FIND = "Grand Navigator: find (search box)"
-BINDING_NAME_GRANDNAVIGATOR_STOP = "Grand Navigator: stop the route"
-BINDING_NAME_GRANDNAVIGATOR_PIN = "Grand Navigator: route to the map pin"
-BINDING_NAME_GRANDNAVIGATOR_CORPSE = "Grand Navigator: route to your corpse"
-BINDING_NAME_GRANDNAVIGATOR_STYLE = "Grand Navigator: next route style"
-BINDING_NAME_GRANDNAVIGATOR_TRACKER = "Grand Navigator: show or hide the distance line"
+-- (the names are read by the client from globals, so they are written again after a change of language)
+local function nameBindings()
+  BINDING_NAME_GRANDNAVIGATOR_FIND = L["Grand Navigator: find (search box)"]
+  BINDING_NAME_GRANDNAVIGATOR_STOP = L["Grand Navigator: stop the route"]
+  BINDING_NAME_GRANDNAVIGATOR_PIN = L["Grand Navigator: route to the map pin"]
+  BINDING_NAME_GRANDNAVIGATOR_CORPSE = L["Grand Navigator: route to your corpse"]
+  BINDING_NAME_GRANDNAVIGATOR_STYLE = L["Grand Navigator: next route style"]
+  BINDING_NAME_GRANDNAVIGATOR_TRACKER = L["Grand Navigator: show or hide the distance line"]
+end
+nameBindings()
+GN.OnLocaleChange(nameBindings)
 Goals.BINDINGS = { find = "find", stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
 function GrandNavigator_Binding(word)
   if word == "tracker" then

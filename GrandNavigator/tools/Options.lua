@@ -7,6 +7,7 @@
 -- /gn options opens it. The right-click menu holds only what is wanted at a glance and a button for this page.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Options = {}
 GN.Options = Options
 
@@ -16,12 +17,9 @@ Options.NAME = "Grand Navigator"
 -- A fraction shown as a percent (0.25 as 25%).
 local function pct(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end
 
--- A word with its first letter in capitals.
-local function title(word) return tostring(word):sub(1, 1):upper() .. tostring(word):sub(2) end
-
--- The name for a choice in a list of { id, name } pairs, or the id when it is not there.
+-- The name for a choice in a list of { id, name } pairs, in the language in use, or the id when it is not there.
 local function nameOf(list, id)
-  for _, e in ipairs(list) do if e[1] == id then return e[2] end end
+  for _, e in ipairs(list) do if e[1] == id then return L[e[2]] end end
   return tostring(id)
 end
 
@@ -35,20 +33,24 @@ function Options.Build()
   local A, P, T, S, O, G, B, Q = GN.Arrow, GN.Party, GN.Transport, GN.Search, GN.Overlay, GN.Goals, GN.Beacon, GN.Quest
   local ROW = 24 -- the step from one check box to the next, in every column
 
-  UI.Label(panel, "Grand Navigator Settings", 16, -14, "GameFontNormalHuge")
-  local hint = UI.Label(panel, "/gn opens Options  |  /gn [help | menu | arrow | beacon | corpse | silent]", 16, -44, "GameFontHighlightSmall")
+  UI.Label(panel, LocKey("Grand Navigator Settings"), 16, -14, "GameFontNormalHuge", 310)
+  local hint = UI.Label(panel, LocKey("/gn opens Options  |  /gn [help | menu | arrow | beacon | corpse | silent]"), 16, -44, "GameFontHighlightSmall")
   hint:SetWidth(210)
   hint:SetWordWrap(true)
 
+  UI.Label(panel, LocKey("Language"), 346, -19, "GameFontNormal", 94)
+  page:List(panel, 446, -14, 170, GN.LanguageList, function() return GN.DB().opts.language or "auto" end, GN.SetLanguage, GN.LanguageLabel,
+    "Language", "The language of Grand Navigator's own windows, tooltips and messages. Automatic follows the language of your game client. Slash commands and reports for the author stay in English.")
+
   -- the route: how it is chosen and drawn
   -- (on the line of the hint: the title in the huge font runs to about x 290 and covered the label when it sat on the title's line)
-  UI.Label(panel, "Route Style", 236, -49, "GameFontNormal")
+  UI.Label(panel, LocKey("Route Style"), 236, -49, "GameFontNormal", 76)
   local styleNames = S and S.STYLE_ORDER or {}
-  page:Cycle(panel, 316, -44, 110, styleNames, function() return S.StyleName() end, function(name) GN.Cmd("style " .. name) end, title,
+  page:Cycle(panel, 316, -44, 110, styleNames, function() return S.StyleName() end, function(name) GN.Cmd("style " .. name) end, UI.Word,
     "Route Style", "Fastest takes the shortest way. Balanced is the default: it takes roads and avoids steep ground when that costs little.")
-  UI.Label(panel, "Line Look", 440, -49, "GameFontNormal")
+  UI.Label(panel, LocKey("Line Look"), 440, -49, "GameFontNormal", 62)
   local lookNames = O and O.LOOKS or {}
-  page:Cycle(panel, 506, -44, 110, lookNames, function() return O.Look() end, function(name) GN.Cmd("look " .. name) end, title,
+  page:Cycle(panel, 506, -44, 110, lookNames, function() return O.Look() end, function(name) GN.Cmd("look " .. name) end, UI.Word,
     "Line Look", "How route lines are drawn on the minimap and the maps: a solid line, dots or dashes.")
 
   -- Column A: the arrow ------------------------------------------------------------------------------------------------------
@@ -72,21 +74,22 @@ function Options.Build()
   if A then
     local shapeIds = {}
     for _, e in ipairs(A.SHAPES) do shapeIds[#shapeIds + 1] = e[1] end
-    page:Cycle(panel, ax, y, 190, shapeIds, function() return A.Shape() end, function(id) A.SetShape(id) end, function(id) return "Shape: " .. nameOf(A.SHAPES, id) end,
+    page:Cycle(panel, ax, y, 190, shapeIds, function() return A.Shape() end, function(id) A.SetShape(id) end, function(id) return string.format(L["Shape: %s"], nameOf(A.SHAPES, id)) end,
       "Arrow Shape", "The picture the arrow is drawn with: flat, or one of four 3D shapes.")
     y = y - 28
     local sizeIds = {}
     for _, e in ipairs(A.SIZES) do sizeIds[#sizeIds + 1] = e[2] end
-    page:Cycle(panel, ax, y, 190, sizeIds, function() return A.GetSize() end, function(px) A.SetSize(px) end, function(px)
-      for _, e in ipairs(A.SIZES) do if e[2] == px then return "Size: " .. e[1] end end
-      return "Size: " .. tostring(px) .. " px"
-    end, "Arrow Size", "How big the arrow is drawn: small, normal, large or huge.")
+    local function sizeText(px)
+      for _, e in ipairs(A.SIZES) do if e[2] == px then return string.format(L["Size: %s"], L[e[1]]) end end
+      return string.format(L["Size: %s px"], tostring(px))
+    end
+    page:Cycle(panel, ax, y, 190, sizeIds, function() return A.GetSize() end, function(px) A.SetSize(px) end, sizeText, "Arrow Size", "How big the arrow is drawn: small, normal, large or huge.")
     y = y - 28
   end
   if P then
     local scaleIds = {}
     for _, e in ipairs(P.SCALES) do scaleIds[#scaleIds + 1] = e[1] end
-    page:Cycle(panel, ax, y, 190, scaleIds, function() return (P.Scale()) end, function(id) P.SetScale(id) end, function(id) return "Party Arrows: " .. title(id) end,
+    page:Cycle(panel, ax, y, 190, scaleIds, function() return (P.Scale()) end, function(id) P.SetScale(id) end, function(id) return string.format(L["Party Arrows: %s"], UI.Word(id)) end,
       "Party Arrow Size", "How big the arrows on the party portraits are.")
     y = y - 28
   end
@@ -129,7 +132,7 @@ function Options.Build()
     y = y - 6
     page:Slider(panel, "Beacon Ring Radius", bx, y, 108, B.RADIUS_MIN, B.RADIUS_MAX, 5,
       function() return B.Radius() end, function(v) B.SetRadius(v) end,
-      function(v) return string.format("%d px", math.floor(v + 0.5)) end, B.RADIUS_DEFAULT,
+      function(v) return string.format(L["%d px"], math.floor(v + 0.5)) end, B.RADIUS_DEFAULT,
       "Distance in pixels from screen center to the directional beacon ring.", 1)
     y = y - 48
     page:Slider(panel, "Beacon Opacity", bx, y, 108, 0.1, 1.0, 0.05,
@@ -140,12 +143,12 @@ function Options.Build()
   if G and GN.Nav then
     page:Slider(panel, "Arrive Distance (yd)", bx, y, 108, G.ARRIVE_MIN, G.ARRIVE_MAX, 1,
       function() return GN.Nav.ARRIVE end, function(v) G.SetArrive(v) end,
-      function(v) return string.format("%d yd", math.floor(v + 0.5)) end, G.ARRIVE_DEFAULT,
+      function(v) return string.format(L["%d yd"], math.floor(v + 0.5)) end, G.ARRIVE_DEFAULT,
       "Yards from your destination that count as arrived.", 1)
     y = y - 48
     page:Slider(panel, "Replan Tolerance (yd)", bx, y, 108, G.OFF_MIN, G.OFF_MAX, 1,
       function() return GN.Nav.OFF end, function(v) G.SetTolerance(v) end,
-      function(v) return string.format("%d yd", math.floor(v + 0.5)) end, G.OFF_DEFAULT,
+      function(v) return string.format(L["%d yd"], math.floor(v + 0.5)) end, G.OFF_DEFAULT,
       "How many yards off the planned line you can drift before a new route is calculated.", 1)
   end
 
@@ -155,12 +158,15 @@ function Options.Build()
   y = -108
   if T then
     -- two columns of three: six rows in one column pushed the bottom buttons off the page
-    local rides = { { "flight", "Flight Paths" }, { "zeppelin", "Zeppelins" }, { "boat", "Boats" }, { "tram", "The Tram" }, { "teleport", "Portals" }, { "lift", "Lifts" } }
+    local rides = {
+      { "flight", LocKey("Flight Paths"), LocKey("Use Flight Paths") }, { "zeppelin", LocKey("Zeppelins"), LocKey("Use Zeppelins") }, { "boat", LocKey("Boats"), LocKey("Use Boats") },
+      { "tram", LocKey("The Tram"), LocKey("Use The Tram") }, { "teleport", LocKey("Portals"), LocKey("Use Portals") }, { "lift", LocKey("Lifts"), LocKey("Use Lifts") },
+    }
     for i, e in ipairs(rides) do
       local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
       page:Check(panel, e[2], cx + col * 116, y - row * ROW, function() return not T.Disabled(e[1]) end, function(on)
         if (T.Disabled(e[1]) and true or false) == on then T.Toggle(e[1]) end
-      end, "Use " .. e[2], e[1] == "lift" and "Lets routes ride lifts (Undercity, Thunder Bluff, the Great Lift and others) when that beats walking round." or
+      end, e[3], e[1] == "lift" and "Lets routes ride lifts (Undercity, Thunder Bluff, the Great Lift and others) when that beats walking round." or
         "Lets the trip planner use this kind of ride when it beats walking. Turn it off to see the walking route or to compare.", 90)
     end
     y = y - 3 * ROW
@@ -201,10 +207,18 @@ function Options.Build()
   y = y - 28
   page:Button(panel, "Tests", cx, y, 112, function() GN.Cmd("test") end, "Tests", "Runs the unified fast in-game test suite (core regression + edge cases). /gn test all runs everything.")
 
-  UI.Label(panel, "Search Theme", 320, -594, "GameFontNormal")
+  page:Check(panel, "Match All Grand Addons", cx, -546, function() return GN.ThemeKit.Linked() end, function(on) GN.ThemeKit.SetLinked(on) end,
+    "Match All Grand Addons", function() return GN.ThemeKit.LinkHelp() end, 200)
+  UI.Label(panel, LocKey("Search Theme"), 284, -594, "GameFontNormal", 92)
   local themes = GN.SearchTheme
-  page:Cycle(panel, 420, -588, 170, themes.Names(), themes.Name, themes.Set, themes.Label,
-    "Search Theme", "Colors and font of the search box (Ctrl+Space or /gn find). Match Grand Compass follows the compass.")
+  page:List(panel, 380, -588, 160, function()
+    local out = {}
+    for i, name in ipairs(themes.Names()) do out[i] = { value = name, text = themes.Label(name) } end
+    return out
+  end, themes.Name, themes.Set, function() return themes.Label(themes.Name()) end,
+    "Search Theme", "Colors and font of the search box (Ctrl+Space or /gn find).")
+
+  page:Button(panel, "Create Themes", 546, -588, 98, function() GN.ThemeKit.OpenCreator(themes.Name()) end, "Create Themes", function() return GN.ThemeKit.CreateHelp() end)
 
   -- the bottom bar
   local rule = panel:CreateTexture(nil, "ARTWORK")
@@ -218,6 +232,9 @@ function Options.Build()
   page.Refresh()
   return panel
 end
+
+-- A change of language: the texts of the controls follow by themselves, the ones with a value in them are written again here.
+GN.OnLocaleChange(function() if page then page.Refresh() end end)
 
 -- Makes the page and gives it to the client's settings, under AddOns (again, when the client did not take it the first time). The controls are made when the page
 -- is first shown. Returns true when the client took it (false on a client without the settings API; /gn options then says so).

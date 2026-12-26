@@ -10,6 +10,7 @@
 -- Teleports and loading screens end the trail: the hypotheses restart from every layer under the new position.
 
 local GN = GrandNavigator
+local L = GN.L
 local Floor, Mesh = GN.Floor, GN.Mesh
 local sqrt, abs, floor, huge = math.sqrt, math.abs, math.floor, math.huge
 
@@ -512,10 +513,10 @@ end
 
 -- Forces the n-th layer (lowest first) under the player's last position.
 function Floor.Force(n)
-  if not state.x then return false, "no position yet" end
+  if not state.x then return false, L["no position yet"] end
   local cands = Mesh.Candidates(state.map, state.x, state.y, nil, Floor.SNAP)
   local layers = Mesh.Layers(cands)
-  if not layers[n] then return false, "there are " .. #layers .. " layers here" end
+  if not layers[n] then return false, format(L["there are %d layers here"], #layers) end
   setHyp(state.map, layers[n].cands, "manual")
   record()
   return true

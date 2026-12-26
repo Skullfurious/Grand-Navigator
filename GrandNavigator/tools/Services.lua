@@ -6,6 +6,7 @@
 -- and the list is kept only in memory (it is built in slices over some frames the first time, about a second of game time). Your faction decides which NPCs count.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Nav, QDB = GN.Nav, GN.QDB
 local sqrt, floor, lower, format = math.sqrt, math.floor, string.lower, string.format
 local P = GN.Print
@@ -248,33 +249,37 @@ function Services.Find(query, done)
 end
 
 local REASONS = {
-  missing = "QuestieDB is not installed, and it holds the places of the services",
-  waiting = "Questie is still starting; try again in a moment",
-  failed = "QuestieDB is not a version this reads",
-  no_data = "QuestieDB has no such service in this game version",
-  bad_query = "say what to look for: " .. "repair, inn, flight, bank, auction, stable, battle, vendor, trainer, spirit, or a word from a name",
-  no_position = "your position is not known yet",
-  none = "none found",
-  none_here = "none on this continent",
+  missing = LocKey("QuestieDB is not installed, and it holds the places of the services"),
+  waiting = LocKey("Questie is still starting; try again in a moment"),
+  failed = LocKey("QuestieDB is not a version this reads"),
+  no_data = LocKey("QuestieDB has no such service in this game version"),
+  bad_query = LocKey("say what to look for: %s, or a word from a name"),
+  no_position = LocKey("your position is not known yet"),
+  none = LocKey("none found"),
+  none_here = LocKey("none on this continent"),
 }
-function Services.Reason(r) return REASONS[r] or tostring(r) end
+-- The sentence for a reason, in the language in use; the words /gn near reads are commands and stay as they are typed.
+function Services.Reason(r)
+  if r == "bad_query" then return format(L[REASONS.bad_query], table.concat(Services.ORDER, ", ")) end
+  return REASONS[r] and L[REASONS[r]] or tostring(r)
+end
 
 -- Finds the nearest place and routes to it; say(text) gets one line for the player.
 function Services.Go(query, say)
-  if type(say) ~= "function" then say = function(text) P("near: %s", text) end end
+  if type(say) ~= "function" then say = function(text) P("near: " .. text) end end
   return Services.Find(query, function(res)
     if not res.ok then return say(Services.Reason(res.reason)) end
     local b = res.best
     local ok, err = Nav.GoTo(b.map, b.x, b.y, nil, "near")
-    if not ok then return say("cannot route there: " .. tostring(err)) end
+    if not ok then return say(format(L["cannot route there: %s"], tostring(err))) end
     local title = b.name .. (b.sub and (" <" .. b.sub .. ">") or "")
     if GN.Goals and GN.Goals.Decorate then GN.Goals.Decorate(title, Services.ARRIVE) end
     local more = ""
     if #res.others > 0 then
       local names = {}
-      for _, o in ipairs(res.others) do names[#names + 1] = format("%s %d yd", o.name, floor(o.dist + 0.5)) end
-      more = "; next: " .. table.concat(names, ", ")
+      for _, o in ipairs(res.others) do names[#names + 1] = format(L["%s %d yd"], o.name, floor(o.dist + 0.5)) end
+      more = format(L["; next: %s"], table.concat(names, ", "))
     end
-    say(format("%s, %d yd away%s%s (/gn stop to cancel)", title, floor(b.dist + 0.5), GN.ZoneTag(b.map, b.x, b.y), more))
+    say(format(L["%s, %d yd away%s%s (/gn stop to cancel)"], title, floor(b.dist + 0.5), GN.ZoneTag(b.map, b.x, b.y), more))
   end)
 end

@@ -3678,7 +3678,7 @@ def("options", "find: themes follow the list and the compass", function(t)
   local old = o.findTheme
   t.cleanup(function() o.findTheme = old end)
   swap(t, "GrandCompassHUDDB", { bgMode = "solid", bgSolid = { 0.1, 0.2, 0.3 }, cardinalColor = { 1, 0, 0 }, textColor = { 0, 1, 0 }, themes = { Mine = {} } })
-  T.Set(T.MATCH)
+  T.Set(T.LIVE)
   t.check(T.Palette().bg[3] == 0.3, "match reads the compass")
   T.Set("Dracula")
   t.check(T.Name() == "Dracula" and T.Palette().accent[3] > 0.9, "a built-in theme", T.Name())

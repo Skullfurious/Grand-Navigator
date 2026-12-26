@@ -82,7 +82,7 @@ function Rec.Stop(done)
     return text
   end, function(ok, text)
     if not ok then text = "walk audit error: " .. tostring(text) end
-    P("%s", text)
+    P(text)
     if done then done(text) end
   end)
   return true
@@ -225,7 +225,7 @@ function Debug.Stop()
     db.debug = { at = startedAt, build = select(4, GetBuildInfo()), text = text:sub(1, 240000) }
     local shown = text
     if #shown > 250000 then shown = shown:sub(1, 250000) .. "\n... (cut; the full text is in SavedVariables)" end
-    GN.ShowText("Grand Navigator: debug log (Ctrl+A, Ctrl+C to copy)", shown)
+    GN.ShowText(GN.L["Grand Navigator: debug log (Ctrl+A, Ctrl+C to copy)"], shown)
     P("debug recording OFF: %d lines (%d dropped). Copy window open; saved to GrandNavigatorDB.debug", #lines, dropped)
     if GN.Bar and GN.Bar.Update then GN.Bar.Update() end
   end
@@ -518,7 +518,7 @@ function Debug.Diag()
     db.diag = { at = date("%Y-%m-%d %H:%M:%S"), build = select(4, GetBuildInfo()), text = text }
     GN.Log("diag", { pass = counts.PASS, warn = counts.WARN, fail = counts.FAIL })
     P("diag: %d pass, %d warn, %d fail (report window open; saved to GrandNavigatorDB.diag)", counts.PASS, counts.WARN, counts.FAIL)
-    GN.ShowText("Grand Navigator: diagnostics (Ctrl+A, Ctrl+C to copy)", text)
+    GN.ShowText(GN.L["Grand Navigator: diagnostics (Ctrl+A, Ctrl+C to copy)"], text)
     if GN.Debug.on then Debug.Add("diag", format("%d pass %d warn %d fail", counts.PASS, counts.WARN, counts.FAIL)) end
   end)
 end
@@ -737,7 +737,7 @@ function Debug.RouteInfo(note)
     db.bad[#db.bad + 1] = rec
     while #db.bad > 20 do table.remove(db.bad, 1) end
     GN.Log("badroute", { map = map, x = rec.x, y = rec.y, facingCW = rec.facingCW, note = note, floorKnown = fs.known, routePoints = route and route.points and #route.points or 0, offRoute = rec.next and rec.next.dist })
-    GN.ShowText("Grand Navigator: route info (Ctrl+A, Ctrl+C to copy)", text)
+    GN.ShowText(GN.L["Grand Navigator: route info (Ctrl+A, Ctrl+C to copy)"], text)
     P("route info saved (%d lines; copy window open and saved in GrandNavigatorDB.bad)", #out)
   end, function(ok, err) if not ok then P("route info error: %s", tostring(err)) end end)
 end

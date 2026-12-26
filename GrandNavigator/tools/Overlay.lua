@@ -451,7 +451,7 @@ local function DrawMini(map, wx, wy)
           local underPlayer = i == 1 and px * px + py * py < 18 * 18
           if Inside(px, py) and not underPlayer and (layer.dots ~= "ends" or i == 1 or i == #pts) then
             Dot(mini, "CENTER", px, py, (i == 1 or i == #pts or pts[i].kind == "wp") and Overlay.dotSize + 3 or Overlay.dotSize, pointColor(layer, pts, i), { 1, 1, 1 })
-            if Overlay.labels or layer.labels then Label(mini, "CENTER", px, py, pts[i].label or i) end
+            if Overlay.labels or layer.labels then Label(mini, "CENTER", px, py, pts[i].shown or pts[i].label or i) end
           end
         end
       end
@@ -557,7 +557,7 @@ local function DrawWorld(map)
         end
         if x and Inside(x, y) and layer.dots and (layer.dots ~= "ends" or (worldEnds and (i == 1 or i == #pts))) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })
-          if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].label or i, px) end
+          if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].shown or pts[i].label or i, px) end
         end
         prevX, prevY = x, y
       end

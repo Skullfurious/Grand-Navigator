@@ -1,14 +1,33 @@
 ## Interface: 16001
 ## Title: Grand Navigator
 ## Notes: Walking navigation for other addons: exact navmesh routes, floor detection, test tools (/gn, /diag, /debug, action bar).
+## Notes-deDE: Laufnavigation für andere Addons: exakte Navmesh-Routen, Etagenerkennung, Testwerkzeuge (/gn, /diag, /debug, Aktionsleiste).
+## Notes-esES: Navegación a pie para otros addons: rutas exactas por malla de navegación, detección de pisos y herramientas de prueba (/gn, /diag, /debug, barra de acción).
+## Notes-frFR: Navigation à pied pour d'autres addons : itinéraires exacts sur maillage de navigation, détection des étages, outils de test (/gn, /diag, /debug, barre d'action).
+## Notes-koKR: 다른 애드온을 위한 도보 길찾기: 정밀한 내비메시 경로, 층 감지, 테스트 도구 (/gn, /diag, /debug, 행동 단축바).
+## Notes-ptBR: Navegação a pé para outros addons: rotas exatas por malha de navegação, detecção de andares e ferramentas de teste (/gn, /diag, /debug, barra de ação).
+## Notes-ruRU: Пешая навигация для других аддонов: точные маршруты по навигационной сетке, определение этажа, инструменты проверки (/gn, /diag, /debug, панель команд).
+## Notes-zhCN: 为其他插件提供步行导航：精确的导航网格路线、楼层检测、测试工具（/gn、/diag、/debug、动作条）。
+## Notes-zhTW: 為其他插件提供步行導航：精確的導航網格路線、樓層偵測、測試工具（/gn、/diag、/debug、快捷列）。
 ## Category: Grand Navigator
 ## Author: skullfurious
 ## Version: 1.2.0
 ## X-Curse-Project-ID: 1876850
 ## SavedVariables: GrandNavigatorDB
-## OptionalDeps: OpenMap, QuestieDB
+## OptionalDeps: GrandCreatorKit, OpenMap, QuestieDB
 ## IconTexture: Interface\AddOns\GrandNavigator\media\icon
 
+Locales\Setup.lua
+Locales\Locale.lua
+Locales\deDE.lua
+Locales\esES.lua
+Locales\frFR.lua
+Locales\koKR.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
+ThemeKit.lua
 Core.lua
 Mesh.lua
 Bridges.lua

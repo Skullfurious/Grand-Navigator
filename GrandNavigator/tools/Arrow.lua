@@ -6,6 +6,7 @@
 -- why it is hidden. When the aim is behind you the arrow fades to a dim one (and back) over about a second. The picture is the client's own minimap arrow, rotated; the maths below is plain and tested.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Nav, Goals = GN.Nav, GN.Goals
 local sqrt, pi, abs, min, max, floor = math.sqrt, math.pi, math.abs, math.min, math.max, math.floor
 local atan2 = math.atan2 or function(y, x) return math.atan(y / x) + ((x < 0) and (y >= 0 and pi or -pi) or 0) end
@@ -60,7 +61,7 @@ end
 -- and sits at the top left), the first 48 used, frames 7.5 degrees apart. Frame 0 points at the viewer (down the screen) and every next frame is turned 7.5
 -- degrees counter-clockwise (the way the game counts), so frame 24 points away (up the screen, straight ahead), 36 points left and 12 points right. The art is light grey with a dark outline and is
 -- tinted in game like the flat arrow (gold for the route, orange for straight at the goal).
-Arrow.SHAPES = { { "flat", "Flat arrow" }, { "classic", "3D classic" }, { "dart", "3D dart" }, { "chevron", "3D chevron" }, { "circle", "3D teardrop" } }
+Arrow.SHAPES = { { "flat", LocKey("Flat arrow") }, { "classic", LocKey("3D classic") }, { "dart", LocKey("3D dart") }, { "chevron", LocKey("3D chevron") }, { "circle", LocKey("3D teardrop") } }
 Arrow.SHAPE_DEFAULT = "classic"
 Arrow.FRAMES, Arrow.STEP, Arrow.UP_FRAME = 48, 7.5, 24
 Arrow.SHEET_PX, Arrow.CELL_PX, Arrow.COLS = 1024, 128, 7
@@ -245,7 +246,7 @@ function Arrow.SetOn(on)
   return Arrow.On()
 end
 -- Look settings (right-click the arrow): size in pixels, the distance under it, dimming while the aim is behind you. Defaults are not saved.
-Arrow.SIZES = { { "Small", 30 }, { "Normal", 44 }, { "Large", 64 }, { "Huge", 88 } }
+Arrow.SIZES = { { LocKey("Small"), 30 }, { LocKey("Normal"), 44 }, { LocKey("Large"), 64 }, { LocKey("Huge"), 88 } }
 function Arrow.GetSize()
   local n = GN.DB().opts.arrowSize
   if type(n) == "number" and GN.Finite(n) and n >= 16 and n <= 160 then return n end
@@ -362,8 +363,8 @@ local function build()
   frame:SetScript("OnEnter", function(self)
     if not unlocked then return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-    GameTooltip:SetText("Grand Navigator Arrow", 1, 1, 1)
-    GameTooltip:AddLine("Left-drag to move. Right-click and check 'Lock arrow' when done.", 0.85, 0.85, 0.85, true)
+    GameTooltip:SetText(L["Grand Navigator Arrow"], 1, 1, 1)
+    GameTooltip:AddLine(L["Left-drag to move. Right-click and check 'Lock arrow' when done."], 0.85, 0.85, 0.85, true)
     GameTooltip:Show()
   end)
   frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -389,7 +390,7 @@ function Arrow.Unlock(on)
   if not frame then return unlocked end
   if unlocked then
     tint(0.5, 0.8, 1); paint(0, 1)
-    frame.label:SetText("Drag to move  |  Right-click -> Lock arrow")
+    frame.label:SetText(L["Drag to move  |  Right-click -> Lock arrow"])
     frame:Show()
   elseif not Arrow.last then
     if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
@@ -399,6 +400,7 @@ function Arrow.Unlock(on)
   end
   return unlocked
 end
+GN.OnLocaleChange(function() if frame and unlocked then frame.label:SetText(L["Drag to move  |  Right-click -> Lock arrow"]) end end)
 -- Puts the arrow in the middle of the screen (the arrow itself, with its distance under it), or only in the middle left-right and where it is vertically.
 -- Saved like a drag, so it stays after a /reload. Returns the saved place.
 function Arrow.Center(horizontalOnly)
@@ -506,7 +508,7 @@ local function update(dt)
   fadeA = Arrow.Fade(fadeA, (state.dim and Arrow.DimOn()) and Arrow.DIM_ALPHA or 1, dt)
   paint(shownRel, fadeA)
   tint(Arrow.Color(state.mode == "route" and "route" or "direct"))
-  frame.label:SetText(Arrow.LabelOn() and format("%d yd", floor(state.dist + 0.5)) or "")
+  frame.label:SetText(Arrow.LabelOn() and format(L["%d yd"], floor(state.dist + 0.5)) or "")
   if not frame:IsShown() then frame:Show() end
 end
 

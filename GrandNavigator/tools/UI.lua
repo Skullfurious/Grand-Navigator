@@ -4,14 +4,19 @@
 --   UI.Label(parent, text, x, y, template)   a line of text
 --   UI.Header(parent, text, x, y, width)     a heading with a rule under it
 --   UI.Tip(widget, title, body, anchor)      the hover tooltip
+--   UI.Word(id)                              the shown word for a saved choice ("dots" is "Dots")
+--   UI.Fit(fontString, width)                shrinks a translated text that is wider than the room its English text has
 --   page:Check(parent, text, x, y, get, set, title, body, hit)
 --   page:Button(parent, text, x, y, width, fn, title, body)
 --   page:Slider(parent, text, x, y, width, min, max, step, get, set, format, default, body, scale, compact)
 --   page:Cycle(parent, x, y, width, names, get, set, text, title, body)   a button that steps to the next of `names` (the choice shows on it)
+--   page:List(parent, x, y, width, list, get, set, text, title, body)     a button that opens a menu of { value, text } choices
+-- Texts are given in English and translated here (GN.L), so a change of language re-letters an open page.
 -- Positions are pixels from the top left of the parent (y is negative downward). Every handler runs inside GN.Guard. Each control keeps its handler in `onClick`
 -- (a slider: `apply(v)`) so a test can use it without a mouse.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local UI = {}
 GN.UI = UI
 
@@ -19,10 +24,35 @@ UI.BORDER = { 0.6, 0.5, 0.3, 1 }       -- the edge of a check box, a value box a
 UI.RULE = { 0.55, 0.42, 0.24, 0.8 }    -- the line under a heading
 UI.GOLD = { 1, 0.82, 0, 1 }            -- a box being typed into or pointed at
 
--- A page of controls. page.Refresh() reads every control's setting again (an error in one is reported and the rest still refresh); page:Check, :Button, :Cycle and
+-- The words for the saved names of choices: route styles, line looks and arrow sizes. Returns the word in the language in use, or the id itself when it has none.
+local WORDS = {
+  fastest = LocKey("Fastest"), balanced = LocKey("Balanced"), solid = LocKey("Solid"), dots = LocKey("Dots"), dashes = LocKey("Dashes"),
+  small = LocKey("Small"), medium = LocKey("Medium"), large = LocKey("Large"), huge = LocKey("Huge"),
+}
+function UI.Word(id) return WORDS[id] and L[WORDS[id]] or tostring(id) end
+
+-- Translated texts are often longer than the English ones the page was laid out for. A fitted text is drawn smaller, down to UI.SHRINK, when it is wider than
+-- its room; English is never touched. The texts are measured again after a change of language.
+UI.SHRINK = 0.7
+local fits, shrunk = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }) -- font string -> its room; those drawn smaller now
+local function fitNow(fs, width)
+  if not fs.SetTextScale then return end
+  if shrunk[fs] then fs:SetTextScale(1); shrunk[fs] = nil end
+  if GN.CurrentLocale() == "enUS" then return end
+  local w = fs:GetStringWidth()
+  if type(w) == "number" and w > width then fs:SetTextScale(math.max(UI.SHRINK, width / w)); shrunk[fs] = true end
+end
+function UI.Fit(fs, width)
+  if type(fs) ~= "table" or not width then return end
+  fits[fs] = width
+  fitNow(fs, width)
+end
+GN.OnLocaleChange(function() for fs, width in pairs(fits) do fitNow(fs, width) end end)
+
+-- A page of controls. page.Refresh() reads every control's setting again (an error in one is reported and the rest still refresh); page:Check, :Button, :Cycle, :List and
 -- :Slider make a control of the page. Returns the page.
 function UI.Page()
-  local page = { refreshers = {}, controls = {} } -- controls: every control made, each with its `kind` (check, button, cycle, slider)
+  local page = { refreshers = {}, controls = {} } -- controls: every control made, each with its `kind` (check, button, cycle, list, slider)
   function page.Refresh()
     for _, fn in ipairs(page.refreshers) do
       local ok, err = pcall(fn)
@@ -32,35 +62,37 @@ function UI.Page()
   function page:Check(...) return UI.Check(self, ...) end
   function page:Button(...) return UI.Button(self, ...) end
   function page:Cycle(...) return UI.Cycle(self, ...) end
+  function page:List(...) return UI.List(self, ...) end
   function page:Slider(...) return UI.Slider(self, ...) end
   return page
 end
 
--- A hover tooltip: a white title and a wrapped grey explanation. Does nothing for something that is not a widget or a tip with no title.
+-- A hover tooltip: a white title and a wrapped grey explanation (body: an English text, or a function that returns the finished one). Does nothing for something that is not a widget or a tip with no title.
 function UI.Tip(w, title, body, anchor)
   if type(w) ~= "table" or type(w.SetScript) ~= "function" or type(title) ~= "string" then return end
   w:SetScript("OnEnter", GN.Guard("options tip", function(self)
     if not GameTooltip then return end
     GameTooltip:SetOwner(self, anchor or "ANCHOR_RIGHT")
-    GameTooltip:SetText(title, 1, 1, 1)
-    if body then GameTooltip:AddLine(body, 0.8, 0.8, 0.8, true) end
+    GameTooltip:SetText(L[title], 1, 1, 1)
+    if body then GameTooltip:AddLine(type(body) == "function" and body() or L[body], 0.8, 0.8, 0.8, true) end
     GameTooltip:Show()
   end))
   w:SetScript("OnLeave", GN.Guard("options tip", function() if GameTooltip then GameTooltip:Hide() end end))
 end
 
--- A line of text with its top left at (x, y). Returns the font string.
-function UI.Label(parent, text, x, y, template)
+-- A line of text with its top left at (x, y); `width` is the room it has, when something stands beside it. Returns the font string.
+function UI.Label(parent, text, x, y, template, width)
   local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlight")
   fs:SetPoint("TOPLEFT", x, y)
-  fs:SetText(text)
+  GN.LocText(fs, text)
   fs:SetJustifyH("LEFT")
+  UI.Fit(fs, width)
   return fs
 end
 
 -- A heading with a thin rule under it, `width` pixels across.
 function UI.Header(parent, text, x, y, width)
-  UI.Label(parent, text, x, y, "GameFontNormalLarge")
+  UI.Label(parent, text, x, y, "GameFontNormalLarge", width)
   local line = parent:CreateTexture(nil, "ARTWORK")
   line:SetPoint("TOPLEFT", x, y - 22)
   line:SetSize(width, 1)
@@ -84,7 +116,8 @@ function UI.Check(page, parent, text, x, y, get, set, title, body, hit)
   b:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
   local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   fs:SetPoint("LEFT", b, "RIGHT", 6, 0)
-  fs:SetText(text)
+  GN.LocText(fs, text)
+  UI.Fit(fs, (hit or 150) - 6)
   b.label = fs
   b:SetHitRectInsets(0, -(hit or 150), 0, 0) -- pointing at or clicking the label counts too
   b.get = get
@@ -110,7 +143,8 @@ function UI.Button(page, parent, text, x, y, width, fn, title, body)
   local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
   btn:SetSize(width, 24)
   btn:SetPoint("TOPLEFT", x, y)
-  btn:SetText(text)
+  GN.LocText(btn, text)
+  UI.Fit(btn:GetFontString(), width - 12)
   btn.onClick = function(self) fn(self); page.Refresh() end
   btn:SetScript("OnClick", GN.Guard("options", btn.onClick))
   btn.kind, btn.text = "button", text
@@ -126,9 +160,34 @@ function UI.Cycle(page, parent, x, y, width, names, get, set, text, title, body)
     local at = 1
     for i, name in ipairs(names) do if name == get() then at = i end end
     set(names[at % #names + 1])
-  end, title, body and (body .. " Click to switch to the next choice.") or nil)
-  page.refreshers[#page.refreshers + 1] = function() btn:SetText(text(get())) end
+  end, title, body and function() return L[body] .. " " .. L["Click to switch to the next choice."] end or nil)
+  page.refreshers[#page.refreshers + 1] = function() btn:SetText(text(get())); UI.Fit(btn:GetFontString(), width - 12) end
   btn.kind = "cycle"
+  btn.get = get
+  return btn
+end
+
+-- A button that opens a menu of choices and shows `text()` on its face. list() returns { { value, text }, ... } with the texts ready to show, get() the value in
+-- use, set(value) takes one. On a client without the menu API a click takes the next choice. Returns the button.
+function UI.List(page, parent, x, y, width, list, get, set, text, title, body)
+  local btn
+  btn = UI.Button(page, parent, "", x, y, width, function()
+    local items = list()
+    local mu = GN.Global("MenuUtil")
+    if mu and mu.CreateContextMenu then
+      local ok = pcall(mu.CreateContextMenu, btn, function(_, root)
+        for _, e in ipairs(items) do
+          root:CreateRadio(e.text, function() return get() == e.value end, function() set(e.value); page.Refresh() end)
+        end
+      end)
+      if ok then return end
+    end
+    local at = 1
+    for i, e in ipairs(items) do if e.value == get() then at = i end end
+    set(items[at % #items + 1].value)
+  end, title, body)
+  page.refreshers[#page.refreshers + 1] = function() btn:SetText(text()); UI.Fit(btn:GetFontString(), width - 12) end
+  btn.kind = "list"
   btn.get = get
   return btn
 end
@@ -138,7 +197,7 @@ end
 -- `compact` sets the title in small type with the slider close under it. Returns the slider (its `apply(v)` takes a value the way a drag does).
 function UI.Slider(page, parent, text, x, y, width, minv, maxv, step, get, set, format, default, body, scale, compact)
   scale = scale or 1
-  local title = text and UI.Label(parent, text, x, y, compact and "GameFontNormalSmall" or "GameFontNormal")
+  local title = text and UI.Label(parent, text, x, y, compact and "GameFontNormalSmall" or "GameFontNormal", width + 62)
   local s = CreateFrame("Slider", nil, parent)
   s:SetOrientation("HORIZONTAL")
   s:SetSize(width, 14)
@@ -204,8 +263,8 @@ function UI.Slider(page, parent, text, x, y, width, minv, maxv, step, get, set, 
     setBorder(UI.GOLD)
     if not GameTooltip then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Click To Type A Value", 1, 1, 1)
-    if default ~= nil then GameTooltip:AddLine("Default: " .. format(default), 0.7, 0.7, 0.7) end
+    GameTooltip:AddLine(L["Click To Type A Value"], 1, 1, 1)
+    if default ~= nil then GameTooltip:AddLine(string.format(L["Default: %s"], format(default)), 0.7, 0.7, 0.7) end
     GameTooltip:Show()
   end))
   box:SetScript("OnLeave", GN.Guard("options tip", function()
@@ -235,6 +294,6 @@ function UI.Slider(page, parent, text, x, y, width, minv, maxv, step, get, set, 
   s.kind = "slider"
   s.get = get
   page.controls[#page.controls + 1] = s
-  UI.Tip(s, text or "Value", body)
+  UI.Tip(s, text or LocKey("Value"), body)
   return s
 end

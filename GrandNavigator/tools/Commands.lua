@@ -5,7 +5,12 @@ local GN = GrandNavigator
 local Overlay, Floor, Mesh, API, Test = GN.Overlay, GN.Floor, GN.Mesh, GN.API, GN.Test
 local sqrt, floor, abs, max = math.sqrt, math.floor, math.abs, math.max
 
+local L, LocKey = GN.L, GN.LocKey
+
 local P = function(...) GN.Print(...) end
+local D = P -- a diagnostic line for the author: it has no translation and is always in English
+local function onOff(on) return on and L["on"] or L["off"] end
+local function ONOFF(on) return on and L["ON"] or L["OFF"] end
 local function r1(v) return floor(v * 10 + 0.5) / 10 end
 
 -- Text popup (copyable) -------------------------------------------------------------------------------------------------------
@@ -20,7 +25,7 @@ function GN.ShowText(title, text)
       local close = CreateFrame("Button", nil, f)
       close:SetSize(50, 18); close:SetPoint("TOPRIGHT", -6, -4)
       local ct = close:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-      ct:SetPoint("CENTER"); ct:SetText("Close")
+      ct:SetPoint("CENTER"); GN.LocText(ct, "Close")
       close:SetScript("OnClick", function() f:Hide() end)
     end
     popup = f
@@ -155,10 +160,10 @@ function C.help()
   S("  diag (also /diag)   run every check and open the report;   debug (also /debug)   start recording, again to stop and open the log")
 end
 
--- Route styles: what each says to the player (the same sentences are the tooltip of the Style button).
+-- Route styles: the name as chat shows it and what each says to the player.
 local STYLE_TEXT = {
-  fastest = { "Fastest", "The shortest walk. Cuts across fields and goes straight over hills." },
-  balanced = { "Balanced", "Takes roads when they aren't much longer, and goes round steep hills. The default." },
+  fastest = { LocKey("FASTEST"), LocKey("The shortest walk. Cuts across fields and goes straight over hills.") },
+  balanced = { LocKey("BALANCED"), LocKey("Takes roads when they aren't much longer, and goes round steep hills. The default.") },
 }
 GN.STYLE_TEXT = STYLE_TEXT
 -- The style in use as a coloured word for chat lines: fastest orange, balanced green.
@@ -166,7 +171,7 @@ local STYLE_COLOR = { fastest = "ffff8833", balanced = "ff55dd55" }
 function GN.StyleTag(name)
   name = GN.Search.StyleName(name)
   local t = STYLE_TEXT[name]
-  return format("|c%s%s|r", STYLE_COLOR[name] or "ffffffff", (t and t[1] or name):upper())
+  return format("|c%s%s|r", STYLE_COLOR[name] or "ffffffff", t and L[t[1]] or name:upper())
 end
 -- /gn style [fastest | balanced | next]: shows or sets the route style; a route being followed is planned again in the new one.
 function C.style(args)
@@ -183,12 +188,12 @@ function C.style(args)
     if d then GN.Nav.GoTo(d.map, d.x, d.y, d.z, d.src) end
   end
   local cur = S.StyleName()
-  P("route style: %s. %s%s", GN.StyleTag(cur), STYLE_TEXT[cur][2], (want and want ~= "") and "" or "  (/gn style fastest | balanced)")
+  P("route style: %s. %s%s", GN.StyleTag(cur), L[STYLE_TEXT[cur][2]], (want and want ~= "") and "" or "  (/gn style fastest | balanced)")
   if want and want ~= "" and GN.Nav and GN.Nav.dest then P("the route is planned again in this style") end
 end
 
 -- /gn look [solid | dots | dashes | next]: how the route lines are drawn (saved).
-local LOOK_TEXT = { solid = "unbroken lines", dots = "small round beads", dashes = "thicker rectangles with gaps" }
+local LOOK_TEXT = { solid = LocKey("unbroken lines"), dots = LocKey("small round beads"), dashes = LocKey("thicker rectangles with gaps") }
 function C.look(args)
   local O = GN.Overlay
   local want = (args or ""):lower():match("^%s*(%S*)")
@@ -198,7 +203,7 @@ function C.look(args)
   end
   if want and want ~= "" and not O.SetLook(want) then return P("unknown look '%s': solid, dots or dashes", want) end
   local cur = O.Look()
-  P("route lines: %s (%s)%s", cur, LOOK_TEXT[cur], (want and want ~= "") and "" or "  (/gn look solid | dots | dashes)")
+  P("route lines: %s (%s)%s", cur, L[LOOK_TEXT[cur]], (want and want ~= "") and "" or "  (/gn look solid | dots | dashes)")
 end
 
 -- /gn ends [on|off]: the dots at the ends of a route on the world map (off by default; the minimap keeps its own).
@@ -207,7 +212,7 @@ function C.ends(args)
   local want = (args or ""):lower():match("^%s*(%S*)")
   if want == "on" or want == "off" then O.SetWorldEnds(want == "on")
   elseif want ~= "" then return P("ends: on or off") end
-  P("dots at the ends of a route on the world map: %s%s", O.WorldEnds() and "on" or "off", want ~= "" and "" or "  (/gn ends on | off)")
+  P("dots at the ends of a route on the world map: %s%s", onOff(O.WorldEnds()), want ~= "" and "" or "  (/gn ends on | off)")
 end
 
 function C.menu() if GN.Menu then GN.Menu.Open() end end
@@ -219,7 +224,7 @@ function C.silent(args)
   if w == "on" then GN.SetSilent(true)
   elseif w == "off" then GN.SetSilent(false)
   elseif w ~= "" then return GN.Say("silent: on or off (/gn silent on|off)") end
-  GN.Say("silent mode: %s (routine chat output is %s)", GN.SilentOn() and "ON" or "OFF", GN.SilentOn() and "hidden" or "shown")
+  GN.Say("silent mode: %s (routine chat output is %s)", ONOFF(GN.SilentOn()), GN.SilentOn() and L["hidden"] or L["shown"])
 end
 -- /gn avoid [on|off]: skirt opposing-faction towns and guard hubs when routing
 function C.avoid(args)
@@ -229,7 +234,7 @@ function C.avoid(args)
   if w == "on" then H.SetOn(true)
   elseif w == "off" then H.SetOn(false)
   elseif w ~= "" then return GN.Say("avoid: on or off (/gn avoid on|off)") end
-  GN.Say("avoid enemy towns: %s", H.On() and "ON" or "OFF")
+  GN.Say("avoid enemy towns: %s", ONOFF(H.On()))
 end
 -- /gn test [all | verbose | list | data | engine | jobs | nav | api | trip | edge | options | report | env | game | words]: unified testing (tools/AutoTest.lua).
 function C.test(args)
@@ -250,22 +255,22 @@ function C.status()
   L("axis frame %d (%s), floor: %s", f, cal and "confirmed against the map" or "not yet confirmed", Floor.state.known and format("known z %.1f (%s)", Floor.state.z or 0, Floor.state.how) or format("%s, %d layers", Floor.state.how, Floor.state.layers or 0))
   L("%d waypoints, cliffs %s, drops %s, avoid water %s", #Test.wps, tostring(Test.opts.cliffs), tostring(Test.opts.drops), tostring(Test.opts.noWater))
   if GN.Debug and GN.Debug.StatusLines then for _, line in ipairs(GN.Debug.StatusLines()) do out[#out + 1] = line end end
-  GN.ShowText("Grand Navigator: status (Ctrl+A, Ctrl+C to copy)", table.concat(out, "\n"))
+  GN.ShowText(GN.L["Grand Navigator: status (Ctrl+A, Ctrl+C to copy)"], table.concat(out, "\n"))
 end
 
 function C.pos()
   local map, x, y = GN.PlayerWorld()
   if not map then return P("no position from the map API") end
   local ua, ub, uc, ud = GN.UnitPositionRaw()
-  P("you are at map coordinates %s", GN.Zone(map, x, y) or "unknown")
-  P("map %s  x %.2f  y %.2f   (UnitPosition: %s %s %s %s)", tostring(map), x, y, tostring(ua and r1(ua)), tostring(ub and r1(ub)), tostring(uc), tostring(ud))
+  P("you are at map coordinates %s", GN.Zone(map, x, y) or L["unknown"])
+  D("map %s  x %.2f  y %.2f   (UnitPosition: %s %s %s %s)", tostring(map), x, y, tostring(ua and r1(ua)), tostring(ub and r1(ub)), tostring(uc), tostring(ud))
   local r, c = Mesh.TileOf(x, y)
-  P("tile %d_%d  data: %s", r, c, tostring(Mesh.HasTile(map, r, c)))
+  D("tile %d_%d  data: %s", r, c, tostring(Mesh.HasTile(map, r, c)))
   if Mesh.Has(map) then
     GN.Run(function()
       local layers = Mesh.Layers(Mesh.Candidates(map, x, y, nil, Floor.SNAP))
       if #layers == 0 then return P("no mesh under you (nearest within %d yd: none)", Floor.SNAP) end
-      for i, l in ipairs(layers) do P("  layer %d: z %.1f  (%d polygons)", i, l.z, #l.cands) end
+      for i, l in ipairs(layers) do D("  layer %d: z %.1f  (%d polygons)", i, l.z, #l.cands) end
     end)
   end
 end
@@ -284,14 +289,14 @@ function C.floor(args)
     end
     local layers = Floor.Layers()
     local s = Floor.state
-    P("floor: %s (%s), %d layer(s) here", s.known and "known" or "ambiguous", s.how, #layers)
-    for i, l in ipairs(layers) do P("  %d: z %.1f %s", i, l.z, l.current and "<- you" or "") end
+    P("floor: %s (%s), %d layer(s) here", s.known and L["known"] or L["ambiguous"], s.how, #layers)
+    for i, l in ipairs(layers) do D("  %d: z %.1f %s", i, l.z, l.current and L["<- you"] or "") end
   end)
 end
 
 function C.track(args)
   Floor.want = args ~= "off"
-  P("floor tracking %s (samples your position 4 times a second to follow which layer you are on)", Floor.want and "on" or "off")
+  P("floor tracking %s (samples your position 4 times a second to follow which layer you are on)", onOff(Floor.want))
 end
 
 function C.anchor()
@@ -307,7 +312,7 @@ function C.stop() GN.Nav.Stop() end
 -- /gn way [zone] x y [title]: a place by zone name and map coordinates (also /way when no other add-on owns it)
 function C.way(args)
   local ok, text, same = GN.Goals.Way(args)
-  if not ok then return P("%s", text) end
+  if not ok then return P(text) end
   if same then return P("way: %s is where you are already going", text) end
   P("way: routing to %s (/gn stop to cancel)", text)
 end
@@ -317,17 +322,17 @@ function C.corpse(args)
   local word, value = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
   if word == "auto" then
     if value == "on" or value == "off" then GN.Goals.SetCorpseAuto(value == "on") end
-    return P("corpse: the automatic route after you release is %s (/gn corpse auto on|off)", GN.Goals.CorpseAuto() and "on" or "off")
+    return P("corpse: the automatic route after you release is %s (/gn corpse auto on|off)", onOff(GN.Goals.CorpseAuto()))
   end
   if word == "prep" then
     if value == "on" or value == "off" then GN.Goals.SetCorpsePrep(value == "on") end
     local c = GN.Goals.CorpseCache()
-    local warm = c and c.route and format(", cached %.0f yd route ready", c.route.length or 0) or ""
-    return P("corpse: loose background pre-caching is %s%s (/gn corpse prep on|off)", GN.Goals.CorpsePrepOn() and "on" or "off", warm)
+    local warm = c and c.route and format(L[", cached %.0f yd route ready"], c.route.length or 0) or ""
+    return P("corpse: loose background pre-caching is %s%s (/gn corpse prep on|off)", onOff(GN.Goals.CorpsePrepOn()), warm)
   end
   local ok, why = GN.Goals.Corpse()
-  if not ok then return P("corpse: %s", why) end
-  P("corpse: %s (/gn stop to cancel)", why == "cached" and "instant loose route ready to your body" or "routing to your body")
+  if not ok then return P("corpse: " .. why) end
+  P(why == "cached" and "corpse: instant loose route ready to your body (/gn stop to cancel)" or "corpse: routing to your body (/gn stop to cancel)")
 end
 
 -- /gn quest [on|off|source auto|native|questie]: route to the focused quest now, or set how the focused quest is followed (tools/Quest.lua)
@@ -336,7 +341,7 @@ function C.quest(args)
   local word, value = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
   if word == "on" or word == "off" then
     Q.SetOn(word == "on")
-    return P("quest: following the focused quest is %s", Q.On() and "on" or "off")
+    return P("quest: following the focused quest is %s", onOff(Q.On()))
   elseif word == "source" then
     if value ~= "" and not Q.SetSource(value) then return P("quest: source is auto, native (the game's own pins) or questie") end
     return P("quest: places come from %s (/gn quest source auto|native|questie)", Q.Source())
@@ -344,8 +349,8 @@ function C.quest(args)
   local id = Q.Focused()
   if not id then return P("quest: no quest is focused (focus one in the Questie tracker or the quest log)") end
   local ok, res = Q.Go(id, true)
-  if not ok then return P("quest: %s", tostring(res)) end
-  P("quest: routing to %s (%s; /gn stop to cancel)", res.title, res.how)
+  if not ok then return P("quest: " .. tostring(res)) end
+  P("quest: routing to %s (%s; /gn stop to cancel)", GN.Goals.ShownTitle(res.title), L[res.how])
 end
 
 -- /gn near <kind> [word]: the nearest repair vendor, inn, flight master... and a route to it (tools/Services.lua)
@@ -373,12 +378,12 @@ function C.errors(args)
     return P("errors: cleared")
   end
   local list = GN.errors or {}
-  P("errors: %d caught since load (%d different)%s", GN.errorCount or 0, #list, #list == 0 and "; nothing to show" or "")
-  for _, e in ipairs(list) do P("  %s %s x%d: %s", e.at, e.name, e.count, e.msg) end
+  P("errors: %d caught since load (%d different)%s", GN.errorCount or 0, #list, #list == 0 and L["; nothing to show"] or "")
+  for _, e in ipairs(list) do D("  %s %s x%d: %s", e.at, e.name, e.count, e.msg) end
   local saved = GN.DB().errors
   if #list == 0 and saved and #saved > 0 then
     P("from earlier sessions:")
-    for _, e in ipairs(saved) do P("  %s %s x%s (v%s): %s", tostring(e.at), tostring(e.name), tostring(e.count), tostring(e.v), tostring(e.msg)) end
+    for _, e in ipairs(saved) do D("  %s %s x%s (v%s): %s", tostring(e.at), tostring(e.name), tostring(e.count), tostring(e.v), tostring(e.msg)) end
   end
   if #list > 0 or (saved and #saved > 0) then P("(/gn errors clear forgets them; send them with /gn info, which includes them)") end
 end
@@ -387,7 +392,7 @@ end
 function C.tracker(args)
   local v = (args or ""):lower():match("^%s*(%S*)")
   if v == "on" or v == "off" then GN.Goals.SetTracker(v == "on") end
-  P("tracker: the line with the distance and time left is %s (/gn tracker on|off)", GN.Goals.TrackerOn() and "on" or "off")
+  P("tracker: the line with the distance and time left is %s (/gn tracker on|off)", onOff(GN.Goals.TrackerOn()))
 end
 
 -- /gn guard [on|off|share N]: the frame guard. On (the default), work done over several frames (searches) takes N percent of a frame as the game runs it
@@ -402,7 +407,7 @@ function C.guard(args)
   end
   local scale, hitches, base, budget = GN.GuardInfo()
   P("guard: the frame guard is %s; jobs take %d%% of a frame (/gn guard on|off|share N); %.1f ms now (the game costs %.1f ms a frame, budget scale %.2f, %d hitches)",
-    GN.GuardOn() and "on" or "off", math.floor(GN.JobShare() * 100 + 0.5), budget, base, scale, hitches)
+    onOff(GN.GuardOn()), math.floor(GN.JobShare() * 100 + 0.5), budget, base, scale, hitches)
 end
 
 -- /gn preload [on|off|now]: whether the data addons of the continent are loaded while a loading screen hides the load (tools/../Preload.lua). `now` loads them for the
@@ -418,9 +423,9 @@ function C.preload(args)
     local ms = 0
     local loads = GN.prof.loads
     for i = #loads - #names + 1, #loads do ms = ms + loads[i].ms end
-    return P("preload: map %s: %s", tostring(map), #names > 0 and string.format("%d data addons loaded in %.0f ms (%s)", #names, ms, table.concat(names, ", ")) or "nothing left to load (it was loaded already, or the map has no data)")
+    return P("preload: map %s: %s", tostring(map), #names > 0 and string.format(L["%d data addons loaded in %.0f ms (%s)"], #names, ms, table.concat(names, ", ")) or L["nothing left to load (it was loaded already, or the map has no data)"])
   end
-  P("preload: the data of your continent is loaded during loading screens: %s (/gn preload on|off|now)", PL.On() and "on" or "off")
+  P("preload: the data of your continent is loaded during loading screens: %s (/gn preload on|off|now)", onOff(PL.On()))
 end
 
 -- /gn arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]: the direction arrow (tools/Arrow.lua) and the party arrows (tools/Party.lua)
@@ -436,7 +441,7 @@ function C.arrow(args)
       return P("arrow: the party arrows are %s (/gn arrow party size %s)", GN.Party.Scale(), table.concat(names, "|"))
     end
     if rest == "on" or rest == "off" then GN.Party.SetOn(rest == "on") end
-    return P("arrow: the arrows on the party portraits are %s, size %s (/gn arrow party on|off|size)", GN.Party.On() and "on" or "off", GN.Party.Scale())
+    return P("arrow: the arrows on the party portraits are %s, size %s (/gn arrow party on|off|size)", onOff(GN.Party.On()), GN.Party.Scale())
   elseif v == "shape" then
     local names = {}
     for _, e in ipairs(A.SHAPES) do names[#names + 1] = e[1] end
@@ -445,7 +450,7 @@ function C.arrow(args)
   elseif v == "unlock" then A.Unlock(true); return P("arrow: drag it where you want it, then /gn arrow lock")
   elseif v == "lock" then A.Unlock(false)
   elseif v == "reset" then A.Reset(); return P("arrow: back at the top of the screen") end
-  P("arrow: the direction arrow is %s (/gn arrow on|off|unlock|lock|reset|shape|party)", A.On() and "on" or "off")
+  P("arrow: the direction arrow is %s (/gn arrow on|off|unlock|lock|reset|shape|party)", onOff(A.On()))
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived
@@ -453,7 +458,7 @@ function C.arrive(args)
   local G = GN.Goals
   if (args or "") ~= "" then
     local ok, v = G.SetArrive(args)
-    if not ok then return P("arrive: %s (%d to %d yards)", tostring(v), G.ARRIVE_MIN, G.ARRIVE_MAX) end
+    if not ok then return P("arrive: %s (%d to %d yards)", L[tostring(v)], G.ARRIVE_MIN, G.ARRIVE_MAX) end
   end
   P("arrive: a route ends %d yards from its goal (%d to %d: /gn arrive N)", GN.Nav.ARRIVE, G.ARRIVE_MIN, G.ARRIVE_MAX)
 end
@@ -463,7 +468,7 @@ function C.tolerance(args)
   local G = GN.Goals
   if (args or "") ~= "" then
     local ok, v = G.SetTolerance(args)
-    if not ok then return P("tolerance: %s (%d to %d yards)", tostring(v), G.OFF_MIN, G.OFF_MAX) end
+    if not ok then return P("tolerance: %s (%d to %d yards)", L[tostring(v)], G.OFF_MIN, G.OFF_MAX) end
   end
   P("tolerance: a new route is planned %d yards off the line (%d to %d: /gn tolerance N; a wider setting follows less strictly)", GN.Nav.OFF, G.OFF_MIN, G.OFF_MAX)
 end
@@ -471,7 +476,7 @@ end
 function C.why(args)
   local text = Overlay.WhyText(tonumber(args) or 30)
   P("layer history (newest last; set = drawn, clear = removed, with the file and line that asked):")
-  for line in text:gmatch("[^\n]+") do P("  " .. line) end
+  for line in text:gmatch("[^\n]+") do D("  " .. line) end
 end
 
 function C.info(args) GN.Debug.RouteInfo(args) end
@@ -514,7 +519,8 @@ function C.trip(args)
   TR.Refresh()
   TR.Trip(from, to, o, function(res)
     if not res.ok then return P("trip: no trip found (%s)", tostring(res.reason)) end
-    P("trip: about %s in all (walking %.1f yd/s%s)", TR.Clock(res.seconds), res.speed, (res.assumed and #res.assumed > 0) and ("; flight masters on " .. (function() local n = {} for _, m in ipairs(res.assumed) do n[#n + 1] = TR.MapName[m] or tostring(m) end return table.concat(n, " and ") end)() .. " are assumed available until you open a flight map there") or "")
+    local assumed = res.assumed and #res.assumed > 0 and format(L["; flight masters on %s are assumed available until you open a flight map there"], TR.MapNames(res.assumed)) or ""
+    P("trip: about %s in all (walking %.1f yd/s%s)", TR.Clock(res.seconds), res.speed, assumed)
     for _, line in ipairs(TR.Describe(res)) do P("  " .. line) end
     GN.trip = res
     if go then TR.Follow(res) end
@@ -525,14 +531,14 @@ end
 function C.taxi()
   local TR = GN.Transport
   local E = Enum and Enum.FlightPathState
-  P("C_TaxiMap: %s, Enum.FlightPathState: %s, taxi map open: %s", tostring(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes ~= nil), tostring(E ~= nil), tostring(NumTaxiNodes and NumTaxiNodes() or 0))
+  D("C_TaxiMap: %s, Enum.FlightPathState: %s, taxi map open: %s", tostring(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes ~= nil), tostring(E ~= nil), tostring(NumTaxiNodes and NumTaxiNodes() or 0))
   for _, ui in ipairs({ 1414, 1415 }) do
     local ok, list = pcall(C_TaxiMap and C_TaxiMap.GetAllTaxiNodes or function() end, ui)
     local by, n = {}, 0
     if ok and type(list) == "table" then for _, nd in ipairs(list) do n = n + 1; by[tostring(nd.state)] = (by[tostring(nd.state)] or 0) + 1 end end
     local parts = {}
     for k, v in pairs(by) do parts[#parts + 1] = k .. "=" .. v end
-    P("uiMap %d: %s, %d nodes (state:count) %s", ui, ok and "ok" or "error", n, table.concat(parts, " "))
+    D("uiMap %d: %s, %d nodes (state:count) %s", ui, ok and "ok" or "error", n, table.concat(parts, " "))
   end
   -- the same list asked per zone map: Elwynn, Dun Morogh, Westfall, Durotar, the continents
   if C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap then
@@ -540,36 +546,44 @@ function C.taxi()
       local ok, list = pcall(C_TaxiMap.GetTaxiNodesForMap, ui)
       local n, st = 0, {}
       if ok and type(list) == "table" then for _, nd in ipairs(list) do n = n + 1; st[#st + 1] = tostring(nd.state) end end
-      P("GetTaxiNodesForMap %d: %s, %d nodes %s", ui, ok and "ok" or "error", n, table.concat(st, ",", 1, math.min(#st, 8)))
+      D("GetTaxiNodesForMap %d: %s, %d nodes %s", ui, ok and "ok" or "error", n, table.concat(st, ",", 1, math.min(#st, 8)))
       if ui == 1429 and ok and type(list) == "table" then
         -- every field of the first nodes, and how many have each value of any flag-like field
         for k = 1, math.min(#list, 3) do
           local parts = {}
           for key, v in pairs(list[k]) do parts[#parts + 1] = tostring(key) .. "=" .. (type(v) == "table" and "{x=" .. tostring(v.x) .. ",y=" .. tostring(v.y) .. "}" or tostring(v)) end
           table.sort(parts)
-          P("  node %d: %s", k, table.concat(parts, " "))
+          D("  node %d: %s", k, table.concat(parts, " "))
         end
         local tally = {}
         for _, nd in ipairs(list) do for key, v in pairs(nd) do if type(v) == "boolean" or key == "state" or key == "slotIndex" then local t = key .. "=" .. tostring(v); tally[t] = (tally[t] or 0) + 1 end end end
         local tl = {}
         for t, c in pairs(tally) do tl[#tl + 1] = t .. " x" .. c end
         table.sort(tl)
-        P("  flags: %s", table.concat(tl, "  "))
+        D("  flags: %s", table.concat(tl, "  "))
       end
     end
   else
-    P("C_TaxiMap.GetTaxiNodesForMap does not exist in this client")
+    D("C_TaxiMap.GetTaxiNodesForMap does not exist in this client")
   end
   local known = 0
   for _ in pairs(TR.Known()) do known = known + 1 end
-  P("stored as discovered: %d (Reachable=%s Current=%s)", known, E and tostring(E.Reachable) or "?", E and tostring(E.Current) or "?")
+  D("stored as discovered: %d (Reachable=%s Current=%s)", known, E and tostring(E.Reachable) or "?", E and tostring(E.Current) or "?")
 end
 
 -- Test switches for the trip planner: /gn noflight, /gn nozeppelin, /gn noboat, /gn notram, /gn noteleport; /gn nolift stops routes riding lifts
+local RIDE_SWITCH = { -- what is said when a kind is switched off, and on again
+  flight = { LocKey("flights are OFF for the trip planner"), LocKey("flights are allowed again for the trip planner") },
+  zeppelin = { LocKey("zeppelins are OFF for the trip planner"), LocKey("zeppelins are allowed again for the trip planner") },
+  boat = { LocKey("boats are OFF for the trip planner"), LocKey("boats are allowed again for the trip planner") },
+  tram = { LocKey("trams are OFF for the trip planner"), LocKey("trams are allowed again for the trip planner") },
+  teleport = { LocKey("teleports are OFF for the trip planner"), LocKey("teleports are allowed again for the trip planner") },
+  lift = { LocKey("lifts are OFF for the trip planner"), LocKey("lifts are allowed again for the trip planner") },
+}
 for _, k in ipairs({ "flight", "zeppelin", "boat", "tram", "teleport", "lift" }) do
   C["no" .. k] = function()
     local off = GN.Transport.Toggle(k)
-    P("%ss are %s for the trip planner", k, off and "OFF" or "allowed again")
+    P(RIDE_SWITCH[k][off and 1 or 2])
   end
 end
 
@@ -631,7 +645,7 @@ function C.rec(args)
 end
 
 -- Display toggles -------------------------------------------------------------------------------------------------------------
-function C.labels(args) Overlay.labels = args ~= "off"; P("point labels %s", Overlay.labels and "on" or "off") end
+function C.labels(args) Overlay.labels = args ~= "off"; P("point labels %s", onOff(Overlay.labels)) end
 function C.mesh(args)
   args = args or ""
   local n = tonumber(args:match("%d+%.?%d*"))
@@ -641,7 +655,7 @@ function C.mesh(args)
     if args:find("tri") then Overlay.meshStyle = "tri" elseif args:find("outline") then Overlay.meshStyle = "outline" end
     if args:find("all") then Overlay.meshAll = true elseif args:find("own") then Overlay.meshAll = false end
   end
-  if Overlay.mesh then P("mesh view on, %d yd, style %s%s (/gn mesh off | N | tri | outline | all | own)", Overlay.mesh, tostring(Overlay.meshStyle or "outline"), Overlay.meshAll and ", all layers" or "")
+  if Overlay.mesh then P("mesh view on, %d yd, style %s%s (/gn mesh off | N | tri | outline | all | own)", Overlay.mesh, tostring(Overlay.meshStyle or "outline"), Overlay.meshAll and L[", all layers"] or "")
   else P("mesh view off") end
   Overlay.Refresh()
 end
@@ -654,19 +668,19 @@ function C.beacon(args)
   if a == "off" then B.SetOn(false); return P("beacon: OFF") end
   if a == "hud" then
     if b == "on" then B.SetHud(true) elseif b == "off" then B.SetHud(false) else B.SetHud(not B.HudOn()) end
-    return P("beacon HUD ring: %s", B.HudOn() and "ON" or "OFF")
+    return P("beacon HUD ring: %s", ONOFF(B.HudOn()))
   end
   if a == "radius" then
     local ok, v = B.SetRadius(b)
-    if not ok then return P("beacon radius: %s (%d..%d)", tostring(v), B.RADIUS_MIN, B.RADIUS_MAX) end
+    if not ok then return P("beacon radius: %s (%d..%d)", L[tostring(v)], B.RADIUS_MIN, B.RADIUS_MAX) end
     return P("beacon HUD radius: %d px", v)
   end
   if a == "alpha" then
     local ok, v = B.SetAlpha(b)
-    if not ok then return P("beacon alpha: %s (0.1..1.0)", tostring(v)) end
+    if not ok then return P("beacon alpha: %s (0.1..1.0)", L[tostring(v)]) end
     return P("beacon HUD alpha: %.2f", v)
   end
-  P("beacon: %s (HUD ring %s, radius %d px, alpha %.2f)", B.On() and "ON" or "OFF", B.HudOn() and "ON" or "OFF", B.Radius(), B.Alpha())
+  P("beacon: %s (HUD ring %s, radius %d px, alpha %.2f)", ONOFF(B.On()), ONOFF(B.HudOn()), B.Radius(), B.Alpha())
 end
 
 function C.overlay() Overlay.Retry(); P("overlay restarted") end
@@ -692,14 +706,14 @@ function C.log(args)
   for i = max(1, #db.log - n + 1), #db.log do
     local r = db.log[i]
     if r.kind == "route" then
-      P("%d route %s %.0f,%.0f -> %.0f,%.0f  %s", i, r.at, r.from.x, r.from.y, r.to.x, r.to.y, r.ok and format("%.0f yd %d pts, audit %s", r.length, #r.points, r.audit and (r.audit.off .. "/" .. r.audit.samples .. " off") or "-") or tostring(r.reason))
+      D("%d route %s %.0f,%.0f -> %.0f,%.0f  %s", i, r.at, r.from.x, r.from.y, r.to.x, r.to.y, r.ok and format("%.0f yd %d pts, audit %s", r.length, #r.points, r.audit and (r.audit.off .. "/" .. r.audit.samples .. " off") or "-") or tostring(r.reason))
     elseif r.kind == "testpath" then
-      P("%d testpath %s %d waypoints, %s yd", i, r.at, #r.waypoints, tostring(r.length))
+      D("%d testpath %s %d waypoints, %s yd", i, r.at, #r.waypoints, tostring(r.length))
     else
-      P("%d %s %s", i, r.kind, r.at)
+      D("%d %s %s", i, r.kind, r.at)
     end
   end
-  P("%d records; /reload or log out writes them to WTF\\...\\SavedVariables\\GrandNavigator.lua", #db.log)
+  D("%d records; /reload or log out writes them to WTF\\...\\SavedVariables\\GrandNavigator.lua", #db.log)
 end
 
 function C.export()
@@ -707,7 +721,7 @@ function C.export()
   if not (current and current.points) then return P("no route yet") end
   local lines = { format("-- Grand Navigator route, %d points, %.1f yd", #current.points, current.length) }
   for i, p in ipairs(current.points) do lines[#lines + 1] = format("%d  %.2f  %.2f  %.2f  %s", i, p.x, p.y, p.z, p.kind or "") end
-  GN.ShowText("Grand Navigator: last route", table.concat(lines, "\n"))
+  GN.ShowText(L["Grand Navigator: last route"], table.concat(lines, "\n"))
 end
 
 -- The five routes of the offline comparison (GN.SUITE), so every build can be re-run in the same places. (/gn test suite opens the full Suite window.)
@@ -716,13 +730,13 @@ function C.quick(args)
   local o = optsFrom(flags)
   o.log = true
   local map = 0
-  P("suite (raw navmesh length in brackets):")
+  D("suite (raw navmesh length in brackets):")
   for _, case in ipairs(GN.SUITE) do
     API.Route({ map = map, x = case[2][1], y = case[2][2] }, { map = map, x = case[3][1], y = case[3][2] }, o, function(res)
       if res.ok then
-        P("  %s: %.0f yd [%d], %d pts, %.0f ms, audit %s", case[1], res.length, case[4], #res.points, res.ms, res.audit and (res.audit.off .. "/" .. res.audit.samples .. " off") or "-")
+        D("  %s: %.0f yd [%d], %d pts, %.0f ms, audit %s", case[1], res.length, case[4], #res.points, res.ms, res.audit and (res.audit.off .. "/" .. res.audit.samples .. " off") or "-")
       else
-        P("  %s: %s", case[1], tostring(res.reason))
+        D("  %s: %s", case[1], tostring(res.reason))
       end
     end)
   end

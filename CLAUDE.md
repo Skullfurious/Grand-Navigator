@@ -142,3 +142,15 @@ The offline checks cannot judge drawing, click handling or the client's API beha
 5. Confirm `NOTICE.md` matches the data headers.
 6. Commit, confirm `git status --short` is clean, then build the zip with `..\deploy.ps1 GrandNavigator -ZipOnly`. The script packages the files on disk, so a clean tree is what keeps untracked work out.
 7. Push, tag and publish only when the user asks.
+
+## Localization (standing rule)
+
+Every text a player sees is translated. Do this for each new or changed feature without being asked; a feature is not finished until it is done.
+
+1. Never put plain English in the UI, chat replies, tooltips, alerts, menus, setup tour or key binding names. Use `L["English text"]`, `LocText` for text set once on a widget, and `LocKey("English text")` for text kept in a table.
+2. Use whole sentences with `%s`/`%d` in one key. Never join translated pieces. Text kept in tables at load time is translated when it is shown.
+3. Set fonts through `LocFont`/`LocaleFont`, never a bare `SetFont`, so Chinese, Korean and Russian letters appear.
+4. In the same change, write the translation in every file in `GrandNavigator\Locales\`, matching the terms already used there. When an English text changes, its key changes in every language. When a text goes away, remove its key.
+5. Changing the language must update the new text without a reload, and long translations must fit the control.
+6. Check from the folder above this one: `python locale-kit\locales.py check GrandNavigator --strict`. It must report no problems. Rules, fixed terms and steps for new languages are in `..\locale-kit` (`README.md`, `GLOSSARY.md`, `TRANSLATE.md`), which is not part of this repository. A new helper that translates its own arguments goes into `..\locale-kit\projects\GrandNavigator.json`.
+7. Errors, logs and debug output meant for the author stay in English.

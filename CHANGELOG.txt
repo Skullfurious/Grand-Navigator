@@ -3,8 +3,10 @@ Grand Navigator changelog
 Unreleased
 
 Added
+- Grand Navigator can be shown in German, Spanish, French, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese. It follows the game client; the Language list on the options page picks another.
 - Ctrl+Space opens the search box, when that key is free (no default on macOS, which uses it to switch input sources).
 - Themes for the search box, with the same list as Grand Radar and Grand Notifier (options page).
+- Match All Grand Addons keeps every Grand addon on one theme. Your own themes are made in the separate addon Grand Creator Kit.
 
 Changed
 - Eastern Kingdoms map data rebuilt: 6% fewer polygons.

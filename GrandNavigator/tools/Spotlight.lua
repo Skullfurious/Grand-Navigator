@@ -5,6 +5,7 @@
 -- Creatures come from QuestieDB (tools/QuestieData.lua); places come from the transport data and the town list, so those work without it.
 
 local GN = GrandNavigator
+local L, LocKey = GN.L, GN.LocKey
 local Nav, QDB, Services = GN.Nav, GN.QDB, GN.Services
 local sqrt, floor, lower, format, min, max = math.sqrt, math.floor, string.lower, string.format, math.min, math.max
 
@@ -13,10 +14,13 @@ GN.Spotlight = Spotlight
 
 local AMMO = { ammo = true, ammunition = true, arrows = true, arrow = true, bullets = true, bullet = true }
 local AMMO_TITLES = { "gunsmith", "bowyer", "bow merchant", "gun merchant", "ammunition", "fletcher" }
-local RANKS = { [1] = "elite", [2] = "rare elite", [3] = "boss", [4] = "rare" }
+local RANKS = { [1] = LocKey("elite"), [2] = LocKey("rare elite"), [3] = LocKey("boss"), [4] = LocKey("rare") }
 local RANK_WORDS = { rare = { [2] = true, [4] = true }, elite = { [1] = true, [2] = true }, boss = { [3] = true } }
 
 local index, ammo
+
+-- What can be typed, shown while the box is empty. The words that name a kind are read in English, so they are shown that way.
+local function hint() return format(L["%s, a name or a place"], "repair, ammo, warrior trainer, rare") end
 
 function Spotlight.Forget() index, ammo = nil, nil end
 
@@ -131,13 +135,13 @@ local function places(q, mine, out)
     end
   end
   for _, a in ipairs(GN.Hazards and GN.Hazards.AREAS or {}) do
-    add(a[1], a[2], a[3], a[6], mine and a[5] ~= mine and "enemy town" or "town")
+    add(a[1], a[2], a[3], a[6], mine and a[5] ~= mine and L["enemy town"] or L["town"])
   end
   local nodes = GN.Transport and GN.Transport.data and GN.Transport.data.nodes
   for _, n in pairs(nodes or {}) do
     local name = n[5]
     if type(name) == "string" and name:sub(1, 5) ~= "near " and (n[6] == "" or not mine or n[6] == mine) then
-      add(n[1], n[2], n[3], name, "flight point")
+      add(n[1], n[2], n[3], name, L["flight point"])
     end
   end
 end
@@ -147,10 +151,10 @@ local function detailOf(e, lib)
   if e.sub then parts[#parts + 1] = e.sub end
   local lo, hi = call(lib.Npc.minLevel, e.id), call(lib.Npc.maxLevel, e.id)
   if type(lo) == "number" and lo > 0 then
-    parts[#parts + 1] = (type(hi) == "number" and hi > lo) and format("level %d-%d", lo, hi) or format("level %d", lo)
+    parts[#parts + 1] = (type(hi) == "number" and hi > lo) and format(L["level %d-%d"], lo, hi) or format(L["level %d"], lo)
   end
-  if RANKS[e.rank] then parts[#parts + 1] = RANKS[e.rank] end
-  if e.fac == "A" then parts[#parts + 1] = "Alliance" elseif e.fac == "H" then parts[#parts + 1] = "Horde" end
+  if RANKS[e.rank] then parts[#parts + 1] = L[RANKS[e.rank]] end
+  if e.fac == "A" then parts[#parts + 1] = L["Alliance"] elseif e.fac == "H" then parts[#parts + 1] = L["Horde"] end
   return table.concat(parts, ", ")
 end
 
@@ -168,7 +172,7 @@ local job
 function Spotlight.Search(text, done)
   if job then GN.Cancel(job) job = nil end
   local q = Spotlight.Parse(text)
-  if not q then done({ rows = {}, total = 0, note = "repair, ammo, warrior trainer, rare, a name or a place" }) return end
+  if not q then done({ rows = {}, total = 0, note = hint() }) return end
   local mine_job
   mine_job = GN.Run(function()
     local f, why = QDB.Fit()
@@ -186,7 +190,7 @@ function Spotlight.Search(text, done)
         if i % 500 == 0 then GN.Slice() end
       end
       table.sort(hits, function(a, b) if a.score ~= b.score then return a.score < b.score end return a.e.id < b.e.id end)
-      if #hits > Spotlight.MAX_PLACED then note = "too many matches; type more" end
+      if #hits > Spotlight.MAX_PLACED then note = L["too many matches; type more"] end
       for i = 1, min(#hits, Spotlight.MAX_PLACED) do
         local h = hits[i]
         local pts = QDB.NpcPoints(h.e.id, {})
@@ -224,12 +228,12 @@ function Spotlight.Search(text, done)
         end
       end
     end
-    if total == 0 and not note then note = "nothing found" end
+    if total == 0 and not note then note = L["nothing found"] end
     return { rows = rows, total = total, note = note }
   end, function(ok, res)
     if mine_job and mine_job.cancelled then return end
     if job == mine_job then job = nil end
-    done(ok and res or { rows = {}, total = 0, note = "the search failed (see /gn errors)" })
+    done(ok and res or { rows = {}, total = 0, note = L["the search failed (see /gn errors)"] })
     if not ok then GN.Fail("find", res) end
   end)
   job = mine_job
@@ -298,8 +302,8 @@ local function paint()
   for i, row in ipairs(ui.rows) do
     local r = Spotlight.results[i]
     if r then
-      local where = r.here and format("%d yd", floor(r.dist + 0.5)) or "other continent"
-      if r.spawns and r.spawns > 1 then where = where .. format(" (%d spawns)", r.spawns) end
+      local where = r.here and format(L["%d yd"], floor(r.dist + 0.5)) or L["other continent"]
+      if r.spawns and r.spawns > 1 then where = where .. format(L[" (%d spawns)"], r.spawns) end
       row.name:SetText(r.name)
       row.detail:SetText(r.detail or "")
       row.where:SetText(where)
@@ -315,7 +319,7 @@ end
 
 local function show(res)
   Spotlight.results, Spotlight.note, Spotlight.selected = res.rows, res.note, 1
-  if res.total > #res.rows and not res.note then Spotlight.note = format("%d more; type more to narrow", res.total - #res.rows) end
+  if res.total > #res.rows and not res.note then Spotlight.note = format(L["%d more; type more to narrow"], res.total - #res.rows) end
   paint()
 end
 
@@ -326,7 +330,7 @@ function Spotlight.Type(text)
   local mine = pending
   local function run()
     if mine ~= pending then return end
-    Spotlight.note = "searching..."
+    Spotlight.note = L["searching..."]
     paint()
     Spotlight.Search(text, show)
   end
@@ -364,7 +368,7 @@ local function text(parent, template, point, x, y, width)
 end
 
 local function font(s, path, size)
-  if s.SetFont and path then s:SetFont(path, size, "") end
+  if path then GN.LocFont(s, path, size, "") end
 end
 
 local function colour(s, c, a)
@@ -448,7 +452,7 @@ function Spotlight.Open(words)
     make()
   end
   Spotlight.Skin() -- every time: the compass's colours can change between two openings
-  Spotlight.results, Spotlight.note, Spotlight.selected = {}, "repair, ammo, warrior trainer, rare, a name or a place", 1
+  Spotlight.results, Spotlight.note, Spotlight.selected = {}, hint(), 1
   paint()
   ui.frame:Show()
   ui.box:SetText(type(words) == "string" and words or "")
