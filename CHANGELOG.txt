@@ -7,7 +7,8 @@ Added
 - Themes for the search box, with the same list as Grand Radar and Grand Notifier (options page).
 
 Changed
-- Eastern Kingdoms map data rebuilt: 6% fewer polygons, more places to drop down from ledges (57,552 to 94,124).
+- Eastern Kingdoms map data rebuilt: 6% fewer polygons.
+- Every place to drop down from a ledge, on all three maps, is checked against the walls, rails and floors around it: about 88,000 that could not be done are gone and about 73,000 that were missing are in (for example off the stairs at Stormwind's gryphon master).
 - Routes no longer use drops of more than 13.4 yards, on any continent, to stay clear of fall damage. Some routes that relied on a high jump are longer.
 
 Fixed

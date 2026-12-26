@@ -494,6 +494,15 @@ def("engine", "Stormwind to a pin in Undercity: the walk the tile graph calls cu
   t.check(tower.ok and #tower.legs == 1 and tower.legs[1].kind == "walk", "the walk from the zeppelin tower into Undercity is accepted", tower.ok and format("%.0f yd", tower.legs[1].yards or 0) or tostring(tower.reason))
 end)
 
+def("engine", "Stormwind's gryphon master: the route drops off the edge of the stairs instead of walking round", function(t)
+  if not GN.Mesh.Has(0) then return t.skip("no mesh") end
+  local r = GN.Search.Find(0, { x = -8853.8, y = 540.0, z = 106.7 }, { x = -8793.8, y = 593.4, z = 98.5 }, {})
+  local fall
+  for i, p in ipairs(r.points or {}) do if p.kind == "drop" then fall = p.z - r.points[i + 1].z end end
+  t.check(r.ok and fall and fall > 7 and fall < 11, "it drops about 9 yd to the lower floor", fall and format("%.1f yd", fall) or "no drop")
+  t.check(r.ok and r.length < 90, "it is shorter than the 100 yd down the stairs", r.ok and format("%.0f yd", r.length) or tostring(r.reason))
+end)
+
 def("engine", "a long route smoothed round its gates only is close to the fully smoothed one, and polishing it stretch by stretch keeps it sound", function(t)
   if not (GN.Gates and GN.Gates.Has(0) and GN.Mesh.Has(0)) then return t.skip("no shortcut table or mesh") end
   local from, to = { x = -8823.4, y = 627.0 }, { x = -14300, y = 500 } -- Stormwind to Booty Bay
