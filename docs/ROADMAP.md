@@ -2,6 +2,8 @@
 
 The five features below are the focus. Anything else waits until the maintainer asks for it.
 
+The item being worked on is under "Next" in `AGENTS.md`. When it is done, record the result here and move the next one up.
+
 | # | Feature | State | Next |
 |---|---|---|---|
 | 1 | Skirt opposing-faction territory (both factions) | In: flight master circles plus 6 cities and 7 towns (`Hazards.AREAS` in `Roads.lua`) | Test in game. Correct positions and sizes; add missed places |
@@ -10,7 +12,7 @@ The five features below are the focus. Anything else waits until the maintainer 
 | 4 | Spotlight-style search | First version in: `/gn find` and a key binding (`tools/Spotlight.lua`) | Test in game against the real QuestieDB |
 | 5 | Enemy monster avoidance | Not started | Level-aware soft cost from QuestieDB spawn data |
 
-Suggested order after testing 1 and 3: 4, then 2, then 5. Features 4 and 5 both read creature spawns from QuestieDB, so 4 builds what 5 needs.
+Order: 1, 3 and 4 wait for the maintainer's tests in game, so 2 goes first. After the tests: fixes to 1, 3 and 4, then 5. Features 4 and 5 both read creature spawns from QuestieDB, so 4 builds what 5 needs.
 
 ## Tried: where not to go
 
@@ -31,3 +33,14 @@ Walk-only searches with no possible route took 34 to 45% of search steps on 32 t
 - Stormwind harbor jump: the data holds no drop over 13.4 yd (fall damage); a hand-recorded jump list is the likely fix (cause not verified).
 - Undercity and Ironforge floors: NPC anchors exist only for southern Eastern Kingdoms. The client gives no player height.
 - Road network and culling hidden floors.
+
+## Before the next release
+
+- Decide the version: the files say 1.2.0, which was never tagged, and the changelog has "Unreleased" changes on top of it.
+- There is no release workflow. The zip is built and uploaded by hand.
+
+## To test in game (maintainer)
+
+- Features 1, 3 and 4 above, and Ctrl+Space for the search box.
+- Routes in the rebuilt Eastern Kingdoms, including the Stormwind gryphon master stairs.
+- Translated labels fit; Russian, Korean and Chinese letters show. Themes and "Match All Grand Addons".
