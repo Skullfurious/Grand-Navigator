@@ -1,6 +1,6 @@
 Grand Navigator changelog
 
-Unreleased
+1.2.0 (2026-12-29)
 
 Added
 - Grand Navigator can be shown in German, Spanish, French, Korean, Brazilian Portuguese, Russian, Simplified Chinese and Traditional Chinese. It follows the game client; the Language list on the options page picks another.
