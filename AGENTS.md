@@ -66,8 +66,6 @@ Non-goals: automating movement, targeting, casting or interaction; reading or ch
 
 ## Release checklist
 
-1. Bump `## Version` in every TOC and `GN.version` in `Core.lua`.
-2. Update `CHANGELOG.txt`, `README.md` and `NOTICE.md` (it must match the data headers).
-3. Run every check and the Suite; record the results.
-4. Commit, confirm `git status --short` is clean (the script packages the files on disk), then `..\deploy.ps1 GrandNavigator -ZipOnly`.
-5. Push, tag and publish only when asked.
+1. Update `CHANGELOG.txt`, `README.md` and `NOTICE.md` (it must match the data headers).
+2. Run every check and the Suite; record the results.
+3. When asked: run `..\publish.ps1 GrandNavigator <Version>` (bumps all five TOCs and `GN.version`, promotes `CHANGELOG.txt`, generates `RELEASE_NOTES.md`, commits, tags `vX.Y.Z`, pushes, and triggers `.github/workflows/release.yml` for GitHub Release + CurseForge).

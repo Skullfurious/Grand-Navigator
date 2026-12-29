@@ -1,0 +1,28 @@
+name: Package and release
+
+# Push a version tag (e.g. `git tag v1.2.0 && git push origin v1.2.0`) or run
+# `..\publish.ps1 GrandNavigator` to package Grand Navigator and its data packs with the
+# BigWigs packager, attach the zip plus release.json to a GitHub release, and upload to
+# CurseForge when CF_API_TOKEN and X-Curse-Project-ID are configured.
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Package and upload
+        uses: BigWigsMods/packager@v2
+        env:
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+          CF_API_KEY: ${{ secrets.CF_API_TOKEN }}

@@ -1,0 +1,20 @@
+package-as: GrandNavigator
+
+manual-changelog:
+  filename: RELEASE_NOTES.md
+  markup-type: markdown
+
+move-folders:
+  GrandNavigator/GrandNavigator_Data_EK: GrandNavigator_Data_EK
+  GrandNavigator/GrandNavigator_Data_Gates: GrandNavigator_Data_Gates
+  GrandNavigator/GrandNavigator_Data_KA: GrandNavigator_Data_KA
+  GrandNavigator/GrandNavigator_Data_ZI: GrandNavigator_Data_ZI
+  GrandNavigator/GrandNavigator: GrandNavigator
+
+ignore:
+  - docs
+  - README.md
+  - AGENTS.md
+  - CLAUDE.md
+  - CHANGELOG.txt
+  - RELEASE_NOTES.md
