@@ -1737,3 +1737,187 @@ function Kit.RegisterDebug(key, spec)
   end
   DebugEnsureSlash()
 end
+
+-- Shared Settings Toggle Registry --------------------------------------------------------------------------------
+-- Lets any Grand addon publish quick boolean toggles into GrandThemeLink.settings (zero new globals) so tools
+-- like Grand Spotlight can search and toggle them safely. Re-registering an id updates it in place (e.g. on live
+-- language change).
+
+-- Shared settings registry table inside GrandThemeLink.
+local function SettingsStore()
+  local link = Link()
+  if type(link.settings) ~= "table" then
+    link.settings = { entries = {} }
+  elseif type(link.settings.entries) ~= "table" then
+    link.settings.entries = {}
+  end
+  return link.settings
+end
+
+-- Registers or updates one boolean toggle entry in the shared settings registry.
+-- entry: { id = "addon.key", addon = "AddonName", label = "...", get = fn()->bool, set = fn(bool),
+--          combatSafe = true/false (default true), keywords = "optional extra search words" }
+function Kit.RegisterSetting(entry)
+  if type(entry) ~= "table" then return false end
+  local id = DebugSafeStr(entry.id)
+  if not id or id == "" then return false end
+  if type(entry.get) ~= "function" or type(entry.set) ~= "function" then return false end
+  local addon = DebugSafeStr(entry.addon)
+  if not addon or addon == "" then addon = (client and client.id) or "" end
+  local label = DebugSafeStr(entry.label)
+  if not label or label == "" then label = id end
+  local keywords = DebugSafeStr(entry.keywords) or ""
+  local reg = SettingsStore()
+  reg.entries[id] = {
+    id = id,
+    addon = addon,
+    label = label,
+    get = entry.get,
+    set = entry.set,
+    combatSafe = entry.combatSafe ~= false,
+    keywords = keywords,
+  }
+  return true
+end
+
+-- Registers a list of boolean toggle entries for addonKey. Returns the number of entries registered.
+function Kit.RegisterSettings(addonKey, list)
+  if type(list) ~= "table" then return 0 end
+  local addon = DebugSafeStr(addonKey) or ""
+  local count = 0
+  for i = 1, #list do
+    local src = list[i]
+    if type(src) == "table" then
+      local copy = {
+        id = src.id,
+        addon = DebugSafeStr(src.addon) or addon,
+        label = src.label,
+        get = src.get,
+        set = src.set,
+        combatSafe = src.combatSafe,
+        keywords = src.keywords,
+      }
+      if Kit.RegisterSetting(copy) then count = count + 1 end
+    end
+  end
+  return count
+end
+
+-- Returns a stable, sorted list of all registered shared boolean settings (safe when none are registered).
+function Kit.ListSettings()
+  local reg = SettingsStore()
+  local out = {}
+  for _, e in pairs(reg.entries) do
+    out[#out + 1] = {
+      id = e.id,
+      addon = e.addon,
+      label = e.label,
+      get = e.get,
+      set = e.set,
+      combatSafe = e.combatSafe,
+      keywords = e.keywords,
+    }
+  end
+  table.sort(out, function(a, b)
+    local aa, ab = a.addon:lower(), b.addon:lower()
+    if aa ~= ab then return aa < ab end
+    return a.id:lower() < b.id:lower()
+  end)
+  return out
+end
+
+-- Shared Weather Bounding-Box & Shake Impulse Registry -----------------------------------------------------------
+-- Lets Grand addons register UI frames whose top edge can catch falling snow or interact with ambient weather,
+-- and dispatch shake/vibration impulses (e.g. while typing) to dislodge piled snow. Stored on GrandThemeLink.weather
+-- (zero new globals). Kit.ListWeatherBoxes() returns a cached sorted array with zero allocations per frame.
+
+-- Shared weather registry table inside GrandThemeLink.
+local function WeatherStore()
+  local link = Link()
+  if type(link.weather) ~= "table" then
+    link.weather = { boxes = {}, list = {}, onShake = {} }
+  else
+    if type(link.weather.boxes) ~= "table" then link.weather.boxes = {} end
+    if type(link.weather.list) ~= "table" then link.weather.list = {} end
+    if link.weather.onShake == nil then link.weather.onShake = {} end
+  end
+  return link.weather
+end
+
+-- Rebuilds the cached priority-sorted bounding-box array (called only on register/unregister, never per frame).
+local function WeatherRebuild(w)
+  local list = w.list
+  for i = #list, 1, -1 do list[i] = nil end
+  for _, box in pairs(w.boxes) do list[#list + 1] = box end
+  table.sort(list, function(a, b)
+    if a.priority ~= b.priority then return a.priority > b.priority end
+    return a.id < b.id
+  end)
+end
+
+-- Registers or updates a UI frame bounding box for ambient weather interactions.
+-- opts (optional): { insetX = 2, topOffset = 0, priority = 0 }
+function Kit.RegisterWeatherBox(id, frame, opts)
+  id = DebugSafeStr(id)
+  if not id or id == "" or type(frame) ~= "table" then return false end
+  local o = type(opts) == "table" and opts or nil
+  local w = WeatherStore()
+  local box = w.boxes[id]
+  if not box then
+    box = { id = id }
+    w.boxes[id] = box
+  end
+  box.frame = frame
+  box.insetX = math.max(0, (o and SafeNum(o.insetX)) or 2)
+  box.topOffset = (o and SafeNum(o.topOffset)) or 0
+  box.priority = (o and SafeNum(o.priority)) or 0
+  WeatherRebuild(w)
+  return true
+end
+
+-- Removes a previously registered weather bounding box by id.
+function Kit.UnregisterWeatherBox(id)
+  id = DebugSafeStr(id)
+  if not id or id == "" then return false end
+  local w = WeatherStore()
+  if not w.boxes[id] then return false end
+  w.boxes[id] = nil
+  WeatherRebuild(w)
+  return true
+end
+
+-- Returns the cached sorted list of registered weather bounding boxes (zero allocations per call).
+function Kit.ListWeatherBoxes()
+  return WeatherStore().list
+end
+
+-- Dispatches a shake/vibration impulse (strength clamped to 0.1..2.0, default 1.0) to any listener on
+-- GrandThemeLink.weather.onShake so ambient weather engines can dislodge piled snow off the frame's top edge.
+function Kit.ShakeWeatherBox(id, strength)
+  id = DebugSafeStr(id)
+  if not id or id == "" then return false end
+  local s = Clamp(SafeNum(strength) or 1.0, 0.1, 2.0)
+  local w = WeatherStore()
+  local handler = w.onShake
+  local fired = false
+  if type(handler) == "function" then
+    fired = true
+    local ok, err = pcall(handler, id, s)
+    if not ok then
+      local report = Global("geterrorhandler")
+      if report then report()(err) end
+    end
+  elseif type(handler) == "table" then
+    for _, fn in pairs(handler) do
+      if type(fn) == "function" then
+        fired = true
+        local ok, err = pcall(fn, id, s)
+        if not ok then
+          local report = Global("geterrorhandler")
+          if report then report()(err) end
+        end
+      end
+    end
+  end
+  return fired
+end
