@@ -13,6 +13,8 @@
 --   scanlines*                            false: turn off horizontal scanlines (default true)
 --   scanlineAlpha*                        scanline opacity, 0 to 1 (default 0.28)
 --   scanlineSpacing*                      pixels between scanlines, 2 to 16 (default 4)
+--   scanlineScroll*                       false: stop horizontal scanlines from scrolling (default true)
+--   scanlineSpeed*                        downward scanline scroll speed in px/s, 2 to 60 (default 8)
 --   scanlineColor*                        { r, g, b } scanline tint (nil: auto dark/light from bg)
 --   cornerOrnaments*                      false: hide corner bracket ornaments (default true)
 --   fontName*, fontPath*                  the font
@@ -250,6 +252,8 @@ Kit.SCANLINE_DEFAULTS = {
   enabled = true,
   alpha = 0.28,
   spacing = 4,
+  scroll = true,
+  speed = 8,
   color = { 0, 0, 0 },
   lightColor = { 0.3, 0.3, 0.3 },
 }
@@ -274,10 +278,11 @@ end
 
 -- What an addon needs to draw a theme: bg, accent, text, north, marker, icon, edge (nil: the accent), font
 -- (nil: the game's), alpha (nil: the addon's own), outline (false: flat text), scanlines, scanlineAlpha,
--- scanlineSpacing, scanlineColor, cornerOrnaments, radarScanlines and radar.
+-- scanlineSpacing, scanlineScroll, scanlineSpeed, scanlineColor, cornerOrnaments, radarScanlines and radar.
 function Kit.Flat(t)
   local alpha = SafeNum(t.scanlineAlpha)
   local spacing = SafeNum(t.scanlineSpacing)
+  local speed = SafeNum(t.scanlineSpeed)
   local radarOn = not (type(t.radar) == "table" and t.radar.scanlines == false)
   return {
     bg = t.bg, accent = t.accent, text = t.text, north = t.north, xp = t.xp, marker = t.marker, icon = t.icon, edge = t.edge,
@@ -285,6 +290,8 @@ function Kit.Flat(t)
     scanlines = t.scanlines ~= false,
     scanlineAlpha = alpha and Clamp(alpha, 0, 1) or Kit.SCANLINE_DEFAULTS.alpha,
     scanlineSpacing = spacing and math.floor(Clamp(spacing, 2, 16) + 0.5) or Kit.SCANLINE_DEFAULTS.spacing,
+    scanlineScroll = t.scanlineScroll ~= false,
+    scanlineSpeed = speed and Clamp(speed, 2, 60) or Kit.SCANLINE_DEFAULTS.speed,
     scanlineColor = Color(t.scanlineColor) or Kit.ScanlineDefaultColor(t.bg),
     cornerOrnaments = t.cornerOrnaments ~= false,
     radarScanlines = radarOn,
@@ -348,17 +355,175 @@ end
 
 -- Shared scanlines and corner ornaments -----------------------------------------------------------------------
 -- Procedural solid-color textures reused on each frame so every addon gets consistent scanlines and corner
--- brackets with zero media-file dependencies and zero allocations on theme switch or frame resize.
+-- brackets with zero media-file dependencies and zero allocations on theme switch, frame resize, or scroll tick.
 
 local MAX_SCANLINES_DEFAULT = 240
 local scanState = setmetatable({}, { __mode = "k" })
 local cornerState = setmetatable({}, { __mode = "k" })
+
+-- The one shared cross-addon link table (created lazily, zero new globals).
+local function Link()
+  local link = Global("GrandThemeLink")
+  if type(link) ~= "table" then
+    link = { clients = {} }
+    _G.GrandThemeLink = link
+  end
+  return link
+end
 
 -- Shows or hides a texture safely even on minimal frame stubs lacking SetShown.
 local function SetTexShown(tex, on)
   if type(tex.SetShown) == "function" then tex:SetShown(on and true or false)
   elseif on then if type(tex.Show) == "function" then tex:Show() end
   else if type(tex.Hide) == "function" then tex:Hide() end end
+end
+
+-- Shared scanline drift registry inside GrandThemeLink (one unnamed OnUpdate frame across all Grand addons).
+local function DriftStore()
+  local link = Link()
+  local d = link.scanDrift
+  if type(d) ~= "table" then
+    d = { list = {}, idx = {}, frame = nil, running = false }
+    link.scanDrift = d
+  else
+    if type(d.list) ~= "table" then d.list = {} end
+    if type(d.idx) ~= "table" then d.idx = {} end
+  end
+  return d
+end
+
+-- Shifts pooled scanlines on frame by st.phase within [insetY, height - insetY] (zero allocations).
+local function PositionScanlines(frame, st)
+  local lines = st.lines
+  local count = st.count
+  local ix, iy = st.insetX, st.insetY
+  local sp, phase, maxOff = st.effSpacing, st.phase, st.maxOffset
+  local shown = 0
+  for i = 1, count do
+    local tex = lines[i]
+    if tex then
+      local off = iy + (i - 1) * sp + phase
+      if off >= iy and off <= maxOff then
+        local y = -off
+        if type(tex.SetPoint) == "function" then
+          tex:SetPoint("TOPLEFT", frame, "TOPLEFT", ix, y)
+          tex:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -ix, y)
+        end
+        SetTexShown(tex, true)
+        shown = shown + 1
+      else
+        SetTexShown(tex, false)
+      end
+    end
+  end
+  st.shown = shown
+end
+
+-- Per-frame downward drift tick for all active visible scrolling scanline frames (zero allocations).
+local function DriftOnUpdate(_, dt)
+  local d = Link().scanDrift
+  if not d then return end
+  local list = d.list
+  local n = #list
+  if n == 0 then
+    if d.frame and d.running then
+      d.frame:SetScript("OnUpdate", nil)
+      d.frame:Hide()
+      d.running = false
+    end
+    return
+  end
+  local step = SafeNum(dt)
+  if not step or step <= 0 then return end
+  if step > 0.1 then step = 0.1 end
+  for i = 1, n do
+    local st = list[i]
+    local f = st.frame
+    if f and st.enabled and st.scroll and st.alpha > 0 and st.count > 0 then
+      local vis = true
+      if type(f.IsVisible) == "function" then
+        local ok, v = pcall(f.IsVisible, f)
+        if ok then vis = v and true or false end
+      end
+      if vis then
+        local sp = st.effSpacing
+        st.phase = (st.phase + step * st.speed) % sp
+        PositionScanlines(f, st)
+      end
+    end
+  end
+end
+
+-- Adds frame's scanline state to the shared drift driver and starts it if paused.
+local function DriftRegister(frame, st)
+  local d = DriftStore()
+  if not d.idx[frame] then
+    local n = #d.list + 1
+    d.list[n] = st
+    d.idx[frame] = n
+  end
+  local f = d.frame
+  if not f then
+    local cf = Global("CreateFrame")
+    if type(cf) == "function" then
+      local ok, created = pcall(cf, "Frame")
+      if ok and type(created) == "table" then
+        f = created
+        d.frame = f
+      end
+    end
+  end
+  if f and not d.running then
+    f:SetScript("OnUpdate", DriftOnUpdate)
+    f:Show()
+    d.running = true
+  end
+end
+
+-- Removes frame from the shared drift driver and pauses the driver when zero active frames remain.
+local function DriftUnregister(frame)
+  local link = Link()
+  local d = link.scanDrift
+  if type(d) ~= "table" or type(d.idx) ~= "table" then return end
+  local i = d.idx[frame]
+  if i then
+    local list = d.list
+    local n = #list
+    local last = list[n]
+    list[i] = last
+    list[n] = nil
+    if last and last.frame ~= frame then d.idx[last.frame] = i end
+    d.idx[frame] = nil
+  end
+  if #d.list == 0 and d.frame and d.running then
+    d.frame:SetScript("OnUpdate", nil)
+    d.frame:Hide()
+    d.running = false
+  end
+end
+
+-- Propagates theme scanlineScroll/scanlineSpeed updates to this addon's scanline frames without needing a full repaint.
+local function SyncScanDrift(p)
+  if type(p) ~= "table" then return end
+  local scroll = p.scanlineScroll ~= false
+  local speed = Clamp(SafeNum(p.scanlineSpeed) or Kit.SCANLINE_DEFAULTS.speed, 2, 60)
+  for frame, st in pairs(scanState) do
+    local wantScroll = st.fixedScroll ~= nil and st.fixedScroll or scroll
+    local wantSpeed = st.fixedSpeed ~= nil and st.fixedSpeed or speed
+    if st.scroll ~= wantScroll or st.speed ~= wantSpeed then
+      st.scroll = wantScroll
+      st.speed = wantSpeed
+      if not wantScroll then
+        st.phase = 0
+        DriftUnregister(frame)
+        if st.enabled and st.alpha > 0 and st.count > 0 then
+          PositionScanlines(frame, st)
+        end
+      elseif st.enabled and st.alpha > 0 and st.count > 0 then
+        DriftRegister(frame, st)
+      end
+    end
+  end
 end
 
 -- Positions and paints pooled horizontal scanline textures on frame for height h (zero allocations on reuse).
@@ -368,7 +533,10 @@ local function LayoutScanlines(frame, st, h)
   local avail = h - st.insetY * 2
   if not st.enabled or st.alpha <= 0 or avail < 1 then
     for i = 1, #lines do SetTexShown(lines[i], false) end
+    st.count = 0
     st.shown = 0
+    st.phase = 0
+    DriftUnregister(frame)
     return
   end
   local sp = st.spacing
@@ -380,7 +548,7 @@ local function LayoutScanlines(frame, st, h)
     count = maxN
   end
   local r, g, b, a = st.r, st.g, st.b, st.alpha
-  local ix, iy, th = st.insetX, st.insetY, st.thickness
+  local th = st.thickness
   for i = 1, count do
     local tex = lines[i]
     if not tex then
@@ -389,23 +557,26 @@ local function LayoutScanlines(frame, st, h)
       tex = created
       lines[i] = tex
     end
-    local y = -(iy + (i - 1) * sp)
     if type(tex.ClearAllPoints) == "function" then tex:ClearAllPoints() end
-    if type(tex.SetPoint) == "function" then
-      tex:SetPoint("TOPLEFT", frame, "TOPLEFT", ix, y)
-      tex:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -ix, y)
-    end
     if type(tex.SetHeight) == "function" then tex:SetHeight(th) end
     if type(tex.SetColorTexture) == "function" then tex:SetColorTexture(r, g, b, a) end
-    SetTexShown(tex, true)
   end
   for i = count + 1, #lines do SetTexShown(lines[i], false) end
-  st.shown = math.min(count, #lines)
+  st.count = math.min(count, #lines)
+  st.effSpacing = sp
+  st.maxOffset = h - st.insetY - th
+  st.phase = st.scroll and ((st.phase or 0) % sp) or 0
+  PositionScanlines(frame, st)
+  if st.scroll and st.count > 0 then
+    DriftRegister(frame, st)
+  else
+    DriftUnregister(frame)
+  end
 end
 
 -- Draws or updates horizontal scanlines on frame from a flat palette (see Kit.Palette / Kit.Flat).
--- opts (optional): enabled, alpha, alphaScale, spacing, color, thickness, inset, insetX, insetY, height,
--- layer, sublevel, maxLines, autoResize (default true). Reuses child textures across switches and resizes.
+-- opts (optional): enabled, alpha, alphaScale, spacing, scroll, speed, color, thickness, inset, insetX, insetY,
+-- height, layer, sublevel, maxLines, autoResize (default true). Reuses child textures across switches and resizes.
 function Kit.ApplyScanlines(frame, palette, opts)
   if type(frame) ~= "table" or type(frame.CreateTexture) ~= "function" then return nil end
   local p = type(palette) == "table" and palette or nil
@@ -413,7 +584,7 @@ function Kit.ApplyScanlines(frame, palette, opts)
 
   local st = scanState[frame]
   if not st then
-    st = { lines = {}, lastH = -1, shown = 0, hooked = false }
+    st = { frame = frame, lines = {}, lastH = -1, count = 0, shown = 0, phase = 0, effSpacing = 4, maxOffset = 0, hooked = false }
     scanState[frame] = st
   end
 
@@ -433,11 +604,37 @@ function Kit.ApplyScanlines(frame, palette, opts)
   local spacing = (o and SafeNum(o.spacing)) or (p and SafeNum(p.scanlineSpacing)) or Kit.SCANLINE_DEFAULTS.spacing
   spacing = Clamp(spacing, 2, 16)
 
+  local scroll
+  if o and type(o.scroll) == "boolean" then
+    scroll = o.scroll
+    st.fixedScroll = scroll
+  else
+    st.fixedScroll = nil
+    if p and type(p.scanlineScroll) == "boolean" then
+      scroll = p.scanlineScroll
+    else
+      scroll = Kit.SCANLINE_DEFAULTS.scroll
+    end
+  end
+
+  local optSpeed = o and SafeNum(o.speed) or nil
+  local speed
+  if optSpeed then
+    speed = Clamp(optSpeed, 2, 60)
+    st.fixedSpeed = speed
+  else
+    st.fixedSpeed = nil
+    speed = Clamp((p and SafeNum(p.scanlineSpeed)) or Kit.SCANLINE_DEFAULTS.speed, 2, 60)
+  end
+
   local col = (o and Color(o.color)) or (p and Color(p.scanlineColor)) or Kit.ScanlineDefaultColor(p and p.bg)
   local inset = (o and SafeNum(o.inset)) or 1
+  st.frame = frame
   st.enabled = enabled
   st.r, st.g, st.b, st.alpha = col[1], col[2], col[3], alpha
   st.spacing = spacing
+  st.scroll = scroll
+  st.speed = speed
   st.thickness = math.max(0.5, (o and SafeNum(o.thickness)) or 1)
   st.insetX = math.max(0, (o and SafeNum(o.insetX)) or inset)
   st.insetY = math.max(0, (o and SafeNum(o.insetY)) or inset)
@@ -543,9 +740,10 @@ function Kit.SetCornerOrnamentsAlpha(frame, mult)
   end
 end
 
--- Returns the scanline or corner-ornament state table for a frame (nil until applied).
+-- Returns the scanline or corner-ornament state table for a frame (nil until applied), or the shared drift driver frame.
 function Kit.ScanlinesState(frame) return type(frame) == "table" and scanState[frame] or nil end
 function Kit.CornerOrnamentsState(frame) return type(frame) == "table" and cornerState[frame] or nil end
+function Kit.ScanlineDriftFrame() local d = Link().scanDrift return d and d.frame or nil end
 
 -- Saved themes and choosing ------------------------------------------------------------------------------------
 
@@ -646,6 +844,8 @@ function Kit.CompassLook()
     scanlines = db.scanlines ~= false,
     scanlineAlpha = Kit.SCANLINE_DEFAULTS.alpha,
     scanlineSpacing = Kit.SCANLINE_DEFAULTS.spacing,
+    scanlineScroll = Kit.SCANLINE_DEFAULTS.scroll,
+    scanlineSpeed = Kit.SCANLINE_DEFAULTS.speed,
     scanlineColor = Kit.ScanlineDefaultColor(bg),
     cornerOrnaments = Kit.CORNER_DEFAULTS.enabled,
     radarScanlines = true,
@@ -654,12 +854,17 @@ end
 
 -- The flat theme to draw with for an id: the one being previewed, else the picked one, else your faction's.
 function Kit.Palette(id, store)
-  if preview then return Kit.Flat(preview) end
-  if id == Kit.LIVE then
+  local p
+  if preview then
+    p = Kit.Flat(preview)
+  elseif id == Kit.LIVE then
     if store then store.themeCache = nil end
-    return Kit.CompassLook() or Kit.Flat(Kit.Faction())
+    p = Kit.CompassLook() or Kit.Flat(Kit.Faction())
+  else
+    p = Kit.Flat(Kit.Theme(id, store) or Kit.Faction())
   end
-  return Kit.Flat(Kit.Theme(id, store) or Kit.Faction())
+  if store ~= nil or preview ~= nil then SyncScanDrift(p) end
+  return p
 end
 
 local client -- this addon, as it introduced itself in Kit.Connect
@@ -670,15 +875,6 @@ local HubPaint -- repaints the shared minimap hub button and tray when the theme
 -- picked in all. The addons meet in one global table, GrandThemeLink = { clients = { [id] = client }, state = ... }.
 -- Each keeps a copy of the state { on, at, id } in its own saved settings (themeLink). At login the newest copy wins,
 -- so an addon that was switched off, or is new, joins the others.
-
-local function Link()
-  local link = Global("GrandThemeLink")
-  if type(link) ~= "table" then
-    link = { clients = {} }
-    _G.GrandThemeLink = link
-  end
-  return link
-end
 
 -- Runs fn(client) for every running addon in a fixed order. One failing is reported and does not stop the rest.
 local function Each(fn)
@@ -855,6 +1051,8 @@ function Kit.Connect(c)
   function c.Preview(theme)
     preview = theme
     Link().preview = theme
+    local p = theme and Kit.Flat(theme) or Kit.Palette(c.Get(), c.Store())
+    SyncScanDrift(p)
     c.Refresh()
     if HubPaint then HubPaint() end
   end
