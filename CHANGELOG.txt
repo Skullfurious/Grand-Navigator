@@ -2,6 +2,13 @@ Grand Navigator changelog
 
 Unreleased
 
+Fixed
+- Releasing spirit now routes to your corpse even when a pre-death map pin or waypoint was active, and resumes that pin or waypoint when you are alive again if it is still set.
+- Re-emitted map pin events while running back as a ghost (zone changes, reloads, or refreshes from other addons) no longer override the active corpse route.
+- A pre-cached loose corpse path is always refined in the background and replaced by the full walkable route once ready.
+- Standing directly on an indoor corner vertex advances smoothly down the next segment instead of aiming at your own feet.
+- `GrandNavigatorAPI.Aim()` (with no id) now returns the same steered, floor-aware aim used by Grand Navigator's arrow.
+
 1.2.0 (2026-12-29)
 
 Added

@@ -401,6 +401,9 @@ function Goals.CorpsePrepStep(forceMap, forceX, forceY)
   return true
 end
 
+local preCorpseDest = nil
+local ghostYielded = false
+
 function Goals.Corpse(quiet)
   local dead = GN.IsGhost() or (UnitIsDead and UnitIsDead("player") == true)
   local map, x, y = Goals.CorpsePoint()
@@ -416,29 +419,79 @@ function Goals.Corpse(quiet)
     local dEnd = (c.tx - x) ^ 2 + (c.ty - y) ^ 2
     local lim2 = Goals.CORPSE_PREP_MATCH * Goals.CORPSE_PREP_MATCH
     if dStart <= lim2 and dEnd <= lim2 and Nav.UseCachedCorpse(map, x, y, c.route, px, py) then
+      ghostYielded = false
       Goals.Decorate(Goals.CORPSE_TITLE, Goals.CORPSE_ARRIVE)
       return true, "cached"
     end
   end
   local ok, err = Nav.GoTo(map, x, y, nil, "corpse")
   if not ok then return false, format(L["cannot route there: %s"], tostring(err)) end
+  ghostYielded = false
   Goals.Decorate(Goals.CORPSE_TITLE, Goals.CORPSE_ARRIVE)
   return true
 end
 
 -- Releasing at the graveyard makes you a ghost (PLAYER_ALIVE); the position is not always ready that moment, so the route is asked for quickly
--- when a pre-recorded loose path is warm (0.35 s) or after 1 s otherwise. A route the player set is never replaced; the one the focused quest
--- started by itself is, because the way back to the body comes first.
+-- when a pre-recorded loose path is warm (0.35 s) or after 1 s otherwise. Reaching the corpse takes priority over any pre-death map marker or
+-- route; a suspended pin/waypoint is resumed once you are alive again unless you stopped or replaced the corpse route while dead.
 local function ghostNow() return GN.IsGhost() end
+
+-- Called by Nav.Stop when the player explicitly cancels a route; clears any suspended pre-death goal and yields auto-corpse for this death.
+function Goals.OnManualStop()
+  preCorpseDest = nil
+  if ghostNow() then ghostYielded = true end
+end
+
+-- Called by Nav.GoTo when a non-corpse goal is explicitly started while already a ghost; yields auto-corpse for this death.
+function Goals.OnGhostGoal()
+  preCorpseDest = nil
+  ghostYielded = true
+end
+
+-- Clears internal corpse-priority session state (used when alive and by offline tests).
+function Goals.ResetCorpseState()
+  preCorpseDest = nil
+  ghostYielded = false
+end
+
+local function resumePreCorpse()
+  local r = preCorpseDest
+  preCorpseDest = nil
+  if not r then return false end
+  if r.src == "pin" or r.fromPin then
+    local pin = GN.MapPin and GN.MapPin()
+    if not (pin and pin.map == r.map and math.abs(pin.x - r.x) < 2 and math.abs(pin.y - r.y) < 2) then return false end
+    local ok = Nav.GoTo(pin.map, pin.x, pin.y, nil, "pin")
+    return ok == true
+  end
+  local pmap, px, py = GN.PlayerWorld()
+  if not (pmap and pmap == r.map and GN.GoodXY(px, py)) then return false end
+  local arrive = r.arrive or Nav.ARRIVE or Goals.ARRIVE_DEFAULT
+  if (r.x - px) ^ 2 + (r.y - py) ^ 2 <= arrive * arrive then return false end
+  local ok = Nav.GoTo(r.map, r.x, r.y, r.z, r.src)
+  if ok and (r.title or r.arrive) then Goals.Decorate(r.title, r.arrive) end
+  return ok == true
+end
+
 local function autoCorpse(tries)
-  if not Goals.CorpseAuto() or not ghostNow() then return end
+  if not Goals.CorpseAuto() or not ghostNow() or ghostYielded then return end
   local pmap, px, py = GN.PlayerWorld()
   if pmap and GN.GoodXY(px, py) then Goals.RecordGraveyard(pmap, px, py) end
   if Nav.dest and Nav.dest.src == "corpse" then return end
-  if Nav.dest and Nav.dest.src ~= "quest" then
-    if tries == 0 then P("corpse: your route is left as it is (/gn corpse to go to your body)") end
-    return
+  local prev = Nav.dest
+  if prev and prev.src ~= "quest" and prev.src ~= "corpse" then
+    if prev.src == "pin" or Nav.fromPin then
+      local pin = GN.MapPin and GN.MapPin()
+      if pin then
+        preCorpseDest = { map = pin.map, x = pin.x, y = pin.y, src = "pin", fromPin = true }
+      else
+        preCorpseDest = { map = prev.map, x = prev.x, y = prev.y, z = prev.z, src = prev.src, fromPin = Nav.fromPin or nil, title = prev.title, arrive = prev.arrive }
+      end
+    elseif prev.src ~= "trip" then
+      preCorpseDest = { map = prev.map, x = prev.x, y = prev.y, z = prev.z, src = prev.src, title = prev.title, arrive = prev.arrive }
+    end
   end
+  if Nav.RememberPin then Nav.RememberPin() end
   local ok, mode = Goals.Corpse(true)
   if ok then
     if mode == "cached" then
@@ -455,6 +508,7 @@ end
 function Goals.AutoCorpse() autoCorpse(0) end
 
 local function onDead()
+  ghostYielded = false
   GN.DB().diedInside = GN.Env.inInstance() and true or nil
   local map, px, py = GN.PlayerWorld()
   if map and GN.GoodXY(px, py) then
@@ -468,12 +522,18 @@ local function onLife()
   if ghostNow() then
     local pmap, px, py = GN.PlayerWorld()
     if pmap and GN.GoodXY(px, py) then Goals.RecordGraveyard(pmap, px, py) end
+    if Nav.RememberPin then Nav.RememberPin() end
     local ct = GN.Global("C_Timer")
     local delay = (corpseCache and corpseCache.map == (pmap or (deathSpot and deathSpot.map))) and 0.35 or 1
     if ct and ct.After then ct.After(delay, Goals.AutoCorpse) else Goals.AutoCorpse() end
-  elseif Nav.dest and Nav.dest.src == "corpse" then
-    P("corpse: you are alive again")
-    Nav.Stop(true)
+  else
+    ghostYielded = false
+    if Nav.dest and Nav.dest.src == "corpse" then
+      P("corpse: you are alive again")
+      if not resumePreCorpse() then Nav.Stop(true) end
+    else
+      preCorpseDest = nil
+    end
   end
 end
 -- Releasing inside a dungeon goes through a loading screen, where the requests made on PLAYER_ALIVE can all fail: ask again once the world is in.

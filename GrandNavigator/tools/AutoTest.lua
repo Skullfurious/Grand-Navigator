@@ -2616,24 +2616,51 @@ def("options", "corpse: found on this map or a parent, routed to at 30 yards, ne
   local savedAuto = db.opts.corpseAuto
   t.cleanup(function() db.opts.corpseAuto = savedAuto end)
   N.dest = nil
+  G.ResetCorpseState()
   G.SetCorpseAuto(true)
   G.AutoCorpse()
   t.check(#calls == 2 and calls[2].src == "corpse", "a ghost with no route is sent to the corpse")
+  local pinWas = GN.MapPin
+  local activePin = { map = 0, x = 1, y = 1 }
+  GN.MapPin = function() return activePin end
+  t.cleanup(function() GN.MapPin = pinWas; G.ResetCorpseState() end)
   N.dest = { map = 0, x = 1, y = 1, src = "pin" }
+  N.fromPin = true
+  G.ResetCorpseState()
   G.AutoCorpse()
-  t.check(#calls == 2, "a route the player already has is not replaced")
+  t.check(#calls == 3 and calls[3].src == "corpse", "a pre-death map pin is replaced by the way to the corpse")
+  -- Re-emitted USER_WAYPOINT_UPDATED for the same pre-existing pin while ghosted must not override the corpse route.
+  GN.Dispatch("USER_WAYPOINT_UPDATED")
+  t.check(#calls == 3 and N.dest and N.dest.src == "corpse", "a re-emitted pin event while dead does not override the corpse route")
+  -- A brand-new intentional pin at a different spot while dead still works and yields auto-corpse for this death.
+  activePin = { map = 0, x = 500, y = 600 }
+  GN.Dispatch("USER_WAYPOINT_UPDATED")
+  t.check(#calls == 4 and calls[4].src == "pin", "a brand-new pin placed while dead still takes over")
+  -- Reset and test that a suspended pre-death pin resumes when alive again if the pin is still on the map.
+  activePin = { map = 0, x = 1, y = 1 }
+  N.dest = { map = 0, x = 1, y = 1, src = "pin" }
+  N.fromPin = true
+  G.ResetCorpseState()
+  G.AutoCorpse()
+  t.check(#calls == 5 and calls[5].src == "corpse", "corpse takes priority over a pre-death pin")
+  swap(t, "UnitIsGhost", function() return false end)
+  GN.Dispatch("PLAYER_UNGHOST")
+  t.check(#calls == 6 and calls[6].src == "pin", "the suspended map pin resumes when you are alive again")
+  swap(t, "UnitIsGhost", function() return true end)
+  G.ResetCorpseState()
   N.dest = { map = 0, x = 1, y = 1, src = "quest", questID = 5 }
   G.AutoCorpse()
-  t.check(#calls == 3 and calls[3].src == "corpse", "a route the focused quest started is replaced by the way to the corpse")
+  t.check(#calls == 7 and calls[7].src == "corpse", "a route the focused quest started is replaced by the way to the corpse")
   N.dest = nil
+  G.ResetCorpseState()
   G.SetCorpseAuto(false)
   G.AutoCorpse()
-  t.check(#calls == 3 and db.opts.corpseAuto == false, "with auto off nothing happens, and the choice is saved")
+  t.check(#calls == 7 and db.opts.corpseAuto == false, "with auto off nothing happens, and the choice is saved")
   G.SetCorpseAuto(true)
   t.check(db.opts.corpseAuto == nil, "auto on is the default and is not saved")
   swap(t, "UnitIsGhost", function() return false end)
   G.AutoCorpse()
-  t.check(#calls == 3, "someone alive is not sent anywhere")
+  t.check(#calls == 7, "someone alive is not sent anywhere")
 end)
 
 def("options", "corpse: the way back is walked, never planned as a trip", function(t)
@@ -4144,9 +4171,20 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
   local crt = { ok = true, map = 0, base = cornerSpine, points = cornerSpine, length = 23 }
   local ix, iy = GN.Nav.Steer(crt, 0, 0)
   t.check(ix == 3 and iy == 0, "Indoors: Nav.Steer targets doorway corner instead of cutting through wall", format("%.1f,%.1f", ix or -1, iy or -1))
+  local ix2, iy2 = GN.Nav.Steer(crt, 2.8, 0)
+  t.check(ix2 and iy2 and iy2 > 1, "Indoors: standing right on the corner advances down the next hallway segment", format("%.1f,%.1f", ix2 or -1, iy2 or -1))
   local bt = GN.Nav.Test.blendTarget(crt, cornerSpine, 1, { x = 0, y = 0, z = 0 }, 4, 0, 4, 0)
   t.check(bt == nil, "Indoors: blendTarget is disabled so long straight shortcuts never cross walls")
   GN.Env.indoors = oldIndoors
+  -- API.Aim() with no id returns the steered aim matching Nav.Steer with all version-1 fields intact.
+  local oldDest, oldRoute, oldPW = GN.Nav.dest, GN.lastRoute, GN.PlayerWorld
+  t.cleanup(function() GN.Nav.dest, GN.lastRoute, GN.PlayerWorld = oldDest, oldRoute, oldPW end)
+  GN.Nav.dest = { map = 0, x = 200, y = 0, src = "go" }
+  GN.lastRoute = rt
+  GN.PlayerWorld = function() return 0, 20, 0 end
+  local apiAim = GN.API.Aim()
+  t.check(apiAim and apiAim.steered == true and apiAim.dist > 0 and apiAim.left > 0 and apiAim.point and apiAim.point.x > 25,
+    "API.Aim() returns steered lookahead matching Nav.Steer", apiAim and format("x=%.1f dist=%.1f", apiAim.point and apiAim.point.x or -1, apiAim.dist or -1) or "nil")
   -- blendTarget hysteresis: riding past a cached rejoin point on the same long segment must not hold onto the point behind q (V-hook)
   local longRoad = { { x = -9100, y = 200, z = 75 }, { x = -9300, y = 200, z = 75 } }
   local lrt = { ok = true, map = 0, base = longRoad, points = longRoad, length = 200,

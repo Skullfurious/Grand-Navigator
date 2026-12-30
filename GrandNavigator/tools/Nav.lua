@@ -363,7 +363,7 @@ local function plan(first)
       -- the first corners or flips between equal-length detours, which looks like jitter. When the walker is still within Nav.OFF of the
       -- existing line and the new plan saves less than 4% (min 4 yd), the old line stands and further freshness checks back off.
       local old = not first and GN.lastRoute
-      if old and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
+      if old and not old.provisional and not old.cachedCorpse and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
         local _, ppx, ppy = GN.PlayerWorld()
         local obase = old.base or old.points
         local off, left, bi, q = along(obase, ppx, ppy)
@@ -465,6 +465,11 @@ function Nav.GoTo(map, x, y, z, src)
   if type(map) ~= "number" or not GN.GoodXY(x, y) then return false, "bad_args" end
   if z ~= nil and not GN.GoodNumber(z) then z = nil end
   if GN.Goals and GN.Goals.CancelCorpsePrep then GN.Goals.CancelCorpsePrep() end
+  if src == "corpse" then
+    Nav.RememberPin()
+  elseif GN.IsGhost() and GN.Goals and GN.Goals.OnGhostGoal then
+    GN.Goals.OnGhostGoal()
+  end
   if src ~= "trip" and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
   Overlay.Clear("route")
@@ -488,6 +493,7 @@ function Nav.UseCachedCorpse(map, cx, cy, cached, px, py)
     return false
   end
   if GN.Goals and GN.Goals.CancelCorpsePrep then GN.Goals.CancelCorpsePrep() end
+  Nav.RememberPin()
   if GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
   if Nav.job then GN.Cancel(Nav.job); Nav.job = nil end
@@ -525,21 +531,20 @@ function Nav.UseCachedCorpse(map, cx, cy, cached, px, py)
   local key = map .. ":" .. cx .. ":" .. cy
   local route = {
     ok = true, map = map, goalKey = key, points = pts, base = pts, length = length, length3d = length,
-    provisional = (startShift > 25 or endShift > 25) or nil, loose = true, cachedCorpse = true, ms = 0,
+    provisional = true, loose = true, cachedCorpse = true, ms = 0,
   }
   GN.lastRoute = route
   Overlay.Set("route", pts, { map = map, dots = "ends", thick = 1.2, plain = true })
   GN.API.Fire("destination", GN.API.Current() and GN.API.Current().destination)
   GN.API.Fire("route", GN.API.Current())
   Nav.Install()
-  -- If either end shifted noticeably from the pre-recorded cache, quietly refine in the background while the player is already running.
-  if startShift > 25 or endShift > 25 then
-    plan(false)
-  end
+  -- Always refine quietly in the background so the loose/stitched cache upgrades to the full walkable route while the player runs.
+  plan(false)
   return true
 end
 
 function Nav.Stop(quiet)
+  if not quiet and GN.Goals and GN.Goals.OnManualStop then GN.Goals.OnManualStop() end
   if not quiet and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   local had = Nav.dest ~= nil
   if had then -- who ended the route, for the arrow's log in /gn info
@@ -675,13 +680,14 @@ function Nav.Steer(route, px, py, fz)
     local nxt = base[bi + 1]
     if nxt then
       local dx, dy = nxt.x - q.x, nxt.y - q.y
-      if dx * dx + dy * dy <= Nav.STEER_INDOOR * Nav.STEER_INDOOR then
-        return nxt.x, nxt.y, left + off, off
+      local d2 = dx * dx + dy * dy
+      if d2 >= 1 and d2 <= Nav.STEER_INDOOR * Nav.STEER_INDOOR then
+        return nxt.x, nxt.y, left + off, off, bi
       end
     end
     local target = repairTarget(base, bi, q, Nav.STEER_INDOOR)
     if not target then target = base[#base] end
-    return target.x, target.y, left + off, off
+    return target.x, target.y, left + off, off, bi
   end
   -- Build a small upcoming slice starting from the live projection q for adaptive curvature/climb lookahead.
   local baseAhead = GN.Arrow and GN.Arrow.AHEAD or 15
@@ -701,7 +707,7 @@ function Nav.Steer(route, px, py, fz)
   local look = min(Nav.STEER_MAX, baseAhead + 1.4 * max(0, off - 1))
   local target = repairTarget(base, bi, q, look)
   if not target then target = base[#base] end
-  return target.x, target.y, left + off, off
+  return target.x, target.y, left + off, off, bi
 end
 local function straightWalk(map, x0, y0, z0, target)
   local Mesh, Audit = GN.Mesh, GN.Audit
@@ -1028,14 +1034,26 @@ function Nav.Install()
   end))
 end
 
+local lastPin
+
+-- Records the current world map pin so a later re-emitted USER_WAYPOINT_UPDATED for the same spot is not mistaken for a new click.
+function Nav.RememberPin()
+  local pin = GN.MapPin and GN.MapPin()
+  if pin then
+    lastPin = { map = pin.map, x = pin.x, y = pin.y, t = lastPin and lastPin.map == pin.map and abs(lastPin.x - pin.x) < 2 and abs(lastPin.y - pin.y) < 2 and lastPin.t or 0 }
+  end
+end
+
 -- After a /reload or login the saved destination is routed again (a pin only if it is still set). Waits a moment for the player
 -- position and map data to be ready.
-GN.On("PLAYER_LOGIN", function() Nav.Install() end) -- the carried-by-a-vehicle check runs from login
+GN.On("PLAYER_LOGIN", function() Nav.Install(); Nav.RememberPin() end) -- the carried-by-a-vehicle check runs from login
 GN.On("PLAYER_ENTERING_WORLD", function()
+  if not lastPin then Nav.RememberPin() end
   local d = GN.DB().dest
   if not d or Nav.dest then return end
   if (d.src == "pin" or d.fromPin) and not (GN.MapPin and GN.MapPin()) then GN.DB().dest = nil return end
   if d.src == "corpse" and not GN.IsGhost() then GN.DB().dest = nil return end -- the way back to a body is over once you are alive
+  if GN.IsGhost() and d.src ~= "corpse" and GN.Goals and GN.Goals.CorpseAuto and GN.Goals.CorpseAuto() then return end -- corpse takes priority over a leftover pre-death goal
   Nav.Install()
   local waited = 0
   local f = CreateFrame("Frame")
@@ -1047,6 +1065,7 @@ GN.On("PLAYER_ENTERING_WORLD", function()
     local map = GN.PlayerWorld()
     local dd = GN.DB().dest
     if type(dd) ~= "table" or type(dd.map) ~= "number" or not GN.GoodXY(dd.x, dd.y) then GN.DB().dest = nil return end -- a damaged save is dropped, not replayed on every login
+    if GN.IsGhost() and dd.src ~= "corpse" and GN.Goals and GN.Goals.CorpseAuto and GN.Goals.CorpseAuto() then return end
     if map and map == dd.map then
       P("autopath: carrying on to map %s", GN.Zone(dd.map, dd.x, dd.y) or "?")
       Nav.fromPin = dd.fromPin == true -- (a trip's leg does not change it in GoTo, so the saved claim is put back first)
@@ -1058,18 +1077,20 @@ end)
 
 -- A pin set on the world map becomes the destination at once; removing the pin stops that route.
 Nav.pinEvents = {} -- the last few pin events the client sent (shown in the route info report)
-local lastPin
 GN.On("USER_WAYPOINT_UPDATED", function()
   local pin = GN.MapPin and GN.MapPin()
   if pin then
     -- Another addon that also sets a pin on a map click makes the client send this event twice for one spot: the second does not start the route again.
+    -- While running back to a corpse as a ghost, a re-emitted event for a pin that was already set (zone load, spirit release, addon refresh) must not override the corpse route.
     local now = GetTime()
-    local dup = lastPin and lastPin.map == pin.map and abs(lastPin.x - pin.x) < 1 and abs(lastPin.y - pin.y) < 1 and now - lastPin.t < 0.3
+    local samePin = lastPin and lastPin.map == pin.map and abs(lastPin.x - pin.x) < 2 and abs(lastPin.y - pin.y) < 2
+    local dup = samePin and now - lastPin.t < 0.3
+    local staleGhostPin = samePin and GN.IsGhost() and Nav.dest and Nav.dest.src == "corpse"
     lastPin = { map = pin.map, x = pin.x, y = pin.y, t = now }
     local ev = Nav.pinEvents
-    ev[#ev + 1] = { at = date("%H:%M:%S"), map = pin.map, x = floor(pin.x), y = floor(pin.y), repeated = dup and true or false }
+    ev[#ev + 1] = { at = date("%H:%M:%S"), map = pin.map, x = floor(pin.x), y = floor(pin.y), repeated = (dup or staleGhostPin) and true or false }
     if #ev > 6 then table.remove(ev, 1) end
-    if dup then return end
+    if dup or staleGhostPin then return end
     local wpc = C_Map.GetUserWaypoint()
     if wpc and wpc.position and (wpc.position.x <= 0.0005 or wpc.position.y <= 0.0005 or wpc.position.x >= 0.9995 or wpc.position.y >= 0.9995) then
       -- the client clamps a pin set beyond a map's edge onto the edge; it is still where you pointed, so route there and say so

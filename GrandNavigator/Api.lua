@@ -210,12 +210,30 @@ end
 function API.Untrack(id) if id ~= nil and (type(id) ~= "number" or GN.Finite(id)) then tracked[id] = nil end end
 
 -- East/north offset, distance and bearing to the tracked route's next vertex, plus the distance left along it.
+-- With no id, returns the steered aim along Grand Navigator's own active route (matching Grand Navigator's arrow).
 function API.Aim(id)
   local r, result
   if id == nil then
-    -- Grand Navigator's own route: its first point is where the player stood when the line was last drawn, so the next point is the second
     result = GN.lastRoute
     if not (GN.Nav and GN.Nav.dest and result and result.ok and result.points) then return nil end
+    local map, px, py = GN.PlayerWorld()
+    if not map or map ~= result.map then return nil end
+    if GN.Nav.Steer and (result.base or result.points) then
+      local fz = GN.Floor and GN.Floor.state and GN.Floor.state.known and GN.Floor.state.z or nil
+      local tx, ty, left, off, bi = GN.Nav.Steer(result, px, py, fz)
+      if tx and ty then
+        local east, north = GN.Vec(tx - px, ty - py)
+        local base = result.base or result.points
+        local idx = bi and math.min(#base, bi + 1) or 2
+        local pt = base[idx]
+        return {
+          east = east, north = north, dist = sqrt(east * east + north * north),
+          left = left, off = off, index = idx,
+          point = { x = tx, y = ty, z = pt and pt.z or 0 },
+          floorKnown = result.floorKnown, steered = true,
+        }
+      end
+    end
     r = { next = 2 }
   else
     r = tracked[id]
