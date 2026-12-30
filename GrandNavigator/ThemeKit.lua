@@ -1303,3 +1303,178 @@ function Kit.HubHelp()
   return L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."]
     .. "\n\n" .. string.format(L["Running now: %s"], table.concat(names, ", "))
 end
+
+-- Shared /gdebug -------------------------------------------------------------------------------------------------
+-- One shared /gdebug slash command across every installed Grand addon, kept inside GrandThemeLink (no new global
+-- tables). Running /gdebug prints a concise 1-2 line status per installed addon; /gdebug <key> dispatches to that
+-- addon's detail handler (or falls back to its status lines).
+
+-- Shared debug registry table inside GrandThemeLink.
+local function DebugStore()
+  local link = Link()
+  if type(link.debug) ~= "table" then
+    link.debug = { addons = {}, aliases = {}, registered = false }
+  end
+  return link.debug
+end
+
+-- Returns s when it is a readable non-secret string, otherwise nil.
+local function DebugSafeStr(v)
+  local isSecret = Global("issecretvalue")
+  if type(isSecret) == "function" then
+    local ok, secret = pcall(isSecret, v)
+    if ok and secret then return nil end
+  end
+  if type(v) == "string" then return v end
+  return nil
+end
+
+-- Prints one diagnostic line to the default chat frame (or stdout outside the client).
+local function DebugPrint(line)
+  local chat = Global("DEFAULT_CHAT_FRAME")
+  if type(chat) == "table" and type(chat.AddMessage) == "function" then
+    pcall(chat.AddMessage, chat, line)
+    return
+  end
+  local pr = Global("print")
+  if type(pr) == "function" then pcall(pr, line) end
+end
+
+-- Display title of a registered /gdebug addon entry.
+local function DebugTitle(entry)
+  if type(entry.title) == "function" then
+    local ok, s = pcall(entry.title)
+    s = ok and DebugSafeStr(s) or nil
+    if s and s ~= "" then return s end
+  end
+  return tostring(entry.title or entry.key)
+end
+
+-- Registered /gdebug entries in consistent display order.
+local function DebugSorted()
+  local reg, list = DebugStore(), {}
+  for _, e in pairs(reg.addons) do list[#list + 1] = e end
+  table.sort(list, function(a, b)
+    if a.order ~= b.order then return a.order < b.order end
+    return tostring(a.key) < tostring(b.key)
+  end)
+  return list
+end
+Kit.DebugAddons = DebugSorted
+
+-- Prints 1-2 concise status lines for one registered /gdebug addon entry.
+local function DebugEmitStatus(entry)
+  local title = DebugTitle(entry)
+  if type(entry.status) ~= "function" then
+    DebugPrint("|cffd9bf4d[" .. title .. "]|r loaded")
+    return
+  end
+  local ok, res = pcall(entry.status)
+  if not ok then
+    DebugPrint("|cffff5555[" .. title .. "]|r status error: " .. tostring(res))
+    return
+  end
+  local single = DebugSafeStr(res)
+  if single then
+    DebugPrint("|cffd9bf4d[" .. title .. "]|r " .. single)
+    return
+  end
+  if type(res) == "table" then
+    local printed = 0
+    for i = 1, #res do
+      local s = DebugSafeStr(res[i])
+      if s and s ~= "" then
+        printed = printed + 1
+        if printed == 1 then
+          DebugPrint("|cffd9bf4d[" .. title .. "]|r " .. s)
+        elseif printed == 2 then
+          DebugPrint("  " .. s)
+          break
+        end
+      end
+    end
+    if printed > 0 then return end
+  end
+  DebugPrint("|cffd9bf4d[" .. title .. "]|r loaded")
+end
+
+-- Dispatches /gdebug [key [args]] across all registered Grand addons.
+function Kit.RunDebug(msg)
+  local reg = DebugStore()
+  local text = DebugSafeStr(msg) or ""
+  local key, rest = text:match("^%s*(%S*)%s*(.-)%s*$")
+  key = (key or ""):lower()
+  rest = rest or ""
+  local list = DebugSorted()
+  local keys = {}
+  for _, e in ipairs(list) do keys[#keys + 1] = e.key end
+  local keysStr = #keys > 0 and table.concat(keys, ", ") or "none"
+
+  if key == "" then
+    if #list == 0 then
+      DebugPrint("|cffd9bf4dGrand Debug:|r no Grand addons registered.")
+      return
+    end
+    DebugPrint(string.format("|cffd9bf4dGrand Debug:|r %d addon(s) loaded (/gdebug <key>: %s)", #list, keysStr))
+    for _, e in ipairs(list) do DebugEmitStatus(e) end
+    return
+  end
+
+  if key == "help" or key == "?" then
+    DebugPrint("|cffd9bf4dGrand Debug:|r /gdebug (status of all installed Grand addons) | /gdebug <key> (details: " .. keysStr .. ")")
+    return
+  end
+
+  local canonical = reg.addons[key] and key or reg.aliases[key]
+  local entry = canonical and reg.addons[canonical] or nil
+  if entry then
+    if type(entry.detail) == "function" then
+      local ok, err = pcall(entry.detail, rest)
+      if not ok then
+        DebugPrint("|cffff5555Grand Debug:|r " .. entry.key .. " error: " .. tostring(err))
+      end
+    else
+      DebugEmitStatus(entry)
+    end
+    return
+  end
+
+  local shown = key:gsub("[%c|]", ""):sub(1, 32)
+  DebugPrint("|cffd9bf4dGrand Debug:|r unknown target '" .. shown .. "'. Available: " .. keysStr .. " (or /gdebug for all)")
+end
+
+-- Registers the single shared /gdebug slash command once across all loaded Grand addons.
+local function DebugEnsureSlash()
+  local reg = DebugStore()
+  if reg.registered then return end
+  local list = Global("SlashCmdList")
+  if type(list) ~= "table" then return end
+  reg.registered = true
+  _G.SLASH_GRANDDEBUG1 = "/gdebug"
+  list["GRANDDEBUG"] = function(msg) Kit.RunDebug(msg) end
+end
+
+-- Registers a Grand addon with the shared /gdebug command.
+-- key: short lowercase key ("compass", "nav", "spotlight", "radar", "notifier", "creator").
+-- spec: { title = string|fn, order = number?, aliases = { string, ... }?, status = fn() -> string|{string,...}, detail = fn(args)? }
+function Kit.RegisterDebug(key, spec)
+  if type(key) == "table" and spec == nil then spec = key; key = spec.key end
+  key = DebugSafeStr(key)
+  if not key or key == "" or type(spec) ~= "table" then return end
+  key = key:lower()
+  local reg = DebugStore()
+  reg.addons[key] = {
+    key = key,
+    title = spec.title or key,
+    order = SafeNum(spec.order) or 50,
+    status = type(spec.status) == "function" and spec.status or nil,
+    detail = type(spec.detail) == "function" and spec.detail or nil,
+  }
+  if type(spec.aliases) == "table" then
+    for _, a in ipairs(spec.aliases) do
+      local alias = DebugSafeStr(a)
+      if alias and alias ~= "" then reg.aliases[alias:lower()] = key end
+    end
+  end
+  DebugEnsureSlash()
+end

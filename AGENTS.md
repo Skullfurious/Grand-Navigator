@@ -6,7 +6,7 @@ Rules shared by every Grand addon are in `..\AGENTS.md` (the maintainer's workin
 
 ## Status
 
-- Released: `v1.2.0` (tagged and published on GitHub and CurseForge `1876850`). Development is on `1.2.1` (all five TOC files and `GN.version`) with an empty `Unreleased` section in `CHANGELOG.txt`.
+- Released: `v1.2.0` (tagged and published on GitHub and CurseForge `1876850`). Development is on `1.2.1` (all five TOC files and `GN.version`) with an `Unreleased` section in `CHANGELOG.txt`.
 - **Next:** roadmap feature 2, first step only: test offline whether the "no walk route exists" check is safe on all map data. Report false alarms and cost in `docs/ROADMAP.md`. Do not ship it in the addon yet.
 - Backlog: `docs/ROADMAP.md`. Do not start other features or explorations unless asked.
 - Commit finished, tested changes straight to `main`, one logical change per commit so it can be reverted. No feature branches. Leave nothing uncommitted.
@@ -61,7 +61,7 @@ Non-goals: automating movement, targeting, casting or interaction; reading or ch
 - Every commit: zero FAIL and the same WARN list. Test tiers are in `..\AGENTS.md` under "Checks".
 - Changes to `Mesh`, `Search`, `Gates`, `Coarse`, `Roads`, `Floor` or `Nav` need the route gate: 50 seeded routes, where a lost route or one over 5% longer fails. Save a new baseline only for a change you meant, with before and after in the changelog.
 - Client API or drawing changes, and every release: the user runs `/diag`, the Suite window, then a few pin routes.
-- Never ask the user to type a command or read command output, except `/gn debug`. Diagnostics go to chat through `GN.Trace(tag, fmt, ...)`. A check needed in game becomes a test in the Suite or the automatic tests.
+- Never ask the user to type a command or read command output, except `/gn debug` (or `/gdebug` / `/gdebug nav`). Diagnostics go to chat through `GN.Trace(tag, fmt, ...)`. A check needed in game becomes a test in the Suite or the automatic tests.
 - Back claims with a measurement or a source.
 
 ## Release checklist

@@ -48,7 +48,7 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 ## Quick Start & Commands
 
 - **Set a World Map pin** (or OpenMap pin) to route immediately; clear the pin or run `/gn stop` to end it.
-- **Open Settings:** type `/gn` (or `/grandnav`), left-click the **Minimap Button**, or open `Esc > Options > AddOns > Grand Navigator`.
+- **Open Settings:** type `/gn` (or `/grandnavigator`), left-click the **Minimap Button**, or open `Esc > Options > AddOns > Grand Navigator`.
 - **Quick Menu:** right-click the **Minimap Button** (works inside FlareUI's minimap drawer) or right-click the direction arrow.
 
 | Command | Action |
@@ -69,7 +69,8 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 | `/gn guard [on\|off\|share N]` | Configure the per-frame CPU budget guard (default `40%`, max `2.5 ms`) |
 | `/gn preload [on\|off\|now]` | Control loading-screen continent preloading |
 | `/gn test [all\|verbose\|list\|group]` | Run the in-game regression & edge-case test suite |
-| `/gn diag` / `/gn debug` / `/gn info` / `/gn errors` | Diagnostics, debug recorder, route snapshot, and caught-error log |
+| `/gn diag` / `/gn debug` / `/gn info` / `/gn errors` | Diagnostics, debug recorder (also `/gdebug nav`), route snapshot, and caught-error log |
+| `/gdebug` | Print a concise status summary for every installed Grand addon (`/gdebug nav` runs `/gn debug`) |
 | `/gn help` | Print the full command reference in chat |
 
 ---

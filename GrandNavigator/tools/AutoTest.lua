@@ -3836,12 +3836,16 @@ def("options", "options page: it is registered in the client's settings, every c
     end
   end
   GN.SetJobShare(GN.JOB_SHARE)
-  -- hostile input to the widget library and shared minimap hub
+  -- hostile input to the widget library, shared minimap hub, and shared /gdebug
   for _, bad in ipairs({ false, "x", 1, {}, function() end }) do
     t.check(pcall(UI.Tip, bad, "t", "b") and pcall(UI.Tip, {}, nil, nil), "UI.Tip answers rubbish without an error", tostring(bad))
     t.check(pcall(GN.ThemeKit.RegisterHub, bad, bad) and pcall(GN.ThemeKit.SetHubShown, bad) and pcall(GN.ThemeKit.SetHubAngle, bad),
       "ThemeKit hub API answers rubbish without an error", tostring(bad))
+    t.check(pcall(GN.ThemeKit.RegisterDebug, bad, bad) and pcall(GN.ThemeKit.RunDebug, bad),
+      "ThemeKit debug API answers rubbish without an error", tostring(bad))
   end
+  t.check(SLASH_GRANDNAVIGATOR1 == "/gn" and SLASH_GRANDNAVIGATOR2 == "/grandnavigator" and SLASH_GRANDDEBUG1 == "/gdebug",
+    "standardized slash commands (/gn, /grandnavigator, /gdebug) are registered")
   t.check(pcall(GN.ThemeKit.SetHubAngle, 0 / 0) and pcall(GN.ThemeKit.SetHubAngle, math.huge), "SetHubAngle refuses NaN and Inf")
   page.Refresh()
   t.check((GN.errorCount or 0) == errors, "no error came of any of it")

@@ -4,7 +4,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 
 ## 1. Slash commands
 
-`/gn` (also `/grandnav`) opens the Options page directly. `/gn help` prints the command list in the game. `/diag` and `/debug` are also registered on their own. Every command accepts bad input without a Lua error: it prints a usage line or an explanation instead.
+`/gn` (also `/grandnavigator`) opens the Options page directly. `/gn help` prints the command list in the game. `/gdebug` is shared across all Grand addons (prints a short status per installed addon; `/gdebug nav` runs `/gn debug`). `/diag` and `/debug` are also registered on their own. Every command accepts bad input without a Lua error: it prints a usage line or an explanation instead.
 
 ### Routing
 
@@ -40,7 +40,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `test [all\|verbose\|list\|group\|words]` | Unified test suite. Plain `test` runs the fast curated in-game regression + edge-case set (~21 tests) with a compact report (counts + FAIL/WARN only). `all` runs every test across all groups. `verbose` includes per-check details. `list` lists all tests. A group (`data`, `engine`, `jobs`, `nav`, `api`, `trip`, `edge`, `options`, `report`, `env`, `game`) or words run matching tests. |
 | `quick` | The five-route printout. |
 | `diag` (`/diag`) | Runs every check and opens the report (saved in `GrandNavigatorDB.diag`). |
-| `debug` (`/debug`) | Starts recording; again to stop and open the log (saved in `GrandNavigatorDB.debug`). |
+| `debug` (`/debug`, `/gdebug nav`) | Starts recording; again to stop and open the log (saved in `GrandNavigatorDB.debug`). Accepts `info [note]` (route snapshot) or `diag`. |
 | `info [note]` (also `bad`) | Route info: position, route, mesh around you, opened for copying. |
 | `errors [clear]` | The Lua errors the addon caught in itself. |
 | `status`, `pos`, `log [n]`, `export`, `why [n]` | Status report; position and tile; the last log records; the last route as text; what drew or removed each overlay layer. |

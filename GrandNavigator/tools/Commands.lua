@@ -1,4 +1,4 @@
--- Grand Navigator slash commands: /gn (and /grandnav). /diag and /debug live in Debug.lua; the buttons of the action bar call these same commands.
+-- Grand Navigator slash commands: /gn (and /grandnavigator). /diag and /debug live in Debug.lua; /gdebug is shared via ThemeKit.lua; the buttons of the action bar call these same commands.
 -- Everything that matters is written to GrandNavigatorDB (log, walks, paths, anchors, debug, diag) so the results can be checked offline.
 
 local GN = GrandNavigator
@@ -683,7 +683,13 @@ function C.bar(args)
 end
 
 function C.diag() GN.Debug.Diag() end
-function C.debug() GN.Debug.Toggle() end
+function C.debug(args)
+  local sub, rest = (args or ""):match("^%s*(%S*)%s*(.-)%s*$")
+  sub = (sub or ""):lower()
+  if sub == "info" or sub == "route" then return GN.Debug.RouteInfo(rest) end
+  if sub == "diag" then return GN.Debug.Diag() end
+  GN.Debug.Toggle()
+end
 
 function C.log(args)
   local db = GN.DB()
@@ -737,7 +743,7 @@ function GN.Cmd(line)
   if not ok then GN.Say("error in /gn %s: %s", cmd, tostring(err)) end
 end
 
-SLASH_GRANDNAVIGATOR1, SLASH_GRANDNAVIGATOR2 = "/gn", "/grandnav"
+SLASH_GRANDNAVIGATOR1, SLASH_GRANDNAVIGATOR2 = "/gn", "/grandnavigator"
 SlashCmdList["GRANDNAVIGATOR"] = function(msg) GN.Cmd(msg) end
 
 GN.On("PLAYER_LOGIN", function()
