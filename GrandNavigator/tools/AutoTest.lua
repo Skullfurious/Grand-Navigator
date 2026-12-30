@@ -80,8 +80,8 @@ local CASES = {
   { "Stormwind goal floor", 0, -8686, 872, -8807, 812, 338, 1394 },
   { "Arathi: a pin 800 yd away behind a ridge", 0, -1022.87, -1744.6, -1227.7, -2518.3, 817, 1025 },
   { "Crossroads to Ratchet", 1, -442, -2596, -895, -3773, 1373, 6928 },
-  { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 3800, 8416 },
-  { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3002, 45280 },
+  { "Auberdine to Astranaar", 1, 6341, 558, 2827, -289, 4159, 4413 },
+  { "Orgrimmar to Crossroads", 1, 1678, -4316, -442, -2596, 3239, 41768 },
   { "Chillwind Camp: 865 yd away, a 2,475 yd walk", 0, 930.83, -1428.98, 286.3, -2005.4, 2460, 121675, slow = true },
   { "Ironforge tram exit to the Wetlands pin", 0, -4840, -1318, -3340, -1485, 2044, 34907, slow = true },
   { "Stonetalon Peak to Astranaar", 1, 2681, 1462, 2827, -289, 5174, 85436, slow = true },
@@ -667,8 +667,9 @@ def("engine", "a route heads toward its goal from the first yards and does not z
   for _, style in ipairs({ "fastest", "balanced" }) do
     local r = GN.Search.Find(0, from, to, { style = style })
     if t.check(r.ok, style .. ": the route comes back", (not r.ok) and tostring(r.reason) or nil) then
-      -- 11%: the fastest route avoids a steep climb on the way (Search.SteepRisk) and is 572 yd of 519; before that check it was 563
-      t.check(r.length <= straight * 1.11, style .. ": no more than 11% longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
+      -- 11% fastest (564 yd over a 45 degree slope); 15% balanced (591 yd flat around the hill)
+      local cap = style == "balanced" and 1.15 or 1.11
+      t.check(r.length <= straight * cap, style .. ": no more than " .. format("%.0f%%", (cap - 1) * 100) .. " longer than the straight line", format("%.0f yd of %.0f", r.length, straight))
       -- the first point at least 60 yd out: how far it lies off the goal's bearing
       local p
       for i = 2, #r.points do
@@ -735,6 +736,14 @@ def("engine", "a route up a steep face is marked as risky, and a walkable one is
   t.check(GN.Search.SteepRisk(0, nil) == false and GN.Search.SteepRisk(0, "x") == false and GN.Search.SteepRisk(0, {}) == false and GN.Search.SteepRisk(0, { {} }) == false, "no points, text and empty tables are no risk")
   local ok = pcall(GN.Search.SteepRisk, 0, { { x = 0 / 0, y = 1 }, { x = 1, y = 2 } })
   t.check(ok, "a point that is not a number raises no error")
+  -- reversing the steep climb (going downhill) is a slide, not an uphill climb risk
+  local rev = {}
+  for i = #r.points, 1, -1 do rev[#rev + 1] = r.points[i] end
+  t.check(GN.Search.SteepRisk(0, rev) == false, "going downhill across the same steep polygon is not flagged as a climb risk")
+  -- balanced style penalizes uphill steep climbs more strongly than fastest
+  local cBal = GN.Search.PathCost(0, r.points, { style = "balanced" })
+  local cFast = GN.Search.PathCost(0, r.points, { style = "fastest" })
+  t.check(cBal and cFast and cBal > cFast * 1.5, "balanced scores a steep uphill climb much costlier than fastest", format("%.0f vs %.0f", cBal or 0, cFast or 0))
 end)
 
 def("engine", "a hill of 40 to 50 degrees is walked, not gone round (Dun Morogh to the Gnomeregan quest)", function(t)
@@ -1012,7 +1021,7 @@ def("nav", "a repair joins the walker to the line ahead, not to a corner behind 
   for _, pt in ipairs(r.points) do new[#new + 1] = pt end
   for i = tj + 1, #base do new[#new + 1] = base[i] end
   local function len(a) local sum = 0 for i = 1, #a - 1 do sum = sum + sqrt((a[i + 1].x - a[i].x) ^ 2 + (a[i + 1].y - a[i].y) ^ 2) end return sum end
-  t.check(len(new) <= 1125, "the joined line is no V: at most 1125 yd (1133 when joined 45 yd along)", format("%.0f yd", len(new)))
+  t.check(len(new) < left + off - 15, "the joined line is no V: clearly shorter than backtracking to the line", format("%.0f yd vs %.0f yd", len(new), left + off))
   t.check(r.expansions <= 4000, "and the longer repair is still a small search", tostring(r.expansions))
   -- the first leg must not lead away from the goal: its bearing within 70 degrees of the bearing to the pin
   local a, b = new[1], new[2]
@@ -2465,7 +2474,7 @@ def("options", "route styles: names, the default and what is saved", function(t)
   t.check(S.StyleName() == "balanced", "a saved roads from before the style was removed reads as balanced")
   t.check(S.StyleName("fastest") == "fastest", "a style asked for beats the saved one")
   t.check(S.SetStyle("balanced") and db.opts.style == nil, "balanced is the default: nothing is saved for it")
-  t.check(S.STYLES.balanced.hard == 1.6 and S.STYLES.balanced.detour == nil, "balanced is the cost the search always used (hard ground 1.6, the road premium of GN.Roads)")
+  t.check(S.STYLES.balanced.hard == 2.6 and S.STYLES.balanced.uphill > 0 and S.STYLES.balanced.detour == nil, "balanced uses tightened uphill/hard comfort (hard 2.6, uphill penalty, road premium of GN.Roads)")
   local order = S.STYLE_ORDER
   t.check(#order == 2 and order[1] == "fastest" and order[2] == "balanced", "the styles go fastest, balanced")
   for _, name in ipairs(order) do t.check(GN.STYLE_TEXT[name] and GN.STYLE_TEXT[name][2] ~= "", name .. " has its sentence for the player") end

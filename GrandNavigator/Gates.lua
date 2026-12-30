@@ -201,6 +201,19 @@ local function decode(str, into)
   end
 end
 
+-- Whether a re-searched window beats the stitched stretch in route cost (respecting style, roads and uphill comfort), falling back to 2D length.
+local function betterWindow(map, pts, a, b, oldLen, newPts, newLen, opts)
+  local S = GN.Search
+  if S and S.PathCost then
+    local sub = {}
+    for q = a, b do sub[#sub + 1] = pts[q] end
+    local cOld = S.PathCost(map, sub, opts)
+    local cNew = S.PathCost(map, newPts, opts)
+    if cOld and cNew then return cNew < cOld * 0.97 end
+  end
+  return newLen < oldLen * 0.97
+end
+
 -- Route from the precomputed table: a real search from the start to the first gate and from the last gate to the goal (each inside one tile pair), with the precomputed
 -- paths between. Returns a Search.Find style result, or nil, reason when the table cannot answer (the caller then searches normally). With opts.quick the route
 -- stops at the last gate and is not smoothed: it costs one short search, and is marked provisional, with .left the straight yards from its end to the goal.
@@ -211,7 +224,12 @@ local function routeWith(map, from, to, opts, plan)
   local function ends(gt, tile)  -- poly id of gate gt on the side of `tile`
     return tile * 65536 + (gt[3] == tile and gt[5] or gt[6])
   end
-  local base = { noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs, noWater = opts and opts.noWater, swim = opts and opts.swim, faction = opts and opts.faction, avoidEnemies = opts and opts.avoidEnemies, hold = opts and opts.hold }
+  local base = {
+    noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs,
+    noWater = opts and opts.noWater, swim = opts and opts.swim, faction = opts and opts.faction,
+    avoidEnemies = opts and opts.avoidEnemies, hold = opts and opts.hold,
+    style = opts and opts.style, comfort = opts and opts.comfort, roads = opts and opts.roads, strictSteep = opts and opts.strictSteep,
+  }
   local function o(over)
     local c = {}
     for k, v in pairs(base) do c[k] = v end
@@ -289,7 +307,7 @@ local function routeWith(map, from, to, opts, plan)
       for q = a + 1, b do old = old + dist(pts[q - 1], pts[q]) end
       local r = b >= a + 2 and S.Find(map, { x = pts[a].x, y = pts[a].y, z = pts[a].z }, { x = pts[b].x, y = pts[b].y, z = pts[b].z },
         o({ allow = allow, limit = 6000, steepUp = false }))
-      if r and r.ok and r.length < old * 0.97 then
+      if r and r.ok and betterWindow(map, pts, a, b, old, r.points, r.length, base) then
         for _, p in ipairs(r.points) do out[#out + 1] = p end
         exp = exp + (r.expansions or 0)
         length = length - old + r.length
@@ -308,7 +326,7 @@ local function routeWith(map, from, to, opts, plan)
       for k = #au.segments, 1, -1 do
         local sg = au.segments[k]
         if sg.off > 0 then
-          local res = Gates.Polish(map, pts, math.max(1, sg.i - 1))
+          local res = Gates.Polish(map, pts, math.max(1, sg.i - 1), base)
           if res and res.points then
             local new = {}
             for q = 1, res.b - res.span - 1 do new[#new + 1] = pts[q] end
@@ -341,7 +359,7 @@ local function routeWith(map, from, to, opts, plan)
         for q = a + 1, b do old = old + dist(pts[q - 1], pts[q]) end
         local r = S.Find(map, { x = pts[a].x, y = pts[a].y, z = pts[a].z }, { x = pts[b].x, y = pts[b].y, z = pts[b].z },
           o({ allow = allow, limit = 6000, steepUp = false }))
-        if r.ok and r.length < old * 0.97 then
+        if r.ok and betterWindow(map, pts, a, b, old, r.points, r.length, base) then
           for q, p in ipairs(r.points) do if q > 1 or #out == 0 then out[#out + 1] = p end end
           exp = exp + (r.expansions or 0)
           length = length - old + r.length
@@ -367,9 +385,9 @@ local function routeWith(map, from, to, opts, plan)
 end
 
 -- Searches again the stretch of a route that starts at point a: up to WINDOW yards of it, ending before a drop or a lift. Returns { b = the index the stretch ends
--- at, points = the new points for a..b when they are at least 3% shorter or the old ones leave the mesh and the new ones less so (else nil), span = b - a, saved = the yards they save }, or nil when nothing is left to search from a
+-- at, points = the new points for a..b when they improve route comfort/cost by at least 3% or the old ones leave the mesh and the new ones less so (else nil), span = b - a, saved = the yards they save }, or nil when nothing is left to search from a
 -- on or the arguments are not a route. Run it inside GN.Run.
-function Gates.Polish(map, pts, a)
+function Gates.Polish(map, pts, a, opts)
   if not GN.GoodNumber(map) or type(pts) ~= "table" or not GN.GoodNumber(a) then return nil end
   local function good(p) return type(p) == "table" and GN.GoodXY(p.x, p.y) and (p.z == nil or GN.GoodNumber(p.z)) end
   local n = #pts
@@ -382,15 +400,24 @@ function Gates.Polish(map, pts, a)
     b = b + 1
   end
   if b < a + 2 then return { b = a + 1 } end
-  local r = GN.Search.Find(map, { x = pts[a].x, y = pts[a].y, z = pts[a].z }, { x = pts[b].x, y = pts[b].y, z = pts[b].z }, { noCoarse = true, limit = 6000, steepUp = false })
+  local po = {
+    noCoarse = true, limit = 6000, steepUp = false,
+    style = opts and opts.style, comfort = opts and opts.comfort, roads = opts and opts.roads,
+    strictSteep = opts and opts.strictSteep, faction = opts and opts.faction, avoidEnemies = opts and opts.avoidEnemies,
+  }
+  local r = GN.Search.Find(map, { x = pts[a].x, y = pts[a].y, z = pts[a].z }, { x = pts[b].x, y = pts[b].y, z = pts[b].z }, po)
   if not (r.ok and not r.partial) then return { b = b } end
-  -- a stretch that leaves the mesh (the stored legs are quantised, and the stitching joins them at the gates) is replaced even when the new one is not shorter
-  local off = 0
-  if r.length >= run * 0.97 and GN.Audit then
-    local sub = {}
-    for i = a, b do sub[#sub + 1] = pts[i] end
-    off = GN.Audit.Path(map, sub).off
-    if off == 0 or GN.Audit.Path(map, r.points).off >= off then return { b = b } end
+  -- a stretch that leaves the mesh (the stored legs are quantised, and the stitching joins them at the gates) is replaced even when the new one is not cheaper
+  if not betterWindow(map, pts, a, b, run, r.points, r.length, po) then
+    local off = 0
+    if GN.Audit then
+      local sub = {}
+      for i = a, b do sub[#sub + 1] = pts[i] end
+      off = GN.Audit.Path(map, sub).off
+      if off == 0 or GN.Audit.Path(map, r.points).off >= off then return { b = b } end
+    else
+      return { b = b }
+    end
   end
   return { b = b, span = b - a, points = r.points, saved = run - r.length }
 end

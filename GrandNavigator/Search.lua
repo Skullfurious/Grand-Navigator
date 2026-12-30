@@ -149,18 +149,21 @@ local JUMP_MAX_FALL, JUMP_MAX_RUN = 10, 15 -- a goal in a closed pit is reached 
 -- Search.Find makes when a route climbs more than that (opts.strictSteep). STEEP_DETOUR: how much longer than the climbing route the walkable one may be.
 local STEEP_SAFE, STEEP_LOOSE, STEEP_DETOUR, STEEP_DETOUR_YD = 4, 20, 4, 1200
 local function steepMax(opts) return opts.strictSteep and STEEP_SAFE or STEEP_LOOSE end
--- Comfort: ground steeper than 40 degrees costs this much more per yard, so a route prefers a somewhat longer way over hugging a mountainside. The factor never
--- drops below 1, so the straight-line heuristic stays a lower bound. opts.comfort = 1 turns it off.
-local HARD_COST = 1.6
+-- Comfort: ground steeper than 40 degrees costs this much more per yard, and climbing grades above UPHILL_SLOPE (~32 degrees) add extra
+-- uphill cost in balanced mode so routes prefer a gentler way round over steep, jumpy hillsides. All factors stay >= 1 so the 2D heuristic stays a lower bound.
+-- opts.comfort = 1 turns comfort weighting off.
+local HARD_COST = 2.6
+local UPHILL_SLOPE = 0.62 -- ~32 degrees: uphill grades steeper than this add comfort cost in balanced mode
+local UPHILL_GAIN = 4.5 -- extra multiplier per unit of uphill slope above UPHILL_SLOPE
+local UNFLAGGED_STEEP_PEN = 6.0 -- penalty for climbing steeper than MAX_CLIMB_SLOPE (50 deg) on a polygon not flagged steep
 Search.STEP_DZ = 1.0 -- the most the ground may rise or fall between two samples a yard apart on a straight line that smoothing proposes (45 degrees)
 Search.LOOK = 24 -- how many route points ahead the smoothing looks for a straight line that stays on walkable ground
--- Route styles (the player's choice, /gn style): how much more bare ground costs than road (detour: a road is taken up to 1 + detour times longer)
--- and what hard ground (40 degrees and steeper) costs. Balanced is what the search always did and the default: nothing is saved for it.
--- Fastest ignores roads and keeps only a small premium on hard ground. (A third style, Roads, stayed on roads even when twice as long; it was taken out on
--- 2026-12-06: Balanced already leans toward roads, and the road data is too thin to tell a road style from it. Look again when there is more road data.)
+-- Route styles (the player's choice, /gn style): how much more bare ground costs than road (detour: a road is taken up to 1 + detour times longer),
+-- what hard ground (40 degrees and steeper) costs, and how strongly uphill grades over 32 degrees are penalized (uphill). Balanced is the default:
+-- nothing is saved for it. Fastest ignores roads and uphill comfort, keeping only a small premium on hard ground.
 local STYLES = {
-  fastest = { hard = 1.2, detour = 0 },
-  balanced = { hard = HARD_COST }, -- detour: Roads.DETOUR
+  fastest = { hard = 1.2, detour = 0, uphill = 0 },
+  balanced = { hard = HARD_COST, uphill = UPHILL_GAIN }, -- detour: Roads.DETOUR
 }
 Search.STYLES = STYLES
 Search.STYLE_ORDER = { "fastest", "balanced" }
@@ -406,6 +409,7 @@ local function findOnce(map, from, to, opts)
   local style = STYLES[Search.StyleName(opts.style)]
   local detour = style.detour or (Roads and Roads.DETOUR) or 0
   local hardCost = opts.comfort or style.hard
+  local uphillGain = opts.comfort == 1 and 0 or (style.uphill or 0)
   local roadOn = Roads and opts.roads ~= false and detour > 0 and Roads.Has(map) -- bare ground costs a little more than road: a route prefers the road when it is not much longer
   local Roads_Factor = roadOn and Roads.Factor or nil
   local hardSlope = Mesh.HARD_SLOPE
@@ -530,8 +534,10 @@ local function findOnce(map, from, to, opts)
           local zEdge = z1 and ex * ex + ey * ey > 1 and (z1 + (z2 - z1) * u) or nil -- (a sliver edge under a yard long: the polygon's own height decides)
           local blocked = false
           local zM = zEdge -- the height at the cost point: the edge's own, else the polygon's there (found once)
-          if not zM and (reachesUp or (steepU and climb)) then zM = Mesh_Height(t, p, mx, my) end
+          if not zM and (reachesUp or (steepU and climb) or not water) then zM = Mesh_Height(t, p, mx, my) end
           if reachesUp and zM > az[key] + 0.01 then blocked = true end
+          if not water and not hK then hK = Mesh_Height(t, p, kx, ky) end
+          local edgeRise = (not water and zM and hK) and (zM - hK) or 0
           if steepU and climb then
             if not hK then hK = Mesh_Height(t, p, kx, ky) end
             local rise = zM - hK
@@ -570,7 +576,7 @@ local function findOnce(map, from, to, opts)
               end
               -- A steep polygon that itself spans more height than the limit is no ramp whatever the height of the edge it is entered by (the run check above only
               -- sees the heights of the edges, so one big steep polygon was a free climb of any height: Stranglethorn Cape, 7 yd up a 45 to 50 degree face that cannot be walked)
-              if climb and optStrict and not tooLong and steepNb then
+              if optStrict and not tooLong and steepNb then
                 local plw = Mesh_Plane(tw, pw)
                 if plw[7] - plw[6] > steepLimit then tooLong = true end
               end
@@ -593,7 +599,20 @@ local function findOnce(map, from, to, opts)
                 if Roads_Factor and not water then wl = wl * Roads_Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5, detour) end
                 if Hazards_Factor then wl = wl * Hazards_Factor(hz, tIdx, (kx + mx) * 0.5, (ky + my) * 0.5) end
                 local mdx, mdy = kx - mx, ky - my
-                local nd = gv + sqrt(mdx * mdx + mdy * mdy) * wl
+                local d2d = sqrt(mdx * mdx + mdy * mdy)
+                local dist = d2d
+                -- Uphill 3D length and comfort weighting: climbing uses true 3D distance (always >= 2D, preserving heuristic admissibility),
+                -- penalizes unflagged >50 deg climbs, and adds progressive uphill cost above ~32 deg in balanced mode.
+                if not water and edgeRise > 0.05 and d2d > 0.05 then
+                  dist = sqrt(mdx * mdx + mdy * mdy + edgeRise * edgeRise)
+                  local slope = edgeRise / d2d
+                  if not climb and edgeRise > 1.0 and slope > MAX_CLIMB_SLOPE then
+                    wl = wl * UNFLAGGED_STEEP_PEN
+                  elseif uphillGain > 0 and slope > UPHILL_SLOPE then
+                    wl = wl * (1 + (slope - UPHILL_SLOPE) * uphillGain)
+                  end
+                end
+                local nd = gv + dist * wl
                 local wk = steepW and stateKey(w, z, true) or w * 4096
                 local wkey = idOf[wk]
                 local old = wkey and g[wkey]
@@ -1273,7 +1292,7 @@ end
 Search.SECOND_STEPS = 12000 -- search steps in all stages of the first search (within this, a second opinion is cheap)
 Search.SECOND_YD = 1500 -- and a route no further than this in a straight line (longer ones come from the precomputed shortcuts or cost seconds a search)
 
--- What a finished line costs: its length, times the road premium where the style has one and the hard-ground (or swim) factor, sampled every few yards.
+-- What a finished line costs: its length (3D uphill), times the road premium, hard-ground/uphill comfort (or swim) factor, sampled every few yards.
 function Search.PathCost(map, points, opts)
   if not points or #points < 2 then return nil end
   opts = opts or {}
@@ -1281,6 +1300,7 @@ function Search.PathCost(map, points, opts)
   local style = STYLES[Search.StyleName(opts.style)]
   local detour = style.detour or (GN.Roads and GN.Roads.DETOUR) or 0
   local hardCost = opts.comfort or style.hard
+  local uphillGain = opts.comfort == 1 and 0 or (style.uphill or 0)
   local swim = opts.swim or def.swim
   local cities = not opts.swim and CITY_WATER[map]
   local Roads = GN.Roads
@@ -1294,14 +1314,26 @@ function Search.PathCost(map, points, opts)
       if GN.GoodNumber(a.liftSecs) then total = total + RUN * a.liftSecs end -- a lift ride costs its expected time, as in the search
     else
       local dx, dy = b.x - a.x, b.y - a.y
+      local dz = (GN.GoodNumber(a.z) and GN.GoodNumber(b.z)) and (b.z - a.z) or 0
       local len = sqrt(dx * dx + dy * dy)
       local n = max(1, floor(len / 6))
       local seg = len / n
+      local segDz = dz / n
+      local segLen = (not a.wet and dz > 0.05) and sqrt(seg * seg + segDz * segDz) or seg
+      local slopePen = 1
+      if not a.wet and dz > 0.05 and len > 0.05 then
+        local slope = dz / len
+        if dz > 1.0 and slope > MAX_CLIMB_SLOPE then
+          slopePen = UNFLAGGED_STEEP_PEN
+        elseif uphillGain > 0 and slope > UPHILL_SLOPE then
+          slopePen = 1 + (slope - UPHILL_SLOPE) * uphillGain
+        end
+      end
       for k = 1, n do
         samples = samples + 1
         if samples % 16 == 0 then GN.Slice() end
         local u = (k - 0.5) / n
-        local x, y, z = a.x + dx * u, a.y + dy * u, a.z + (b.z - a.z) * u
+        local x, y, z = a.x + dx * u, a.y + dy * u, a.z + dz * u
         local f = 1
         if a.wet then f = (cities and cityWater(cities, x, y)) and CITY_SWIM or swim
         else
@@ -1312,15 +1344,19 @@ function Search.PathCost(map, points, opts)
           end
           if best then
             local t, p = Mesh.Of(map, best.gid)
-            if t and Mesh.Hard(t, p) then f = hardCost end
+            if t then
+              if Mesh.Steep(t, p) and dz > 0.05 then f = hardCost * STEEP_UP
+              elseif Mesh.Hard(t, p) then f = hardCost end
+            end
           end
+          f = f * slopePen
           if roadOn then f = f * Roads.Factor(map, x, y, detour) end
         end
         if hz then
           local r, c = Mesh.TileOf(x, y)
           f = f * Hazards.Factor(hz, r * 64 + c, x, y)
         end
-        total = total + seg * f
+        total = total + segLen * f
       end
     end
   end
@@ -1328,33 +1364,43 @@ function Search.PathCost(map, points, opts)
 end
 
 -- The public search: the route it returns is finished (smoothed and water-sampled); the searches it compared on the way were not.
--- Whether a route crosses a steep polygon that itself rises more than a step (STEEP_SAFE): sampled every 2 yd along its segments, each sample on the polygon nearest
--- the line's height. Returns true or false.
+-- Whether a route climbs across a steep polygon that itself rises more than a step (STEEP_SAFE): sampled every 2 yd along its segments,
+-- each sample on the polygon nearest the line's height. Downhill slides and drops are not climb risks. Returns true or false.
 function Search.SteepRisk(map, points)
   if type(points) ~= "table" then return false end
   local samples = 0
   for i = 1, #points - 1 do
     local a, b = points[i], points[i + 1]
     if type(a) ~= "table" or type(b) ~= "table" or not (GN.GoodXY(a.x, a.y) and GN.GoodXY(b.x, b.y)) then return false end
-    local dx, dy = b.x - a.x, b.y - a.y
-    local d = sqrt(dx * dx + dy * dy)
-    local n = max(1, floor(d / 2))
-    for k = 0, n do
-      samples = samples + 1
-      if samples % 16 == 0 then GN.Slice() end
-      local f = k / n
-      local x, y = a.x + dx * f, a.y + dy * f
-      local z = GN.GoodNumber(a.z) and GN.GoodNumber(b.z) and a.z + (b.z - a.z) * f or nil
-      local best, bd = nil, huge
-      for _, c in ipairs(Mesh.Candidates(map, x, y, nil, 1.5) or {}) do
-        local dz = z and abs(c.z - z) or 0
-        if dz < bd then best, bd = c, dz end
-      end
-      if best and (not z or bd <= 3) then
-        local t, p = Mesh.Of(map, best.gid)
-        if t and Mesh.Steep(t, p) then
-          local pl = Mesh.Plane(t, p)
-          if pl[7] - pl[6] > STEEP_SAFE then return true end
+    if not (a.kind == "drop" and b.kind == "land") then
+      local hasZ = GN.GoodNumber(a.z) and GN.GoodNumber(b.z)
+      local dx, dy = b.x - a.x, b.y - a.y
+      local d = sqrt(dx * dx + dy * dy)
+      local n = max(1, floor(d / 2))
+      local prevZ
+      for k = 0, n do
+        samples = samples + 1
+        if samples % 16 == 0 then GN.Slice() end
+        local f = k / n
+        local x, y = a.x + dx * f, a.y + dy * f
+        local z = hasZ and a.z + (b.z - a.z) * f or nil
+        local best, bd = nil, huge
+        for _, c in ipairs(Mesh.Candidates(map, x, y, nil, 1.5) or {}) do
+          local dz = z and abs(c.z - z) or 0
+          if dz < bd then best, bd = c, dz end
+        end
+        if best and (not z or bd <= 3) then
+          local climbing = (not hasZ) or (k == 0 and b.z > a.z + 0.05) or (k > 0 and prevZ ~= nil and best.z > prevZ + 0.05)
+          if hasZ then prevZ = best.z end
+          if climbing then
+            local t, p = Mesh.Of(map, best.gid)
+            if t and Mesh.Steep(t, p) then
+              local pl = Mesh.Plane(t, p)
+              if pl[7] - pl[6] > STEEP_SAFE then return true end
+            end
+          end
+        elseif z then
+          prevZ = z
         end
       end
     end
@@ -1389,7 +1435,7 @@ function Search.Find(map, from, to, opts)
   end
   local rescuedClimb = false
   if r.ok and not r.partial and not opts.strictSteep and not opts.single and not opts.loose and not opts.allow and mayHaveSteep and Search.SteepRisk(map, r.points) then
-    local rs = findImpl(map, from, to, copyOpts(opts, { strictSteep = true, steepUp = STEEP_UP, stepCount = false, limit = min(15000, max(8000, 2 * (r.expansions or 0))), maxMs = max(1500, min(4000, r.ms or 0)) }))
+    local rs = findImpl(map, from, to, copyOpts(opts, { strictSteep = true, steepUp = r.climbed and STEEP_UP or false, stepCount = false, limit = min(15000, max(8000, 2 * (r.expansions or 0))), maxMs = max(1500, min(4000, r.ms or 0)) }))
     local maxDetour = r.climbed and max((r.length or 0) * STEEP_DETOUR, (r.length or 0) + STEEP_DETOUR_YD) or (r.length or 0) * STEEP_DETOUR
     if rs.ok and not rs.partial and (r.length or 0) > 0 and rs.length <= maxDetour then
       if r.climbed then rescuedClimb = true end

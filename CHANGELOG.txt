@@ -5,7 +5,14 @@ Unreleased
 Added
 - Shared Grand Minimap Button: one movable, theme-colored button on the minimap with a hover/click tray that opens settings for every installed Grand addon (or opens Grand Navigator Options directly when installed alone). Drag to move around the minimap, right-click to hide, or toggle Grand Minimap Button on the options page (synced across all Grand addons).
 
+Changed
+- Balanced routing now penalizes steep uphill climbs much more strongly: uphill steps use true 3D distance, `HARD_COST` rose from 1.6 to 2.6, uphill grades above 32 degrees add progressive comfort cost (`UPHILL_GAIN` 4.5), and unflagged climbs over 50 degrees incur a 6x penalty.
+- Stitched long routes (`Gates.lua`) now forward route style, comfort and road options and refine windows by route cost (`Search.PathCost`) instead of raw 2D length.
+- Rebuilt the precomputed shortcut table (`GrandNavigator_Data_Gates/GateData.lua`, 31,648 tile legs) offline with the tightened uphill rules and strict-steep checks.
+- On the 50-route offline benchmark (49 solved, 0 lost, Balanced style): total route length changed from 75,274 to 74,662 yd (-0.8%), steep climbs fell from 24 to 18 (-25.0%), uphill yards on 40-50 degree ground fell from 1,850.2 to 1,188.9 (-35.7%), and uphill segments >=35 / >=40 / >=45 / >=50 degrees fell from 1,428.7 / 875.8 / 438.1 / 75.6 yd to 692.7 / 373.6 / 169.5 / 29.6 yd (-51.5% / -57.3% / -61.3% / -60.8%).
+
 Fixed
+- `Search.SteepRisk` now ignores downhill slides and drops, and its follow-up `strictSteep` search preserves `steepUp = false` on non-climbing routes so downhill steep polygons no longer trigger an uphill climbing route replacement.
 - Releasing spirit now routes to your corpse even when a pre-death map pin or waypoint was active, and resumes that pin or waypoint when you are alive again if it is still set.
 - Re-emitted map pin events while running back as a ghost (zone changes, reloads, or refreshes from other addons) no longer override the active corpse route.
 - A pre-cached loose corpse path is always refined in the background and replaced by the full walkable route once ready.

@@ -582,7 +582,7 @@ function Mesh.Height(t, p, x, y)
 end
 
 -- A cliff polygon: a face too steep to walk that the data still has as ground, such as a sliver 0.27 yd wide that spans five yards of
--- height on Duskwood's hill. The slope limit of the data is 61.6 degrees; a fan triangle steeper than CLIFF (tan 67 degrees) that also spans at
+-- height on Duskwood's hill. The slope limit of the data is 61.6 degrees; a fan triangle steeper than CLIFF (8.0, about 82.9 degrees) that also spans at
 -- least CLIFF_RISE yd of height is a wall. Heights are quantised to half a yard, so a smaller rise over a tiny triangle proves nothing.
 -- Routes do not cross cliff polygons; they would otherwise take a vertical shortcut (found offline: 14 yd of "ground" in 1 yd).
 Mesh.CLIFF = 8.0

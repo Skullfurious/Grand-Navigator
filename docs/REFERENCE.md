@@ -120,7 +120,8 @@ Change one only with a before and after on the route gate.
 |---|---|---|---|
 | `Roads.DETOUR` | 0.5 | `Roads.lua` | Extra cost of bare ground against full road. |
 | `Roads.HW` | 1.5 | `Roads.lua` | Heuristic weight with roads on. |
-| `HARD_COST` (balanced) | 1.6 | `Search.lua` | Cost factor for ground of 40 degrees or more. |
+| `HARD_COST` (balanced) | 2.6 | `Search.lua` | Cost factor for ground of 40 degrees or more (was 1.6). |
+| `UPHILL_SLOPE`, `UPHILL_GAIN`, `UNFLAGGED_STEEP_PEN` | 0.62 (~32 deg), 4.5, 6.0 | `Search.lua` | Uphill comfort weighting in balanced mode (using true 3D uphill length) and penalty for unflagged >50 degree climbs. |
 | `STEEP_UP`, `CLIMB_GAIN`, `MAX_STEEP_RUN` | 2.5, 2.5, 20 yd | `Search.lua` | Climb rules. The run limit is for polygons of 50 degrees and more. |
 | `Search.LOOK`, `Search.STEP_DZ` | 24 points, 1.0 yd | `Search.lua` | Final smoothing: how many route points ahead a straight shortcut is tried, and the most rise or fall per yard walked along it. |
 | `Search.SECOND_STEPS`, `Search.SECOND_YD` | 12000 steps, 1500 yd | `Search.lua` | The second opinion: a search that cost no more than this many steps in all stages, between ends no further apart than this, is run again with the middle of each shared edge as its cost point (`opts.midEdge`) and the line that costs less (`Search.PathCost`, measured on the finished line) stands. `opts.single` turns it off. |

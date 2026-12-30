@@ -83,7 +83,7 @@ The data addons (`GrandNavigator_Data_*`) are load-on-demand: four of them, so t
 | `GrandNavigator_Data_EK` | Navmesh tiles of the Eastern Kingdoms, one file (`B<r>_<c>.lua`) per block of 12 x 12 tiles, 10 files | about 40 MB |
 | `GrandNavigator_Data_KA` | The same for Kalimdor, 14 files | about 55 MB |
 | `GrandNavigator_Data_ZI` | The same for Zephras Isle, 2 files | about 1.5 MB |
-| `GrandNavigator_Data_Gates` | Gate table: crossings between neighbouring tiles and the precomputed walking legs between gates | 5.8 MB |
+| `GrandNavigator_Data_Gates` | Gate table: crossings between neighbouring tiles and the precomputed walking legs between gates | 7.1 MB |
 
 All of this is about 117 MB on disk. The floor anchors (`AnchorsData.lua`) and the transport table (`TransportData.lua`, flight masters and legs, boats, zeppelins, trams, lifts, portals, timetables, 20 KB) are generated files of the main addon. Every block file records the build number and the recipe hash it came from, and `Regions.lua` repeats both. The data is generated offline by tooling that is not part of this repository, which holds the output only.
 
