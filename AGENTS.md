@@ -6,7 +6,7 @@ Rules shared by every Grand addon are in `..\AGENTS.md` (the maintainer's workin
 
 ## Status
 
-- Released: 1.1.0. TOC files and `GN.version` say 1.2.0, which is not tagged. Languages, themes, Ctrl+Space and the rebuilt Eastern Kingdoms data are "Unreleased" on top of it.
+- Released: `v1.2.0` (tagged and published on GitHub and CurseForge `1876850`). Development is on `1.2.1` (all five TOC files and `GN.version`) with an empty `Unreleased` section in `CHANGELOG.txt`.
 - **Next:** roadmap feature 2, first step only: test offline whether the "no walk route exists" check is safe on all map data. Report false alarms and cost in `docs/ROADMAP.md`. Do not ship it in the addon yet.
 - Backlog: `docs/ROADMAP.md`. Do not start other features or explorations unless asked.
 - Commit finished, tested changes straight to `main`, one logical change per commit so it can be reverted. No feature branches. Leave nothing uncommitted.
