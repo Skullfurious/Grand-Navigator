@@ -15,7 +15,7 @@ Rules shared by every Grand addon are in `..\AGENTS.md` (the maintainer's workin
 
 - `docs/ARCHITECTURE.md`: modules and load order (3, 5), data (4), known gaps (9). Read only the section you need.
 - `docs/REFERENCE.md`: every command, saved option, constant and error message. `docs/TEST_KIT.md`: the in-game Suite. `NOTICE.md`: data sources and licences.
-- In `GrandNavigator/`: engine at the top (`Core`, `Mesh`, `Search`, `Roads`, `Coarse`, `Gates`, `Floor`, `Transport`, `Api`), the rest in `tools/`. Goals, corpse route, tracker line, bindings: `Goals.lua`. Quests: `Quest.lua`, `QuestieData.lua`. Services: `Services.lua`. Search box: `Spotlight.lua`. Drawing: `Overlay.lua`, `Arrow.lua`, `Party.lua`, `Beacon.lua`.
+- In `GrandNavigator/`: engine at the top (`Core`, `Mesh`, `Search`, `Roads`, `Coarse`, `Gates`, `Floor`, `Transport`, `Api`), the rest in `tools/`. Goals, corpse route, tracker line, bindings: `Goals.lua`. Quests: `Quest.lua`, `QuestieData.lua`. Services: `Services.lua`. Search box: `Spotlight.lua`. Drawing: `Overlay.lua`, `Arrow.lua`, `Beacon.lua`.
 - `Nav.lua`: the drawn line is the player plus the old plan; the local `stale` rule starts a full search when the line is clearly longer than a fresh one would be.
 - Data addons: `GrandNavigator_Data_EK`, `_KA`, `_ZI` (one block file per mesh region) and `_Gates`, each loaded once through `Mesh.LoadMap` or `Gates.Has`. `Preload.lua` loads the player's continent in the loading screen. `AnchorsData.lua` and `TransportData.lua` are plain files of the main addon.
 - `ThemeKit.lua` and `Locales/Locale.lua` are copies; change only the masters.

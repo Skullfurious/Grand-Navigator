@@ -30,7 +30,7 @@ function Options.Build()
   local UI = GN.UI
   page = UI.Page()
   Options.page = page
-  local A, P, T, S, O, G, B, Q = GN.Arrow, GN.Party, GN.Transport, GN.Search, GN.Overlay, GN.Goals, GN.Beacon, GN.Quest
+  local A, T, S, O, G, B, Q = GN.Arrow, GN.Transport, GN.Search, GN.Overlay, GN.Goals, GN.Beacon, GN.Quest
   local ROW = 24 -- the step from one check box to the next, in every column
 
   UI.Label(panel, LocKey("Grand Navigator Settings"), 16, -14, "GameFontNormalHuge", 310)
@@ -68,9 +68,6 @@ function Options.Build()
       "When a new route comes in, the arrow glides to its new aim over about a third of a second instead of snapping. Turning yourself still moves it at once.")
     arrowCheck("Dim When Way Is Behind", function() return A.DimOn() end, function(on) A.SetDim(on) end, "Dim The Arrow", "Fades the arrow to a dim look when the way lies behind you.")
   end
-  if P then
-    arrowCheck("Party Portrait Arrows", function() return P.On() end, function(on) P.SetOn(on) end, "Party Portrait Arrows", "Draws a class-coloured arrow on each party member's portrait that points to them.")
-  end
   if A then
     local shapeIds = {}
     for _, e in ipairs(A.SHAPES) do shapeIds[#shapeIds + 1] = e[1] end
@@ -84,13 +81,6 @@ function Options.Build()
       return string.format(L["Size: %s px"], tostring(px))
     end
     page:Cycle(panel, ax, y, 190, sizeIds, function() return A.GetSize() end, function(px) A.SetSize(px) end, sizeText, "Arrow Size", "How big the arrow is drawn: small, normal, large or huge.")
-    y = y - 28
-  end
-  if P then
-    local scaleIds = {}
-    for _, e in ipairs(P.SCALES) do scaleIds[#scaleIds + 1] = e[1] end
-    page:Cycle(panel, ax, y, 190, scaleIds, function() return (P.Scale()) end, function(id) P.SetScale(id) end, function(id) return string.format(L["Party Arrows: %s"], UI.Word(id)) end,
-      "Party Arrow Size", "How big the arrows on the party portraits are.")
     y = y - 28
   end
   if A then

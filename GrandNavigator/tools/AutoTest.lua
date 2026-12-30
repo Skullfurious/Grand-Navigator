@@ -146,7 +146,7 @@ local ROUTED = { C_Timer = true, Settings = true, UnitClass = true, UnitFactionG
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   IsMacClient = true, InCombatLockdown = true, UnitName = true, GetRealmName = true, GrandCompassHUDDB = true, STANDARD_TEXT_FONT = true,
   UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
-  GetBindLocation = true, GetMouseFoci = true, GetMouseFocus = true, PartyFrame = true, FlareUI_Party1 = true, FlareUI_Party2 = true, FlareUI_Party3 = true, FlareUI_Party4 = true }
+  GetBindLocation = true, GetMouseFoci = true, GetMouseFocus = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
   t.swapped = t.swapped or {}
@@ -1813,24 +1813,18 @@ def("api", "SetArrowColor, GetArrowColor and ResetArrowColors", function(t)
   t.check((A.revision or 0) >= 3, "revision 3 is announced", tostring(A.revision))
   local r, g, b = A.GetArrowColor("route"); t.check(r == 1 and g == 0.82 and b == 0.1, "the route arrow starts gold", format("%s %s %s", r, g, b))
   r, g, b = A.GetArrowColor("direct"); t.check(r == 1 and g == 0.5 and b == 0.15, "the direct arrow starts orange")
-  local pr, pwhy = A.GetArrowColor("party"); t.check(pr == nil and pwhy == "class", "the party arrows start with class colours", tostring(pwhy))
   t.check(A.SetArrowColor("route", 0, 1, 0) == true, "route: a colour is accepted")
   r, g, b = A.GetArrowColor("route"); t.check(r == 0 and g == 1 and b == 0, "...and read back")
   t.check(A.SetArrowColor("direct", { 0.3, 0.4, 0.5 }) == true and select(2, A.GetArrowColor("direct")) == 0.4, "direct: a table is accepted")
-  t.check(A.SetArrowColor("party", 0.9, 0.8, 0.7) == true and select(3, A.GetArrowColor("party")) == 0.7, "party: one colour for all")
-  local fn = function() return 1, 0, 0 end
-  t.check(A.SetArrowColor("party", fn) == true, "party: a function is accepted")
-  local fr, fwhy = A.GetArrowColor("party"); t.check(fr == nil and fwhy == "function", "...and reported as a function", tostring(fwhy))
   local ok, why = A.SetArrowColor("wings", 1, 1, 1); t.check(ok == false and why == "bad_kind", "an unknown kind is refused", tostring(why))
   ok, why = A.SetArrowColor(nil, 1, 1, 1); t.check(ok == false and why == "bad_kind", "no kind is refused", tostring(why))
   ok, why = A.SetArrowColor("route", "a", 1, 1); t.check(ok == false and why == "bad_args", "text for a colour is refused", tostring(why))
-  ok, why = A.SetArrowColor("party", 1, 1); t.check(ok == false and why == "bad_args", "party: two numbers are refused", tostring(why))
   r, g, b = A.GetArrowColor("route"); t.check(r == 0 and g == 1 and b == 0, "a refused call leaves the colour as it was")
   t.check(A.GetArrowColor("wings") == nil, "an unknown kind reads as nothing")
   t.check(A.SetArrowColor("route", nil) == true and select(2, A.GetArrowColor("route")) == 0.82, "nil gives one kind its default")
   A.ResetArrowColors()
-  r, g, b = A.GetArrowColor("direct"); pr, pwhy = A.GetArrowColor("party")
-  t.check(r == 1 and g == 0.5 and pr == nil and pwhy == "class", "ResetArrowColors puts all three back")
+  r, g, b = A.GetArrowColor("direct")
+  t.check(r == 1 and g == 0.5, "ResetArrowColors puts both kinds back")
 end)
 
 def("api", "Go is refused in combat", function(t)
@@ -2199,7 +2193,7 @@ def("edge", "every public call survives garbage arguments", function(t)
     { "Aim for an unknown id", function() return tostring(A.Aim("never tracked")) end, "nil" },
     { "SetArrowColor with nothing", function() return two(A.SetArrowColor()) end, "false/bad_kind" },
     { "SetArrowColor to NaN", function() return two(A.SetArrowColor("route", NAN, 1, 1)) end, "false/bad_args" },
-    { "SetArrowColor to infinity", function() return two(A.SetArrowColor("party", 1, INF, 1)) end, "false/bad_args" },
+    { "SetArrowColor to infinity", function() return two(A.SetArrowColor("direct", 1, INF, 1)) end, "false/bad_args" },
     { "SetArrowColor with a function for route", function() return two(A.SetArrowColor("route", noop)) end, "false/bad_args" },
     { "GetArrowColor with nothing", function() return tostring(A.GetArrowColor()) end, "nil" },
     { "On with an unknown event", function() return tostring(A.On("nope", noop)) end, "nil" },
@@ -3014,140 +3008,6 @@ def("options", "arrow: bearing, aim point, easing and what is shown", function(t
   for _, e in ipairs(A.SHAPES) do
     if e[1] ~= "flat" then t.check(A.SheetPath(e[1]):find("media\\arrow_" .. e[1], 1, true), "sheet path for " .. e[1]) end
   end
-end)
-
-def("options", "party arrows: size, bearing, class colour, the tile found and what is drawn", function(t)
-  local P, A, db = GN.Party, GN.Arrow, GN.DB()
-  local pi = math.pi
-  local function near(a, b) return a and b and math.abs(a - b) < 1e-6 end
-  local oldScale = db.opts.partyArrowScale
-  t.cleanup(function() db.opts.partyArrowScale = oldScale end)
-  db.opts.partyArrowScale = nil
-  t.check(P and P.Scale() == "medium" and P.Size(30) == 30 and P.Size(10) == 14 and P.Size(200) == 72 and P.Size(nil) == 14 and P.Size(0 / 0) == 14, "the arrow is as wide as the portrait by default, between 14 and 72 px")
-  t.check(P.SetScale("Large") and P.Scale() == "large" and P.Size(30) == 39 and db.opts.partyArrowScale == "large", "a size can be chosen (any case) and is saved")
-  t.check(P.SetScale("small") and P.Size(30) == 21, "small is 70% of the portrait")
-  t.check(P.SetScale("medium") and db.opts.partyArrowScale == nil and not P.SetScale("giant") and not P.SetScale(nil) and P.Scale() == "medium", "the default is not saved; an unknown size is refused")
-  db.opts.partyArrowScale = "junk"
-  t.check(P.Scale() == "medium", "a damaged saved size reads as the default")
-  db.opts.partyArrowScale = nil
-  -- the bearing from stand-in positions (x north, y west; facing 0 is north)
-  local target = { map = 0, x = 100, y = 0 }
-  local oldWorld = GN.UnitWorld
-  t.cleanup(function() GN.UnitWorld = oldWorld end)
-  GN.UnitWorld = function() if target.map then return target.map, target.x, target.y end end
-  local rel, dist = P.Bearing("party1", 1, 0, 0, 0, 0)
-  t.check(rel and near(rel, 0) and near(dist, 100), "a member straight ahead is at 0", format("%s %s", tostring(rel), tostring(dist)))
-  target.x, target.y = 0, 100
-  rel = P.Bearing("party1", 1, 0, 0, 0, 0)
-  t.check(rel and near(rel, pi / 2), "a member to the west is on the left (+90 degrees)", tostring(rel))
-  rel = P.Bearing("party1", 1, 0, 0, 0, pi / 2)
-  t.check(rel and near(rel, 0), "turning to face them puts the arrow straight up", tostring(rel))
-  target.x, target.y = 3, 0
-  local r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
-  t.check(r2 and near(r2, 0) and near(why, 3), "a member beside you still gets an arrow", tostring(r2))
-  target.x, target.y = 0.001, 0
-  r2 = P.Bearing("party1", 1, 0, 0, 0, 0)
-  t.check(r2 ~= nil, "even a member on the same spot does (straight up)")
-  target.map, target.x, target.y = 1, 100, 0
-  r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
-  t.check(r2 == nil and why == "other map", "a member on another map gets no arrow", tostring(why))
-  target.map = nil
-  r2, why = P.Bearing("party1", 1, 0, 0, 0, 0)
-  t.check(r2 == nil and why == "no position", "a member the client cannot place gets no arrow", tostring(why))
-  target.map, target.x, target.y = 0, 0 / 0, 5
-  t.check(P.Bearing("party1", 1, 0, 0, 0, 0) == nil, "a position that is not a number gives no arrow")
-  -- class colour
-  swap(t, "UnitClass", function() return "Mage", "MAGE" end)
-  local cr, cg, cb = P.ClassColor("party1")
-  local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS.MAGE
-  t.check(c and near(cr, c.r) and near(cg, c.g) and near(cb, c.b) or (not c and cr == 1 and cg == 1 and cb == 1), "a mage's arrow is the mage colour", format("%.2f %.2f %.2f", cr, cg, cb))
-  swap(t, "UnitClass", function() return nil end)
-  cr, cg, cb = P.ClassColor("party1")
-  t.check(cr == 1 and cg == 1 and cb == 1, "an unknown class is white")
-  swap(t, "UnitClass", nil)
-  cr, cg, cb = P.ClassColor("party1")
-  t.check(cr == 1 and cg == 1 and cb == 1, "no UnitClass is white")
-  -- a colour from another addon: one for everyone, a function per unit, a bad function falls back to the class colour
-  t.cleanup(function() P.SetColor(nil) end)
-  swap(t, "UnitClass", function() return "Mage", "MAGE" end)
-  local mr, mg, mb = P.ClassColor("party1")
-  t.check(P.GetColor() == nil and near(select(1, P.Color("party1")), mr), "without an override the class colour is used")
-  t.check(P.SetColor({ 0.1, 0.2, 0.3 }) and near(select(2, P.Color("party2")), 0.2) and near(select(1, P.GetColor()), 0.1), "one colour for every member")
-  t.check(P.SetColor(function(u) return u == "party1" and 1 or 0, 0.5, 0 end) and near(select(1, P.Color("party1")), 1) and near(select(1, P.Color("party2")), 0), "a function answers per unit")
-  t.check(P.SetColor(function() error("boom") end) and near(select(1, P.Color("party1")), mr) and near(select(3, P.Color("party1")), mb), "a function that errors falls back to the class colour")
-  t.check(P.SetColor(function() return "x", 1, 1 end) and near(select(2, P.Color("party1")), mg), "a function that answers text falls back to the class colour")
-  local bok, bwhy = P.SetColor("text"); t.check(bok == false and bwhy == "bad_args", "text is refused", tostring(bwhy))
-  bok, bwhy = P.SetColor({ 1, 0 / 0, 1 }); t.check(bok == false and bwhy == "bad_args", "a NaN is refused", tostring(bwhy))
-  t.check(P.SetColor(nil) and P.GetColor() == nil, "nil clears it")
-  swap(t, "UnitClass", nil)
-  -- finding the tile: stand-in frames, FlareUI's first, then the game's own
-  local made = {}
-  local function tile(unit, withPortrait)
-    local f = CreateFrame("Frame", nil, UIParent)
-    f:SetSize(100, 40); f:SetPoint("CENTER", UIParent, "CENTER", 0, 0); f:Show()
-    f.fuiUnit, f.unit = unit, unit
-    if withPortrait then f.Portrait = CreateFrame("Frame", nil, f); f.Portrait:SetSize(30, 30); f.Portrait:SetPoint("LEFT", f, "LEFT", 0, 0); f.Portrait:Show() end
-    made[#made + 1] = f
-    return f
-  end
-  t.cleanup(function() for _, f in ipairs(made) do f:Hide() end end)
-  for i = 1, 4 do swap(t, "FlareUI_Party" .. i, nil) end
-  swap(t, "PartyFrame", nil)
-  t.check(P.Target("party1") == nil, "no tile on the screen gives no target")
-  local flare = tile("party1", true)
-  swap(t, "FlareUI_Party1", flare)
-  local f1, a1 = P.Target("party1")
-  t.check(f1 == flare and a1 == flare.Portrait, "FlareUI's tile is found, its portrait is the anchor")
-  t.check(P.Target("party2") == nil, "a tile of another member is not taken")
-  flare.Portrait:Hide()
-  f1, a1 = P.Target("party1")
-  t.check(f1 == flare and a1 == flare, "with the portrait hidden the tile itself is the anchor")
-  flare:Hide()
-  t.check(P.Target("party1") == nil, "a hidden tile is not taken")
-  flare:Show(); flare.Portrait:Show()
-  swap(t, "FlareUI_Party1", nil)
-  local blizz = tile("party2", true)
-  swap(t, "PartyFrame", { MemberFrame2 = blizz })
-  f1, a1 = P.Target("party2")
-  t.check(f1 == blizz and a1 == blizz.Portrait, "the game's own member frame is found when there is no FlareUI tile")
-  -- one update with stand-ins for the group and the player
-  swap(t, "FlareUI_Party1", flare)
-  local oldMembers, oldContext, oldOn = P.Members, P.Context, db.opts.partyArrows
-  local oldShape = db.opts.arrowShape
-  t.cleanup(function() P.Members, P.Context, db.opts.partyArrows, db.opts.arrowShape = oldMembers, oldContext, oldOn, oldShape; P.HideAll() end)
-  db.opts.partyArrows, db.opts.arrowShape = nil, "classic"
-  local facing = 0
-  P.Members = function() return { { slot = 1, unit = "party1", dead = false } } end
-  P.Context = function() return 0, 0, 0, facing, 1 end
-  target.map, target.x, target.y = 0, 100, 0
-  swap(t, "UnitClass", function() return "Mage", "MAGE" end)
-  P.Update()
-  local s = P.Slot(1)
-  t.check(s and s:IsShown(), "an arrow is shown for a member who can be placed")
-  t.check(s and s.anchor == flare.Portrait and s.idx == A.Frame(0), "it sits on the portrait and points straight ahead", s and tostring(s.idx))
-  t.check(s and s.size == P.Size(30), "its size follows the portrait", s and tostring(s.size))
-  local mc = RAID_CLASS_COLORS and RAID_CLASS_COLORS.MAGE
-  t.check(s and (not mc or (near(s.r, mc.r) and near(s.g, mc.g) and near(s.b, mc.b))), "it is coloured by class")
-  facing = pi
-  P.Update()
-  t.check(s.idx == A.Frame(pi), "turning round turns the arrow (it points behind)", tostring(s.idx))
-  P.Members = function() return { { slot = 1, unit = "party1", dead = true } } end
-  P.Update()
-  t.check(s:IsShown() and near(s.alpha, 0.5), "a dead member's arrow is dimmed")
-  P.Context = function() return nil end
-  P.Update()
-  t.check(not s:IsShown(), "no arrow while the client hides the positions")
-  P.Context = function() return 0, 0, 0, facing, 1 end
-  P.Update()
-  t.check(s:IsShown(), "it comes back by itself")
-  P.Members = function() return {} end
-  P.Update()
-  t.check(not s:IsShown(), "no member, no arrow")
-  P.Members = oldMembers
-  P.SetOn(false)
-  t.check(not P.On() and db.opts.partyArrows == false, "the arrows can be switched off, and the switch is saved")
-  P.SetOn(true)
-  t.check(P.On() and db.opts.partyArrows == nil, "switched on again (the default is not saved)")
 end)
 
 -- Quests: focus, places from the client and from QuestieDB, following ---------------------------------------------------------------
@@ -3996,7 +3856,7 @@ def("options", "options page: it is registered in the client's settings, every c
   local errors = GN.errorCount or 0
   local kinds = { check = 0, button = 0, cycle = 0, slider = 0 }
   for _, c in ipairs(page.controls) do kinds[c.kind] = (kinds[c.kind] or 0) + 1 end
-  t.check(kinds.check >= 14 and kinds.cycle >= 5 and kinds.slider >= 4 and kinds.button >= 6, "it has check boxes, cycle buttons, sliders and buttons", format("%d, %d, %d, %d", kinds.check, kinds.cycle, kinds.slider, kinds.button))
+  t.check(kinds.check >= 14 and kinds.cycle >= 4 and kinds.slider >= 4 and kinds.button >= 6, "it has check boxes, cycle buttons, sliders and buttons", format("%d, %d, %d, %d", kinds.check, kinds.cycle, kinds.slider, kinds.button))
   -- every check box flips its setting (the stub's boxes keep no tick, so each answers as the client's would after the click)
   local flipped, boxes = 0, 0
   for _, c in ipairs(page.controls) do
@@ -4021,7 +3881,7 @@ def("options", "options page: it is registered in the client's settings, every c
       if c.get() ~= before then moved = moved + 1 end
     end
   end
-  t.check(moved == cycles and cycles >= 5, "clicking each cycle button changes its choice", format("%d of %d", moved, cycles))
+  t.check(moved == cycles and cycles >= 4, "clicking each cycle button changes its choice", format("%d of %d", moved, cycles))
   -- the arrow's buttons: center it, put it back, and refuse a bad size
   local A = GN.Arrow
   local savedAt = GN.DB().opts.arrowAt

@@ -133,7 +133,7 @@ function C.help()
   S("  draw add|undo|clear|route|check|save N|load N|list   the waypoint path; check audits it against the mesh")
   S("  set a pin on the world map: autopath from you to the pin (remove the pin or /gn stop to end it)")
   S("  way [zone] x y [title]   route to a place by zone and map coordinates, e.g. /gn way Elwynn Forest 42.1 65.8 Goldshire (also /way when free)")
-  S("  corpse [auto on|off|prep on|off]   route to your corpse (automatic when you release as a ghost; prep pre-bakes a loose path in the background);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]   the direction arrow (shapes: flat, classic, dart, chevron, circle); party: arrows on the party portraits")
+  S("  corpse [auto on|off|prep on|off]   route to your corpse (automatic when you release as a ghost; prep pre-bakes a loose path in the background);  arrive [N]   yards from the goal that count as arrived;  tolerance [N]   yards off the line before a new route;  tracker [on|off]   distance and time left;  arrow [on|off|unlock|lock|reset|shape [name]]   the direction arrow (shapes: flat, classic, dart, chevron, circle)")
   S("  beacon [on|off|hud on|off|radius N|alpha N]   on-screen chevron pointing along the route")
   S("  quest [on|off|source auto|native|questie]   route to the focused quest when no other goal is set (on by default; Questie's data is used when installed)")
   S("  find [words]   search box for NPCs, enemies, rares, services, ammo vendors and places; Enter routes to the pick")
@@ -428,20 +428,11 @@ function C.preload(args)
   P("preload: the data of your continent is loaded during loading screens: %s (/gn preload on|off|now)", onOff(PL.On()))
 end
 
--- /gn arrow [on|off|unlock|lock|reset|shape [name]|party [on|off|size [name]]]: the direction arrow (tools/Arrow.lua) and the party arrows (tools/Party.lua)
+-- /gn arrow [on|off|unlock|lock|reset|shape [name]]: the direction arrow (tools/Arrow.lua)
 function C.arrow(args)
   local A = GN.Arrow
-  local v, rest, rest2 = (args or ""):lower():match("^%s*(%S*)%s*(%S*)%s*(%S*)")
+  local v, rest = (args or ""):lower():match("^%s*(%S*)%s*(%S*)")
   if v == "on" or v == "off" then A.SetOn(v == "on")
-  elseif v == "party" then
-    local names = {}
-    for _, e in ipairs(GN.Party.SCALES) do names[#names + 1] = e[1] end
-    if rest == "size" then
-      if rest2 ~= "" and not GN.Party.SetScale(rest2) then return P("arrow: party arrow sizes are %s", table.concat(names, ", ")) end
-      return P("arrow: the party arrows are %s (/gn arrow party size %s)", GN.Party.Scale(), table.concat(names, "|"))
-    end
-    if rest == "on" or rest == "off" then GN.Party.SetOn(rest == "on") end
-    return P("arrow: the arrows on the party portraits are %s, size %s (/gn arrow party on|off|size)", onOff(GN.Party.On()), GN.Party.Scale())
   elseif v == "shape" then
     local names = {}
     for _, e in ipairs(A.SHAPES) do names[#names + 1] = e[1] end
@@ -450,7 +441,7 @@ function C.arrow(args)
   elseif v == "unlock" then A.Unlock(true); return P("arrow: drag it where you want it, then /gn arrow lock")
   elseif v == "lock" then A.Unlock(false)
   elseif v == "reset" then A.Reset(); return P("arrow: back at the top of the screen") end
-  P("arrow: the direction arrow is %s (/gn arrow on|off|unlock|lock|reset|shape|party)", onOff(A.On()))
+  P("arrow: the direction arrow is %s (/gn arrow on|off|unlock|lock|reset|shape)", onOff(A.On()))
 end
 
 -- /gn arrive [yards]: how close to the goal counts as arrived

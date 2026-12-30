@@ -12,6 +12,9 @@ Fixed
 - Standing directly on an indoor corner vertex advances smoothly down the next segment instead of aiming at your own feet.
 - `GrandNavigatorAPI.Aim()` (with no id) now returns the same steered, floor-aware aim used by Grand Navigator's arrow.
 
+Removed
+- Party Portrait Arrows (`tools/Party.lua`, `/gn arrow party`, options, and `"party"` kind in `GrandNavigatorAPI.SetArrowColor`) moved to Grand Compass HUD so party member direction indicators live with the HUD and work standalone.
+
 1.2.0 (2026-12-29)
 
 Added

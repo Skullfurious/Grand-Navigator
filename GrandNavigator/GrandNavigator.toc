@@ -59,7 +59,6 @@ tools\Theme.lua
 tools\Spotlight.lua
 tools\Arrow.lua
 tools\Beacon.lua
-tools\Party.lua
 tools\UI.lua
 tools\Debug.lua
 tools\Commands.lua
