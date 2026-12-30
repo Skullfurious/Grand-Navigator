@@ -3,6 +3,7 @@ Grand Navigator changelog
 Unreleased
 
 Added
+- Shared Settings & Weather Registration: registered Grand Navigator's key boolean toggles in `GrandThemeLink.settings` (with live language updates) so addons like Grand Spotlight can search and toggle them safely, and registered `GrandNavigatorBar`, `GrandNavigatorStatus`, and `GrandNavigatorProgress` bounding boxes in `GrandThemeLink.weather` for ambient weather interactions.
 - Theme Scanlines and Corner Ornaments: the route status strip, action bar, and auto-test progress bar now follow the active ThemeKit theme's colors, scanline settings (enable, opacity, spacing, tint color), and corner ornaments toggle, updating live with Grand Creator Kit previews.
 - Shared Grand Minimap Button: one movable, theme-colored button on the minimap with a hover/click tray that opens settings for every installed Grand addon (or opens Grand Navigator Options directly when installed alone). Drag to move around the minimap, right-click to hide, or toggle Grand Minimap Button on the options page (synced across all Grand addons).
 - Standardized slash commands to `/gn` and `/grandnavigator` (replacing `/grandnav`), and added the shared `/gdebug` command (`/gdebug` prints a concise status for each installed Grand addon; `/gdebug nav` runs `/gn debug`).

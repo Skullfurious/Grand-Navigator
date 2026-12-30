@@ -201,6 +201,9 @@ function Nav.Status(state, text, seconds)
     f:SetScript("OnUpdate", statusUpdate)
     statusFrame = f
     Nav.ApplyTheme()
+    if GN.ThemeKit and GN.ThemeKit.RegisterWeatherBox then
+      GN.ThemeKit.RegisterWeatherBox("navigator.status", f, { insetX = 2, topOffset = 0, priority = 50 })
+    end
     -- a hidden frame gets no OnUpdate: a second always-shown driver wakes it
     local d = CreateFrame("Frame")
     d:SetScript("OnUpdate", statusUpdate)

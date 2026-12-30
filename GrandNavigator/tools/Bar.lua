@@ -203,6 +203,9 @@ local function buildProgress()
   f:Hide()
   Bar.progress = f
   Bar.ApplyTheme()
+  if GN.ThemeKit and GN.ThemeKit.RegisterWeatherBox then
+    GN.ThemeKit.RegisterWeatherBox("navigator.progress", f, { insetX = 2, topOffset = 0, priority = 45 })
+  end
   return f
 end
 
@@ -284,6 +287,9 @@ function Bar.Build()
     updateProgress()
   end))
   Bar.Update()
+  if GN.ThemeKit and GN.ThemeKit.RegisterWeatherBox then
+    GN.ThemeKit.RegisterWeatherBox("navigator.bar", frame, { insetX = 2, topOffset = 0, priority = 70 })
+  end
 end
 
 local pulse = false
