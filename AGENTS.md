@@ -7,6 +7,7 @@ Rules shared by every Grand addon are in `..\AGENTS.md` (the maintainer's workin
 ## Status
 
 - Released: `v1.2.0` (tagged and published on GitHub and CurseForge `1876850`). Development is on `1.2.1` (all five TOC files and `GN.version`) with an `Unreleased` section in `CHANGELOG.txt`.
+- Latest: restored 1024x1024 RLE 3D arrow sprite sheets, fixed autopath arrival clearing (10 yd default, direct-distance and snapped-endpoint checks), and added NPC-talk destination clearing + optional `GrandNavigatorAPI.Go` metadata (revision 5).
 - **Next:** roadmap feature 2 ("no walk route exists" label check) evaluated offline across all 3 continents and parked as no-go (0.3% step saving on 50-route benchmark once made sound; see `docs/ROADMAP.md`). Awaiting maintainer decision on next performance lead (e.g., finer ~130 yd patch graph) or in-game tests of features 1 and 3 before feature 5.
 - Backlog: `docs/ROADMAP.md`. Do not start other features or explorations unless asked.
 - Commit finished, tested changes straight to `main`, one logical change per commit so it can be reverted. No feature branches. Leave nothing uncommitted.

@@ -13,6 +13,9 @@ Changed
 - On the 50-route offline benchmark (49 solved, 0 lost, Balanced style): total route length changed from 75,274 to 74,662 yd (-0.8%), steep climbs fell from 24 to 18 (-25.0%), uphill yards on 40-50 degree ground fell from 1,850.2 to 1,188.9 (-35.7%), and uphill segments >=35 / >=40 / >=45 / >=50 degrees fell from 1,428.7 / 875.8 / 438.1 / 75.6 yd to 692.7 / 373.6 / 169.5 / 29.6 yd (-51.5% / -57.3% / -61.3% / -60.8%).
 
 Fixed
+- Restored the four 3D arrow sprite sheets (`media/arrow_*.tga`) to full 1024x1024 resolution (128x128 per frame, lossless RLE TGA) after they were downscaled to 256x256 in v1.2.0 and looked blurry/pixelated in game.
+- Raised the default arrival distance from 5 to 10 yards, added direct-distance arrival checks in the autopath update loop (so destinations clear within arrival distance even while planning, when a route fails, or when a route snaps slightly off-mesh), and added automatic clearing when talking to the target NPC.
+- Extended `GrandNavigatorAPI.Go` (version 1, revision 5) to accept optional `title`/`label`, `arrive`, `npcId`, and `npcName` fields so external callers like Grand Spotlight get NPC-talk clearing and custom arrival metadata.
 - `Search.SteepRisk` now ignores downhill slides and drops, and its follow-up `strictSteep` search preserves `steepUp = false` on non-climbing routes so downhill steep polygons no longer trigger an uphill climbing route replacement.
 - Releasing spirit now routes to your corpse even when a pre-death map pin or waypoint was active, and resumes that pin or waypoint when you are alive again if it is still set.
 - Re-emitted map pin events while running back as a ghost (zone changes, reloads, or refreshes from other addons) no longer override the active corpse route.

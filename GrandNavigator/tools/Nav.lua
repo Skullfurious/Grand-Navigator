@@ -11,7 +11,7 @@ local P = function(...) GN.Print(...) end
 local Nav = {}
 GN.Nav = Nav
 
-Nav.ARRIVE = 5        -- yards from the goal that count as arrived (a goal may carry its own: dest.arrive; /gn arrive changes this one)
+Nav.ARRIVE = 10       -- yards from the goal that count as arrived (a goal may carry its own: dest.arrive; /gn arrive changes this one)
 Nav.OFF = 8           -- yards from the drawn line that make a new plan necessary
 Nav.EVERY = 40        -- seconds between tries while there is no route yet
 Nav.TRIM = 4          -- yards walked before the drawn line is shortened to the player
@@ -222,6 +222,35 @@ function Nav.Quick(d, map, px, py, tok)
   end)
 end
 
+-- Finishes the active destination on arrival, logs it, notifies API listeners, and stops autopath.
+local function arriveNow(map, px, py, msg)
+  P(msg or LocKey("autopath: arrived"))
+  GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
+  GN.API.Fire("arrived")
+  return Nav.Stop(true)
+end
+
+-- Sanitizes optional destination metadata (title, arrive radius, target NPC id/name) onto a destination table.
+local function applyMeta(d, meta)
+  if type(d) ~= "table" or type(meta) ~= "table" then return end
+  if type(meta.title) == "string" then
+    local t = meta.title:gsub("[%c|]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 60)
+    if t ~= "" then d.title = t end
+  end
+  if type(meta.arrive) == "number" and GN.Finite(meta.arrive) then
+    local lo = GN.Goals and GN.Goals.ARRIVE_MIN or 5
+    local hi = GN.Goals and GN.Goals.ARRIVE_MAX or 50
+    d.arrive = max(lo, min(hi, floor(meta.arrive + 0.5)))
+  end
+  if type(meta.npcId) == "number" and GN.Finite(meta.npcId) and meta.npcId > 0 and floor(meta.npcId) == meta.npcId then
+    d.npcId = meta.npcId
+  end
+  if type(meta.npcName) == "string" then
+    local n = meta.npcName:gsub("[%c|]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 60)
+    if n ~= "" then d.npcName = n end
+  end
+end
+
 -- The status line for a finished search, by route style.
 local READY = { fastest = LocKey("Route ready: %.0f yd (%.1f s), fastest style"), balanced = LocKey("Route ready: %.0f yd (%.1f s), balanced style") }
 
@@ -250,10 +279,7 @@ local function plan(first)
   -- a quest route does not end on arrival: the line stays to the place until the quest moves on (an objective done, the turn-in; tools/Quest.lua)
   if dist <= (d.arrive or Nav.ARRIVE) and d.src == "quest" then return end
   if dist <= (d.arrive or Nav.ARRIVE) then
-    P("autopath: arrived")
-    GN.Log("nav", { event = "arrived", map = map, x = floor(px), y = floor(py) })
-    GN.API.Fire("arrived")
-    return Nav.Stop(true)
+    return arriveNow(map, px, py)
   end
   -- A far destination: a trip (flights, boats, tram, portals) may beat walking; if it does, follow it instead of drawing a walk.
   -- far by the straight line, or near but a long way round on foot (out of Ironforge): rides may beat the walk
@@ -461,7 +487,7 @@ local function plan(first)
 end
 
 -- Returns true, or false and "bad_args" when the destination is not a map and a finite point (the current route and destination stay as they were).
-function Nav.GoTo(map, x, y, z, src)
+function Nav.GoTo(map, x, y, z, src, meta)
   if type(map) ~= "number" or not GN.GoodXY(x, y) then return false, "bad_args" end
   if z ~= nil and not GN.GoodNumber(z) then z = nil end
   if GN.Goals and GN.Goals.CancelCorpsePrep then GN.Goals.CancelCorpsePrep() end
@@ -476,6 +502,10 @@ function Nav.GoTo(map, x, y, z, src)
   if src == "pin" then Nav.fromPin = true elseif src ~= "trip" then Nav.fromPin = false end -- a ride's leg keeps the pin's claim on the route
   Nav.dest = { map = map, x = x, y = y, z = z, src = src or "go" }
   GN.DB().dest = { map = map, x = x, y = y, z = z, src = src or "go", fromPin = Nav.fromPin or nil } -- kept so a /reload carries on with the same route
+  if type(meta) == "table" then
+    applyMeta(Nav.dest, meta)
+    applyMeta(GN.DB().dest, meta)
+  end
   if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
   Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
@@ -954,10 +984,15 @@ function Nav.Install()
       return
     end
     acc = acc + dt
-    if acc < 0.1 or planning then return end
+    if acc < 0.1 then return end
     acc = 0
     local map, px, py = GN.PlayerWorld()
     if not map then return end
+    local arrive = d.arrive or Nav.ARRIVE
+    if map == d.map and d.src ~= "quest" and sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) <= arrive then
+      return arriveNow(map, px, py)
+    end
+    if planning then return end
     if combat and d.waitLand then return end
     if d.waitLand then
       d.waitLand = nil
@@ -1009,9 +1044,15 @@ function Nav.Install()
       return
     end
     if not combat then offTicks = 0; offSince = nil end
-    if left <= (d.arrive or Nav.ARRIVE) and d.src ~= "quest" then -- (a quest route stays, and its line is trimmed to you below)
+    if left <= arrive and d.src ~= "quest" then -- (a quest route stays, and its line is trimmed to you below)
       if combat then return end
-      if d.nearest then P("autopath: arrived at the closest walkable spot to the pin"); GN.API.Fire("arrived"); return Nav.Stop(true) end
+      if d.nearest then return arriveNow(map, px, py, LocKey("autopath: arrived at the closest walkable spot to the pin")) end
+      if not route.provisional and type(route.snapTo) == "number" and route.snapTo > 0 then
+        local lastPt = base[#base]
+        if lastPt and sqrt((lastPt.x - px) ^ 2 + (lastPt.y - py) ^ 2) <= arrive then
+          return arriveNow(map, px, py)
+        end
+      end
       return plan(false)
     end
     if route.rough and not combat and not Nav.polishJob and GN.Gates then polish(route, base, bi, map) end

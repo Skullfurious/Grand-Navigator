@@ -1,4 +1,4 @@
--- Grand Navigator public API for other addons (the global GrandNavigatorAPI, version 1, revision 4). Everything is in the game's world frame: map = the
+-- Grand Navigator public API for other addons (the global GrandNavigatorAPI, version 1, revision 5). Everything is in the game's world frame: map = the
 -- continent/instance id (0 Eastern Kingdoms), x north, y west, yards. Nothing here changes the player's state.
 --
 --   GrandNavigatorAPI.HasData(map)                      whether the mesh for this map is installed
@@ -14,7 +14,7 @@
 --   GrandNavigatorAPI.CanWalk(from, to)                 true / false, reason: whether a chain of walkable tiles joins two points on one map (instant, advisory)
 --   GrandNavigatorAPI.Current()                         the route Grand Navigator is following now: destination, state, the points still ahead, the whole planned line, the trip
 --   GrandNavigatorAPI.Aim()                             direction, distance and the next point of that route (GrandNavigatorAPI.Aim(id) is for a route of your own, see GrandNavigatorAPI.Track)
---   GrandNavigatorAPI.Go(to) / GrandNavigatorAPI.Stop()               start / stop Grand Navigator's own route to { map, x, y, z? }
+--   GrandNavigatorAPI.Go(to) / GrandNavigatorAPI.Stop()               start / stop Grand Navigator's own route to { map, x, y, z?, title?, label?, arrive?, npcId?, npcName? }
 --   GrandNavigatorAPI.On(event, fn) / GrandNavigatorAPI.Off(handle)   "route" (a route was planned: snapshot), "destination" (set: table, cleared: nil), "arrived"
 --   GrandNavigatorAPI.ToWorld(uiMapID, u, v) / GrandNavigatorAPI.ToMap(map, x, y, uiMapID)   the client's map coordinates (0..1) to world yards and back
 --   GrandNavigatorAPI.Cancel(job)                       abandons a search started by GrandNavigatorAPI.Route or GrandNavigatorAPI.Trip (pass what it returned)
@@ -31,7 +31,7 @@ local API = {}
 GN.API = API
 GrandNavigatorAPI = API
 API.version = GN.API_VERSION
-API.revision = 4 -- additions within version 1: Trip, CanWalk, Current, Go, Stop, On, Off, ToWorld, ToMap, Restricted; Aim() without an id (revision 2); SetArrowColor, GetArrowColor, ResetArrowColors (revision 3); OverlayRoutes, OverlayLook, BeaconTarget (revision 4)
+API.revision = 5 -- additions within version 1: Trip, CanWalk, Current, Go, Stop, On, Off, ToWorld, ToMap, Restricted; Aim() without an id (revision 2); SetArrowColor, GetArrowColor, ResetArrowColors (revision 3); OverlayRoutes, OverlayLook, BeaconTarget (revision 4); optional Go metadata title/label/arrive/npcId/npcName (revision 5)
 local sqrt, floor, abs, huge = math.sqrt, math.floor, math.abs, math.huge
 
 function API.HasData(map) return GN.Mesh.Has(map) end
@@ -269,7 +269,7 @@ function API.Current()
   local Nav = GN.Nav
   local d = Nav and Nav.dest
   if not d then return nil end
-  local out = { destination = { map = d.map, x = d.x, y = d.y, z = d.z, src = d.src } }
+  local out = { destination = { map = d.map, x = d.x, y = d.y, z = d.z, src = d.src, title = d.title, arrive = d.arrive, npcId = d.npcId, npcName = d.npcName } }
   local restricted, why = GN.Restricted()
   local r = GN.lastRoute
   if r and r.ok and r.points then
@@ -292,13 +292,25 @@ function API.Current()
   return out
 end
 
+-- Starts Grand Navigator's own route to { map, x, y, z?, title?, label?, arrive?, npcId?, npcName? }.
 function API.Go(to)
   if type(to) ~= "table" or type(to.map) ~= "number" or not GN.GoodXY(to.x, to.y) then return false, "bad_args" end
   local restricted, why = GN.Restricted()
   if restricted then return false, why end
   if not GN.Nav then return false, "no_nav" end
   if not API.HasData(to.map) then return false, "no_data" end
-  GN.Nav.GoTo(to.map, to.x, to.y, to.z, "api")
+  local meta
+  local title = type(to.title) == "string" and to.title or (type(to.label) == "string" and to.label or nil)
+  local npcId = type(to.npcId) == "number" and GN.Finite(to.npcId) and to.npcId > 0 and floor(to.npcId) == to.npcId and to.npcId or nil
+  local npcName = type(to.npcName) == "string" and to.npcName or nil
+  local arrive = type(to.arrive) == "number" and GN.Finite(to.arrive) and to.arrive or nil
+  if not arrive and (npcId or npcName) then
+    arrive = GN.Services and GN.Services.ARRIVE or 10
+  end
+  if title or arrive or npcId or npcName then
+    meta = { title = title, arrive = arrive, npcId = npcId, npcName = npcName }
+  end
+  GN.Nav.GoTo(to.map, to.x, to.y, to.z, "api", meta)
   return true
 end
 
@@ -407,7 +419,7 @@ function API.BeaconTarget()
   if GN.Beacon and GN.Beacon.On and not GN.Beacon.On() then return nil end
   local d = GN.Nav and GN.Nav.dest
   if type(d) == "table" and type(d.map) == "number" and GN.GoodXY(d.x, d.y) then
-    return { map = d.map, x = d.x, y = d.y, label = d.label }
+    return { map = d.map, x = d.x, y = d.y, label = d.label or d.title }
   end
   return nil
 end

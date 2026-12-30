@@ -146,7 +146,7 @@ local ROUTED = { C_Timer = true, Settings = true, UnitClass = true, UnitFactionG
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   IsMacClient = true, InCombatLockdown = true, UnitName = true, GetRealmName = true, GrandCompassHUDDB = true, STANDARD_TEXT_FONT = true,
   UnitLevel = true, UnitRace = true, IsSpellKnown = true, GetTime = true, C_Spell = true, GetSpellCooldown = true, C_Item = true, GetItemCount = true, C_Container = true, GetItemCooldown = true,
-  GetBindLocation = true, GetMouseFoci = true, GetMouseFocus = true }
+  GetBindLocation = true, GetMouseFoci = true, GetMouseFocus = true, UnitExists = true, UnitGUID = true }
 local function swap(t, name, value)
   assert(ROUTED[name], "swap: " .. tostring(name) .. " is not read through GN.Global; add it there and to ROUTED")
   t.swapped = t.swapped or {}
@@ -1845,6 +1845,91 @@ def("api", "Go is refused in combat", function(t)
   t.check(select(2, GN.API.Restricted()) == "combat", "Restricted says 'combat'")
 end)
 
+def("api", "Go clears on arrival within 10 yd, failed routes, and snapped endpoints", function(t)
+  local A, N = GN.API, GN.Nav
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local arrived = 0
+  local h = A.On("arrived", function() arrived = arrived + 1 end)
+  t.cleanup(function() A.Off(h); N.Stop(true) end)
+  t.check((A.revision or 0) >= 5, "revision 5 is announced", tostring(A.revision))
+  -- 8 yd away clears immediately under the 10 yd default
+  t.check(A.Go({ map = sim.map, x = sim.x + 8, y = sim.y }), "Go accepts a nearby point")
+  t.check(N.dest == nil and arrived == 1, "8 yd away arrived immediately under the 10 yd default", tostring(arrived))
+  -- Direct-distance arrival clears even when no walking route exists (e.g. failed route indoors)
+  t.check(A.Go({ map = sim.map, x = sim.x + 40, y = sim.y, title = "Innkeeper Farley", npcId = 295 }), "Go accepts optional title and npcId")
+  t.check(N.dest and N.dest.title == "Innkeeper Farley" and N.dest.npcId == 295, "destination stores title and npcId")
+  local bt = A.BeaconTarget()
+  t.check(bt and bt.label == "Innkeeper Farley", "BeaconTarget exposes destination title as label")
+  if N.job then GN.Cancel(N.job); N.job = nil end
+  GN.lastRoute = nil
+  N.dest.failed = true
+  sim.x = sim.x + 32 -- 8 yd from destination
+  t.check(t.wait(function() return N.dest == nil end, 3), "walking within 10 yd clears even a failed route")
+  t.check(arrived == 2, "'arrived' fired once more for direct arrival", tostring(arrived))
+  -- Reaching the end of a non-provisional snapped route arrives instead of replanning in a loop
+  sim.x = ARATHI[2]
+  t.check(A.Go({ map = sim.map, x = sim.x + 30, y = sim.y, arrive = 5 }), "Go accepts explicit arrive radius")
+  t.check(N.dest and N.dest.arrive == 5, "explicit arrive radius is kept on the destination")
+  t.wait(function() return not N.Planning() end, 10)
+  local snapPts = { { x = sim.x, y = sim.y, z = 0 }, { x = sim.x + 22, y = sim.y, z = 0 } }
+  GN.lastRoute = { ok = true, map = sim.map, points = snapPts, base = snapPts, length = 22, snapTo = 8 }
+  sim.x = sim.x + 21 -- 1 yd from snapped route end, 9 yd from raw dest (> 5 yd)
+  t.check(t.wait(function() return N.dest == nil end, 3), "reaching a snapped route endpoint clears instead of looping")
+  t.check(arrived == 3, "'arrived' fired for snapped endpoint", tostring(arrived))
+  -- Hostile optional metadata is sanitized without error
+  sim.x = ARATHI[2]
+  t.check(A.Go({ map = sim.map, x = sim.x + 60, y = sim.y, arrive = 0 / 0, npcId = -5, npcName = 123, title = "|cff00ff00Bob|r" }), "hostile metadata does not break Go")
+  t.check(N.dest and N.dest.arrive == nil and N.dest.npcId == nil and N.dest.npcName == nil and N.dest.title and not N.dest.title:find("|", 1, true), "bad metadata fields are dropped and title is sanitized")
+end)
+
+def("api", "talking to the target NPC clears the destination; unrelated or faraway NPCs do not", function(t)
+  local A, N = GN.API, GN.Nav
+  local ok, why = simStart(t, ARATHI[1], ARATHI[2], ARATHI[3])
+  if not ok then return t.skip(why) end
+  local arrived = 0
+  local h = A.On("arrived", function() arrived = arrived + 1 end)
+  local npcGuid, npcName = nil, nil
+  swap(t, "UnitExists", function(u) return u == "npc" and (npcGuid ~= nil or npcName ~= nil) end)
+  swap(t, "UnitGUID", function(u) if u == "npc" then return npcGuid end end)
+  swap(t, "UnitName", function(u) if u == "npc" then return npcName end end)
+  t.cleanup(function() A.Off(h); N.Stop(true) end)
+  -- 1. Match by npcId (unrelated NPC does NOT clear; matching npcId DOES clear)
+  t.check(A.Go({ map = sim.map, x = sim.x + 35, y = sim.y, npcId = 295, npcName = "Innkeeper Farley" }), "set NPC destination with npcId")
+  npcGuid, npcName = "Creature-0-1-0-0-9999-0001", "Random Guard"
+  GN.Dispatch("GOSSIP_SHOW")
+  t.check(N.dest ~= nil and arrived == 0, "talking to an unrelated NPC keeps the destination")
+  npcGuid, npcName = "Creature-0-1-0-0-295-0001", "Innkeeper Farley"
+  GN.Dispatch("GOSSIP_SHOW")
+  t.check(N.dest == nil and arrived == 1, "talking to the target NPC by npcId clears the destination")
+  -- 2. Match by title/name (with <Subtitle> stripped) via MERCHANT_SHOW
+  t.check(A.Go({ map = sim.map, x = sim.x + 35, y = sim.y, title = "Brother Danil <General Goods>" }), "set NPC destination with title")
+  npcGuid, npcName = "Creature-0-1-0-0-4000-0001", "Other Vendor"
+  GN.Dispatch("MERCHANT_SHOW")
+  t.check(N.dest ~= nil and arrived == 1, "talking to a different vendor keeps the destination")
+  npcGuid, npcName = "Creature-0-1-0-0-152-0001", "Brother Danil"
+  GN.Dispatch("MERCHANT_SHOW")
+  t.check(N.dest == nil and arrived == 2, "talking to the target NPC by name clears the destination")
+  -- 3. Faraway destination with matching npcId is NOT cleared
+  t.check(A.Go({ map = sim.map, x = sim.x + 250, y = sim.y, npcId = 295, npcName = "Innkeeper Farley" }), "set faraway NPC destination")
+  npcGuid, npcName = "Creature-0-1-0-0-295-0001", "Innkeeper Farley"
+  GN.Dispatch("GOSSIP_SHOW")
+  t.check(N.dest ~= nil and arrived == 2, "talking to a matching NPC > 80 yd away does not clear the destination")
+  -- 4. Bare untitled destination is NOT cleared on NPC talk
+  t.check(A.Go({ map = sim.map, x = sim.x + 35, y = sim.y }), "set untitled API destination")
+  GN.Dispatch("GOSSIP_SHOW")
+  t.check(N.dest ~= nil and arrived == 2, "talking to an NPC does not clear a bare untitled destination")
+  -- 5. Secret values and client API errors are guarded cleanly
+  t.check(A.Go({ map = sim.map, x = sim.x + 35, y = sim.y, npcId = 295, npcName = "Innkeeper Farley" }), "set NPC destination for secret guard test")
+  local origSecret = GN.Env.secret
+  t.cleanup(function() GN.Env.secret = origSecret end)
+  GN.Env.secret = function(v) return v == "SECRET_SENTINEL" end
+  swap(t, "UnitGUID", function() error("protected") end)
+  swap(t, "UnitName", function() return "SECRET_SENTINEL" end)
+  GN.Dispatch("GOSSIP_SHOW")
+  t.check(N.dest ~= nil and arrived == 2, "secret values and throwing UnitGUID are ignored safely")
+end)
+
 local function plan(from, to, opts) return GN.Transport.Plan(from, to, opts) end
 
 local function legKinds(res)
@@ -2556,10 +2641,10 @@ def("options", "arrive and tolerance: limits, saving and the defaults", function
   local G, N, db = GN.Goals, GN.Nav, GN.DB()
   local before = { arrive = db.opts.arrive, tolerance = db.opts.tolerance }
   t.cleanup(function() db.opts.arrive, db.opts.tolerance = before.arrive, before.tolerance; G.Apply() end)
-  G.SetArrive(5); G.SetTolerance(8)
-  t.check(N.ARRIVE == 5 and db.opts.arrive == nil, "5 yards is the default and is not saved")
+  G.SetArrive(10); G.SetTolerance(8)
+  t.check(N.ARRIVE == 10 and db.opts.arrive == nil, "10 yards is the default and is not saved")
   t.check(select(2, G.SetArrive("12")) == 12 and N.ARRIVE == 12 and db.opts.arrive == 12, "12 yards is kept and saved (text is read as a number)")
-  t.check(select(2, G.SetArrive(1)) == 5 and N.ARRIVE == 5 and db.opts.arrive == nil, "below the lowest is 5")
+  t.check(select(2, G.SetArrive(1)) == 5 and N.ARRIVE == 5 and db.opts.arrive == 5, "below the lowest is 5")
   t.check(select(2, G.SetArrive(999)) == 50 and N.ARRIVE == 50, "above the highest is 50")
   t.check(not G.SetArrive("abc") and not G.SetArrive(0 / 0) and not G.SetArrive(nil) and N.ARRIVE == 50, "text, NaN and nothing are refused and change nothing")
   t.check(select(2, G.SetTolerance(30)) == 30 and N.OFF == 30 and db.opts.tolerance == 30, "a tolerance of 30 yards is kept and saved")
@@ -2571,7 +2656,7 @@ def("options", "arrive and tolerance: limits, saving and the defaults", function
   t.check(N.ARRIVE == 20 and N.OFF == 25, "saved values are put in force when the add-on loads")
   db.opts.arrive, db.opts.tolerance = 0 / 0, "wide"
   G.Apply()
-  t.check(N.ARRIVE == 5 and N.OFF == 8, "a damaged saved value gives the default")
+  t.check(N.ARRIVE == 10 and N.OFF == 8, "a damaged saved value gives the default")
   db.opts.arrive, db.opts.tolerance = 1e12, -4
   G.Apply()
   t.check(N.ARRIVE == 50 and N.OFF == 5, "a saved value out of range is pulled into range")

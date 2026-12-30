@@ -273,7 +273,7 @@ function Services.Go(query, say)
     local ok, err = Nav.GoTo(b.map, b.x, b.y, nil, "near")
     if not ok then return say(format(L["cannot route there: %s"], tostring(err))) end
     local title = b.name .. (b.sub and (" <" .. b.sub .. ">") or "")
-    if GN.Goals and GN.Goals.Decorate then GN.Goals.Decorate(title, Services.ARRIVE) end
+    if GN.Goals and GN.Goals.Decorate then GN.Goals.Decorate(title, Services.ARRIVE, { npcId = b.id, npcName = b.name }) end
     local more = ""
     if #res.others > 0 then
       local names = {}

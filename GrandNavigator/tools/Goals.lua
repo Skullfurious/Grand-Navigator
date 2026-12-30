@@ -14,10 +14,11 @@ local P = function(...) GN.Print(...) end
 local Goals = {}
 GN.Goals = Goals
 
-Goals.ARRIVE_MIN, Goals.ARRIVE_MAX, Goals.ARRIVE_DEFAULT = 5, 50, 5
+Goals.ARRIVE_MIN, Goals.ARRIVE_MAX, Goals.ARRIVE_DEFAULT = 5, 50, 10
 Goals.OFF_MIN, Goals.OFF_MAX, Goals.OFF_DEFAULT = 5, 100, 8
 Goals.CORPSE_ARRIVE = 30   -- a corpse can be reclaimed from about 40 yards: arriving at 30 leaves room for the walk-up
 Goals.SAME_SPOT = 20       -- a /way to within this many yards of the goal being followed only renames it
+Goals.NPC_CLEAR_RANGE = 80 -- yards within which talking to the matching target NPC clears the active destination
 
 local function clamp(v, lo, hi) return max(lo, min(hi, v)) end
 
@@ -225,23 +226,122 @@ function Goals.ShownTitle(title)
   return title
 end
 
--- A goal's title and arrival distance also go into the saved destination, so a /reload carries on with them.
-function Goals.Decorate(title, arrive)
+-- A goal's title, arrival distance and optional target NPC metadata also go into the saved destination, so a /reload carries on with them.
+function Goals.Decorate(title, arrive, meta)
   if type(title) ~= "string" then title = nil end
   if type(arrive) ~= "number" or not GN.Finite(arrive) then arrive = nil end
+  local hasMeta = type(meta) == "table"
+  local npcId, npcName
+  if hasMeta then
+    if type(meta.npcId) == "number" and GN.Finite(meta.npcId) and meta.npcId > 0 and floor(meta.npcId) == meta.npcId then
+      npcId = meta.npcId
+    end
+    if type(meta.npcName) == "string" then
+      local n = meta.npcName:gsub("[%c|]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 60)
+      if n ~= "" then npcName = n end
+    end
+  end
   for _, d in ipairs({ Nav.dest or false, GN.DB().dest or false }) do
-    if d then d.title, d.arrive = title, arrive end
+    if d then
+      d.title, d.arrive = title, arrive
+      if hasMeta then d.npcId, d.npcName = npcId, npcName end
+    end
   end
 end
 
--- Puts back what a saved destination carried (a title, an arrival distance) after a /reload; a damaged value is dropped, not trusted.
+-- Puts back what a saved destination carried (title, arrival distance, target NPC metadata) after a /reload; damaged values are dropped.
 function Goals.Restore(saved)
   if type(saved) ~= "table" then return end
   local title = type(saved.title) == "string" and saved.title:gsub("[%c|]", ""):sub(1, 60) or nil
   if title == "" then title = nil end
   local arrive = type(saved.arrive) == "number" and GN.Finite(saved.arrive) and clamp(saved.arrive, Goals.ARRIVE_MIN, Goals.ARRIVE_MAX + 0) or nil
   if saved.src == "corpse" then arrive = arrive or Goals.CORPSE_ARRIVE end
-  if title or arrive then Goals.Decorate(title, arrive) end
+  local meta
+  if saved.npcId ~= nil or saved.npcName ~= nil then meta = { npcId = saved.npcId, npcName = saved.npcName } end
+  if title or arrive or meta then Goals.Decorate(title, arrive, meta) end
+end
+
+-- NPC interaction auto-clear ---------------------------------------------------------------------------------------------------------
+local function isSecret(v)
+  return (GN.Env and GN.Env.secret and GN.Env.secret(v)) or (issecretvalue ~= nil and issecretvalue(v) == true)
+end
+
+-- Normalizes an NPC name for matching (strips formatting, trailing <Subtitle>, and outer whitespace, lowercased).
+local function cleanNpcName(name)
+  if type(name) ~= "string" then return nil end
+  name = name:gsub("[%c|]", ""):gsub("%s*<[^>]+>%s*$", ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+  return name ~= "" and name or nil
+end
+
+-- Safely inspects the currently interacted NPC unit ("npc", then "questnpc") and returns creatureId, name (either may be nil).
+function Goals.InteractedNpc()
+  local unitExists = GN.Global("UnitExists")
+  local unitGUID = GN.Global("UnitGUID")
+  local unitName = GN.Global("UnitName")
+  if not unitExists then return nil, nil end
+  for _, unit in ipairs({ "npc", "questnpc" }) do
+    local okE, exists = pcall(unitExists, unit)
+    if okE and not isSecret(exists) and exists then
+      local id, name
+      if unitGUID then
+        local okG, guid = pcall(unitGUID, unit)
+        if okG and not isSecret(guid) and type(guid) == "string" then
+          if GN.Anchors and GN.Anchors.NpcId then
+            id = GN.Anchors.NpcId(guid)
+          else
+            local kind, _, _, _, _, cid = strsplit("-", guid)
+            if kind == "Creature" or kind == "Vehicle" then id = tonumber(cid) end
+          end
+        end
+      end
+      if unitName then
+        local okN, raw = pcall(unitName, unit)
+        if okN and not isSecret(raw) and type(raw) == "string" and raw ~= "" then name = raw end
+      end
+      if id or name then return id, name end
+    end
+  end
+  return nil, nil
+end
+
+-- Clears the active destination when the player talks to the target NPC (matching creature ID or name within NPC_CLEAR_RANGE).
+function Goals.OnNpcInteract()
+  local d = Nav.dest
+  if not d or d.src == "quest" or d.src == "corpse" or d.src == "trip" then return false end
+  local wantId = type(d.npcId) == "number" and GN.Finite(d.npcId) and d.npcId or nil
+  local wantName = cleanNpcName(d.npcName or d.title)
+  if not wantId and not wantName then return false end
+  local id, name = Goals.InteractedNpc()
+  if not id and not name then return false end
+  local map, px, py = GN.PlayerWorld()
+  if map then
+    if map ~= d.map then return false end
+    if GN.GoodXY(px, py) and (d.x - px) ^ 2 + (d.y - py) ^ 2 > Goals.NPC_CLEAR_RANGE ^ 2 then return false end
+  end
+  local matched = false
+  if wantId then
+    if id then
+      matched = (id == wantId)
+    elseif wantName and name then
+      matched = (cleanNpcName(name) == wantName)
+    end
+  elseif wantName and name then
+    matched = (cleanNpcName(name) == wantName)
+  end
+  if not matched then return false end
+  P("autopath: arrived")
+  GN.Log("nav", { event = "arrived_npc", map = d.map, npcId = id, npcName = name })
+  GN.API.Fire("arrived")
+  Nav.Stop(true)
+  return true
+end
+
+for _, e in ipairs({
+  "GOSSIP_SHOW", "MERCHANT_SHOW", "TRAINER_SHOW",
+  "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE",
+  "TAXIMAP_OPENED", "BANKFRAME_OPENED", "AUCTION_HOUSE_SHOW", "PET_STABLE_SHOW", "MAIL_SHOW",
+}) do
+  GN.On(e, function() Goals.OnNpcInteract() end)
 end
 
 -- Dungeon entrances -----------------------------------------------------------------------------------------------------------------
@@ -469,7 +569,9 @@ local function resumePreCorpse()
   local arrive = r.arrive or Nav.ARRIVE or Goals.ARRIVE_DEFAULT
   if (r.x - px) ^ 2 + (r.y - py) ^ 2 <= arrive * arrive then return false end
   local ok = Nav.GoTo(r.map, r.x, r.y, r.z, r.src)
-  if ok and (r.title or r.arrive) then Goals.Decorate(r.title, r.arrive) end
+  if ok and (r.title or r.arrive or r.npcId or r.npcName) then
+    Goals.Decorate(r.title, r.arrive, (r.npcId or r.npcName) and { npcId = r.npcId, npcName = r.npcName } or nil)
+  end
   return ok == true
 end
 
@@ -485,10 +587,10 @@ local function autoCorpse(tries)
       if pin then
         preCorpseDest = { map = pin.map, x = pin.x, y = pin.y, src = "pin", fromPin = true }
       else
-        preCorpseDest = { map = prev.map, x = prev.x, y = prev.y, z = prev.z, src = prev.src, fromPin = Nav.fromPin or nil, title = prev.title, arrive = prev.arrive }
+        preCorpseDest = { map = prev.map, x = prev.x, y = prev.y, z = prev.z, src = prev.src, fromPin = Nav.fromPin or nil, title = prev.title, arrive = prev.arrive, npcId = prev.npcId, npcName = prev.npcName }
       end
     elseif prev.src ~= "trip" then
-      preCorpseDest = { map = prev.map, x = prev.x, y = prev.y, z = prev.z, src = prev.src, title = prev.title, arrive = prev.arrive }
+      preCorpseDest = { map = prev.map, x = prev.x, y = prev.y, z = prev.z, src = prev.src, title = prev.title, arrive = prev.arrive, npcId = prev.npcId, npcName = prev.npcName }
     end
   end
   if Nav.RememberPin then Nav.RememberPin() end

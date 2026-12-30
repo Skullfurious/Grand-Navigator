@@ -21,7 +21,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `style [fastest\|balanced\|next]` | How routes trade length for roads and hills. |
 | `look [solid\|dots\|dashes\|next]` | How route lines are drawn on the maps (saved; solid is the default). |
 | `ends [on\|off]` | The dots at the two ends of a route on the world map (saved; off by default). The route line is always drawn, and the minimap keeps its dots. |
-| `arrive [yards]` | How close counts as arrived (5 to 50, default 5). |
+| `arrive [yards]` | How close counts as arrived (5 to 50, default 10). |
 | `tolerance [yards]` | How far off the line before the route is planned again (5 to 100, default 8). |
 | `tracker [on\|off]` | The line under the bar with yards and time left. |
 | `guard [on\|off\|share N]` | The frame guard: how much of a frame searches may take (`share`, 5 to 100 percent, 40 by default; never more than 2.5 ms), and easing off for a moment after a hitch. Off, the jobs top a frame up to 20 ms as before, still held to 2.5 ms. |
@@ -123,7 +123,7 @@ Change one only with a before and after on the route gate.
 | `STEEP_UP`, `CLIMB_GAIN`, `MAX_STEEP_RUN` | 2.5, 2.5, 20 yd | `Search.lua` | Climb rules. The run limit is for polygons of 50 degrees and more. |
 | `Search.LOOK`, `Search.STEP_DZ` | 24 points, 1.0 yd | `Search.lua` | Final smoothing: how many route points ahead a straight shortcut is tried, and the most rise or fall per yard walked along it. |
 | `Search.SECOND_STEPS`, `Search.SECOND_YD` | 12000 steps, 1500 yd | `Search.lua` | The second opinion: a search that cost no more than this many steps in all stages, between ends no further apart than this, is run again with the middle of each shared edge as its cost point (`opts.midEdge`) and the line that costs less (`Search.PathCost`, measured on the finished line) stands. `opts.single` turns it off. |
-| `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 5, 150 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
+| `Nav.OFF`, `Nav.ARRIVE`, `Nav.REPAIR` | 8, 10, 150 yd | `tools/Nav.lua` | Off-line distance, arrival, repair stretch. |
 | `Nav.REPAIR_WAIT` | 1.4 s | `tools/Nav.lua` | How long easing back must keep failing before a repair search starts. |
 | `Nav.FRESH_MAX`, `Nav.STALE_RATIO`, `Nav.STALE_YD`, `Nav.FRESH_EVERY` | 500 yd, 1.25, 15 yd, 8 s | `tools/Nav.lua` | A line more than this much longer than the straight way, with the walker off it, is searched again from scratch (pins within 500 yd). |
 | `Nav.STALE_SLACK`, `Nav.STALE_YD2`, `Nav.STALE_MIN`, `Nav.FRESH_FAR`, `Nav.FRESH_MS`, `Nav.FRESH_BACKOFF` | 0.08, 20 yd, 60 yd, 3000 yd, 1000 ms, 45 s | `tools/Nav.lua` | A line longer than the ratio of the last full search plus the slack is searched again, whether or not the walker is on it (pins 60 to 3000 yd away, last search under 1000 ms of work); a search that finds nothing shorter waits 45 s. |
