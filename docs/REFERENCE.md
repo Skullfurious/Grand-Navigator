@@ -90,7 +90,7 @@ A setting equal to its default is removed from the file.
 | `silent` | `/gn silent`, the options page, the menu | `true` when routine chat output is silenced. |
 | `avoidEnemies` | `/gn avoid`, the options page | `false` when opposing-faction town avoidance is turned off (on by default). |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
-| `findTheme` | search box | Theme picked for the search box (`opts.findTheme`); absent follows what Grand Compass HUD shows. `opts.themeLink` holds the switch that keeps all Grand addons on one theme, `opts.themeCache` a copy of a picked saved theme. |
+| `findTheme` | search box | Theme picked for the search box (`opts.findTheme`); absent follows what Grand Compass HUD shows. `opts.themeLink` holds the switch that keeps all Grand addons on one theme, `opts.themeCache` a copy of a picked saved theme, and `opts.grandHub` the shared Grand minimap hub button state (shown flag, rim angle and timestamp). |
 | `findKeySets` | search box | Binding sets that already had the Ctrl+Space default handled (`opts.findKeySets`). |
 | `entrance` | corpse route | `GrandNavigatorDB.entrance`: the last spot outside before an instance, the way back after dying in it. |
 | `diedInside` | corpse route | `GrandNavigatorDB.diedInside`: set when the last death was inside an instance. |

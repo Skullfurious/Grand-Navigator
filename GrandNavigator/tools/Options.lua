@@ -207,6 +207,8 @@ function Options.Build()
   y = y - 28
   page:Button(panel, "Tests", cx, y, 112, function() GN.Cmd("test") end, "Tests", "Runs the unified fast in-game test suite (core regression + edge cases). /gn test all runs everything.")
 
+  page:Check(panel, "Grand Minimap Button", cx, -522, function() return GN.ThemeKit.HubShown() end, function(on) GN.ThemeKit.SetHubShown(on) end,
+    "Grand Minimap Button", function() return GN.ThemeKit.HubHelp() end, 200)
   page:Check(panel, "Match All Grand Addons", cx, -546, function() return GN.ThemeKit.Linked() end, function(on) GN.ThemeKit.SetLinked(on) end,
     "Match All Grand Addons", function() return GN.ThemeKit.LinkHelp() end, 200)
   UI.Label(panel, LocKey("Search Theme"), 284, -594, "GameFontNormal", 92)

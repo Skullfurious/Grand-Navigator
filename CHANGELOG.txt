@@ -2,6 +2,9 @@ Grand Navigator changelog
 
 Unreleased
 
+Added
+- Shared Grand Minimap Button: one movable, theme-colored button on the minimap with a hover/click tray that opens settings for every installed Grand addon (or opens Grand Navigator Options directly when installed alone). Drag to move around the minimap, right-click to hide, or toggle Grand Minimap Button on the options page (synced across all Grand addons).
+
 Fixed
 - Releasing spirit now routes to your corpse even when a pre-death map pin or waypoint was active, and resumes that pin or waypoint when you are alive again if it is still set.
 - Re-emitted map pin events while running back as a ghost (zone changes, reloads, or refreshes from other addons) no longer override the active corpse route.

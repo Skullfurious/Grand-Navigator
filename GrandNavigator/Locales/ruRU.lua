@@ -567,4 +567,10 @@ L["Picking a theme in any Grand addon picks it in all of them. This switch is sh
 L["Running now: %s"] = "Сейчас запущены: %s"
 L["Match All Grand Addons"] = "Одна тема на все аддоны"
 
+L["Grand Addons"] = "Аддоны Grand"
+L["Grand Minimap Button"] = "Общая кнопка у миникарты"
+L["Drag to move | Right-click to hide"] = "Перетащить: сдвинуть | ПКМ: скрыть"
+L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Общая кнопка у миникарты скрыта. Включите «%s» снова в настройках любого аддона Grand."
+L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "Показывает одну общую кнопку у миникарты для открытия настроек всех аддонов Grand. Наведите курсор для выбора аддона, перетащите для перемещения или нажмите ПКМ, чтобы скрыть. Переключатель общий для всех аддонов Grand."
+
 ns.RegisterLocale("ruRU", "Русский", L)

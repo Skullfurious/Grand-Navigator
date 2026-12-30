@@ -41,3 +41,11 @@ Kit.Connect({
     if GN.Options.Page() then GN.Options.Page().Refresh() end
   end,
 })
+
+Kit.RegisterHub("navigator", {
+  title = "Grand Navigator",
+  order = 20,
+  open = function() if GN.Options then GN.Options.Open() end end,
+  store = function() return GN.DB().opts end,
+  refresh = function() if GN.Options and GN.Options.Page() then GN.Options.Page().Refresh() end end,
+})

@@ -396,6 +396,7 @@ function Kit.Palette(id, store)
 end
 
 local client -- this addon, as it introduced itself in Kit.Connect
+local HubPaint -- repaints the shared minimap hub button and tray when the theme changes
 
 -- Matching -------------------------------------------------------------------------------------------------------
 -- One switch shared by every running Grand addon, with no leader: while it is on, a theme picked in any of them is
@@ -475,9 +476,11 @@ end
 
 -- An addon calls this after its player picked a theme in it.
 function Kit.Picked(id)
+  if HubPaint then HubPaint() end
   if Link().busy or not Kit.Linked() then return end
   SetState(true, id)
   PickInAll(id, client)
+  if HubPaint then HubPaint() end
 end
 
 -- Turns matching on or off for every addon. On, they all take id, or without one this addon's theme.
@@ -491,6 +494,7 @@ function Kit.SetLinked(on, id)
   SetState(on and true or false, id or Link().state and Link().state.id)
   if on then PickInAll(id) end
   Each(function(c) c.Refresh() end)
+  if HubPaint then HubPaint() end
 end
 
 -- Puts the shared theme back on this addon, after a reset of its settings.
@@ -502,6 +506,7 @@ function Kit.Rejoin()
   link.busy = true
   client.Set(link.state.id)
   link.busy = false
+  if HubPaint then HubPaint() end
 end
 
 -- The explanation for the switch, with the addons it reaches.
@@ -558,6 +563,7 @@ local function Reconcile()
   end)
   link.busy = false
   Each(function(c) c.Refresh() end)
+  if HubPaint then HubPaint() end
 end
 
 -- Grand Creator Kit ----------------------------------------------------------------------------------------------
@@ -581,7 +587,9 @@ function Kit.Connect(c)
   -- Shows a theme that is being edited; nil puts the picked one back.
   function c.Preview(theme)
     preview = theme
+    Link().preview = theme
     c.Refresh()
+    if HubPaint then HubPaint() end
   end
   Link().clients[c.id] = c
   Attach()
@@ -607,4 +615,691 @@ function Kit.OpenCreator(id)
   local chat = Global("DEFAULT_CHAT_FRAME")
   if chat then chat:AddMessage("|cffd9bf4dGrand Creator Kit:|r " .. Kit.CreateHelp()) end
   return false
+end
+
+-- Grand Minimap Hub ----------------------------------------------------------------------------------------------
+-- One shared minimap button and flyout settings tray for every installed Grand addon, kept inside GrandThemeLink
+-- (no new globals). Visibility and rim angle sync across all registered addons via timestamped store.grandHub.
+
+local DEFAULT_HUB_ANGLE = 175 -- left side of the minimap rim, clear of Blizzard buttons and 215-deg addon buttons
+local HUB_LEAVE_DELAY = 0.25  -- seconds before a hovered tray closes after the cursor leaves
+local HUB_ROW_H = 24
+local HUB_MIN_W = 190
+local HUB_MAX_W = 280
+local hubLocaleHooked = false
+
+-- Shared minimap hub table inside GrandThemeLink.
+local function Hub()
+  local link = Link()
+  if type(link.hub) ~= "table" then
+    link.hub = { addons = {}, rows = {}, leaveDelay = 0 }
+  end
+  return link.hub
+end
+
+-- Returns v when it is a readable finite number, otherwise nil.
+local function SafeNum(v)
+  local isSecret = Global("issecretvalue")
+  if type(isSecret) == "function" then
+    local ok, secret = pcall(isSecret, v)
+    if ok and secret then return nil end
+  end
+  if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end
+  return nil
+end
+
+-- The locale host currently driving hub labels and fonts.
+local function HubHost()
+  local hub = Hub()
+  return hub.activeHost or host
+end
+
+-- Translates key through the active locale host.
+local function HubL(key)
+  local h = HubHost()
+  if h and h.L then return h.L[key] end
+  return L and L[key] or key
+end
+
+-- Applies a font through the active locale host's LocaleFont with a safe fallback.
+local function HubSetFont(fs, path, size, flags)
+  if not (fs and fs.SetFont) then return end
+  local h = HubHost()
+  local fallback = Global("STANDARD_TEXT_FONT") or "Fonts\\FRIZQT__.TTF"
+  local usePath = path or fallback
+  if h and type(h.LocaleFont) == "function" then
+    local ok, mapped = pcall(h.LocaleFont, usePath)
+    if ok and type(mapped) == "string" and mapped ~= "" then usePath = mapped end
+  end
+  local ok, set = pcall(fs.SetFont, fs, usePath, size, flags or "")
+  if not (ok and set ~= false) then pcall(fs.SetFont, fs, fallback, size, flags or "") end
+end
+
+-- Display title of a registered hub entry.
+local function HubTitle(e)
+  if type(e.display) == "function" then
+    local ok, s = pcall(e.display)
+    if ok and type(s) == "string" and s ~= "" then return s end
+  end
+  return tostring(e.display or e.id)
+end
+
+-- Registered hub entries in consistent tray order.
+local function HubSorted()
+  local hub, list = Hub(), {}
+  for _, e in pairs(hub.addons) do list[#list + 1] = e end
+  table.sort(list, function(a, b)
+    if a.order ~= b.order then return a.order < b.order end
+    local ta, tb = HubTitle(a):lower(), HubTitle(b):lower()
+    if ta ~= tb then return ta < tb end
+    return tostring(a.id) < tostring(b.id)
+  end)
+  return list
+end
+Kit.HubAddons = HubSorted
+
+-- Active flat theme palette used to paint the hub button and tray.
+local function HubPalette()
+  local link = Link()
+  if type(link.preview) == "table" then return Kit.Flat(link.preview) end
+  if preview then return Kit.Flat(preview) end
+  local state = link.state
+  if state and state.on and type(state.id) == "string" then
+    if state.id == Kit.LIVE then return Kit.CompassLook() or Kit.Flat(Kit.Faction()) end
+    local saved = SavedTheme(state.id)
+    if saved then return Kit.Flat(saved) end
+    local builtin = Kit.Builtin(state.id)
+    if builtin then return Kit.Flat(builtin) end
+  end
+  local ids = {}
+  for id in pairs(link.clients) do ids[#ids + 1] = id end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local c = link.clients[id]
+    local ok, cur = pcall(c.Get)
+    if ok and type(cur) == "string" then
+      local okS, st = pcall(c.Store)
+      return Kit.Palette(cur, okS and st or nil)
+    end
+  end
+  return Kit.CompassLook() or Kit.Flat(Kit.Faction())
+end
+
+-- Saves hub visibility and rim angle into every registered addon's settings.
+local function HubSaveState(show, angle)
+  local hub = Hub()
+  local old = hub.state
+  local nowFn = Global("time")
+  local now = nowFn and nowFn() or 0
+  local deg = SafeNum(angle) or (old and SafeNum(old.angle)) or DEFAULT_HUB_ANGLE
+  deg = math.floor(deg + 0.5) % 360
+  hub.state = {
+    show = show and true or false,
+    angle = deg,
+    at = math.max(now, old and old.at + 1 or 0),
+  }
+  for _, e in ipairs(HubSorted()) do
+    if type(e.store) == "function" then
+      local ok, store = pcall(e.store)
+      if ok and type(store) == "table" then store.grandHub = Copy(hub.state) end
+    end
+  end
+end
+
+-- Notifies every registered addon so open settings panels refresh their checkbox.
+local function HubNotifyRefresh()
+  for _, e in ipairs(HubSorted()) do
+    if type(e.refresh) == "function" then
+      local ok, err = pcall(e.refresh)
+      if not ok then
+        local report = Global("geterrorhandler")
+        if report then report()(err) end
+      end
+    end
+  end
+end
+
+-- Places the minimap hub button on the minimap rim (round or square).
+local function HubPlace(angle)
+  local hub = Hub()
+  local btn, minimap = hub.btn, Global("Minimap")
+  if not (btn and minimap) then return end
+  local deg = SafeNum(angle) or (hub.state and SafeNum(hub.state.angle)) or DEFAULT_HUB_ANGLE
+  local r = math.rad(deg)
+  local c, s = math.cos(r), math.sin(r)
+  local okW, mw = pcall(minimap.GetWidth, minimap)
+  local okH, mh = pcall(minimap.GetHeight, minimap)
+  local w = (okW and SafeNum(mw) or 140) * 0.5 + 5
+  local h = (okH and SafeNum(mh) or 140) * 0.5 + 5
+  local shapeFn = Global("GetMinimapShape")
+  local okS, shape = false, nil
+  if type(shapeFn) == "function" then okS, shape = pcall(shapeFn) end
+  local x, y
+  if okS and shape == "SQUARE" then
+    x = math.max(-w, math.min(w, c * w * 1.4142))
+    y = math.max(-h, math.min(h, s * h * 1.4142))
+  else
+    x, y = c * w, s * h
+  end
+  btn:ClearAllPoints()
+  btn:SetPoint("CENTER", minimap, "CENTER", x, y)
+end
+
+-- Anchors the flyout tray beside the minimap button without clipping off screen.
+local function HubPositionTray()
+  local hub = Hub()
+  local btn, tray, ui = hub.btn, hub.tray, Global("UIParent")
+  if not (btn and tray) then return end
+  local okC, bx, by = pcall(btn.GetCenter, btn)
+  bx, by = okC and SafeNum(bx), okC and SafeNum(by)
+  local okW, uw = false, nil
+  local okH, uh = false, nil
+  if ui and ui.GetWidth then okW, uw = pcall(ui.GetWidth, ui) end
+  if ui and ui.GetHeight then okH, uh = pcall(ui.GetHeight, ui) end
+  uw = okW and SafeNum(uw) or 1600
+  uh = okH and SafeNum(uh) or 900
+  local rightHalf = not bx or bx >= uw * 0.5
+  local bottomHalf = by and by < uh * 0.5
+  local pTray = (bottomHalf and "BOTTOM" or "TOP") .. (rightHalf and "RIGHT" or "LEFT")
+  local pBtn = (bottomHalf and "BOTTOM" or "TOP") .. (rightHalf and "LEFT" or "RIGHT")
+  tray:ClearAllPoints()
+  tray:SetPoint(pTray, btn, pBtn, rightHalf and -4 or 4, 0)
+end
+
+-- True while the pointer is over the hub button or flyout tray.
+local function HubMouseOver()
+  local hub = Hub()
+  if hub.hoverBtn or hub.hoverTray then return true end
+  if hub.btn and hub.btn.IsMouseOver then
+    local ok, over = pcall(hub.btn.IsMouseOver, hub.btn)
+    if ok and over then return true end
+  end
+  if hub.tray and hub.tray.IsMouseOver then
+    local ok, over = pcall(hub.tray.IsMouseOver, hub.tray)
+    if ok and over then return true end
+  end
+  return false
+end
+
+-- Closes and unpins the flyout tray, stopping its hover watcher.
+local function HubCloseTray()
+  local hub = Hub()
+  hub.pinned = false
+  hub.hoverTray = false
+  hub.leaveDelay = 0
+  local tray = hub.tray
+  if not tray then return end
+  tray:SetScript("OnUpdate", nil)
+  if tray.UnregisterEvent then pcall(tray.UnregisterEvent, tray, "GLOBAL_MOUSE_DOWN") end
+  tray:Hide()
+end
+
+-- Per-frame hover watcher while the tray is open unpinned (no allocations).
+local function HubWatchUpdate(_, dt)
+  local hub = Hub()
+  if hub.pinned then
+    hub.leaveDelay = 0
+    return
+  end
+  if HubMouseOver() then
+    hub.leaveDelay = 0
+    return
+  end
+  hub.leaveDelay = (hub.leaveDelay or 0) + (SafeNum(dt) or 0)
+  if hub.leaveDelay >= HUB_LEAVE_DELAY then HubCloseTray() end
+end
+
+-- Per-frame rim drag updater for the minimap button (no allocations).
+local function HubDragUpdate()
+  local hub = Hub()
+  local getC, minimap = Global("GetCursorPosition"), Global("Minimap")
+  if not (type(getC) == "function" and minimap and minimap.GetCenter) then return end
+  local okC, cx, cy = pcall(getC)
+  local okM, mx, my = pcall(minimap.GetCenter, minimap)
+  local okS, scale = pcall(minimap.GetEffectiveScale, minimap)
+  cx, cy = okC and SafeNum(cx), okC and SafeNum(cy)
+  mx, my = okM and SafeNum(mx), okM and SafeNum(my)
+  scale = okS and SafeNum(scale) or 1
+  if not (cx and cy and mx and my and scale > 0) then return end
+  local dx, dy = cx / scale - mx, cy / scale - my
+  local atan2 = math.atan2 or function(y, x) return math.atan(y / x) + ((x < 0) and (y >= 0 and math.pi or -math.pi) or 0) end
+  local deg = math.floor(math.deg(atan2(dy, dx)) + 0.5) % 360
+  hub.dragAngle = deg
+  HubPlace(deg)
+end
+
+-- Applies the active theme palette and locale fonts/text to the hub button and tray.
+HubPaint = function()
+  local hub = Hub()
+  local btn, tray = hub.btn, hub.tray
+  if not (btn or tray) then return end
+  local p = HubPalette()
+  local bg = p.bg or { 0.08, 0.08, 0.10 }
+  local accent = p.accent or { 1.00, 0.82, 0.00 }
+  local edge = p.edge or accent
+  local textCol = Kit.Readable(p.text or { 0.95, 0.95, 0.95 }, bg, 4.5)
+  local titleCol = Kit.Readable(accent, bg, 4.5)
+  local mutedCol = Kit.Readable(mix(textCol, bg, 0.35), bg, 3.0)
+  local ringCol = mix(accent, { 1, 1, 1 }, 0.35)
+  local flags = p.outline == false and "" or "OUTLINE"
+  hub.colors = { bg = bg, accent = accent, edge = edge, text = textCol, title = titleCol, muted = mutedCol }
+  if btn then
+    btn.disk:SetColorTexture(bg[1], bg[2], bg[3], 0.94)
+    btn.ring:SetVertexColor(ringCol[1], ringCol[2], ringCol[3], 1)
+    btn.emblem:SetTextColor(titleCol[1], titleCol[2], titleCol[3], 1)
+    HubSetFont(btn.emblem, p.font, 14, flags)
+  end
+  if tray then
+    tray.border:SetColorTexture(edge[1], edge[2], edge[3], 0.9)
+    tray.bg:SetColorTexture(bg[1], bg[2], bg[3], math.max(0.92, p.alpha or 0.95))
+    tray.header:SetText(HubL(LocKey("Grand Addons")))
+    tray.header:SetTextColor(titleCol[1], titleCol[2], titleCol[3], 1)
+    HubSetFont(tray.header, p.font, 12, flags)
+    tray.rule:SetColorTexture(edge[1], edge[2], edge[3], 0.35)
+    tray.hint:SetText(HubL(LocKey("Drag to move | Right-click to hide")))
+    tray.hint:SetTextColor(mutedCol[1], mutedCol[2], mutedCol[3], 1)
+    HubSetFont(tray.hint, p.font, 10, "")
+    local width = HUB_MIN_W
+    if tray.header.GetStringWidth then
+      local okW, hw = pcall(tray.header.GetStringWidth, tray.header)
+      hw = okW and SafeNum(hw)
+      if hw and hw + 24 > width then width = hw + 24 end
+    end
+    local count = 0
+    for _, row in ipairs(hub.rows) do
+      if row._entry then
+        count = count + 1
+        row.text:SetText(HubTitle(row._entry))
+        HubSetFont(row.text, p.font, 12, "")
+        local over = row._over
+        row.bar:SetColorTexture(accent[1], accent[2], accent[3], over and 1 or 0.4)
+        row.hl:SetColorTexture(accent[1], accent[2], accent[3], 0.18)
+        row.hl:SetShown(over and true or false)
+        local c = over and titleCol or textCol
+        row.text:SetTextColor(c[1], c[2], c[3], 1)
+        if row.text.GetStringWidth then
+          local okW, rw = pcall(row.text.GetStringWidth, row.text)
+          rw = okW and SafeNum(rw)
+          if rw and rw + 30 > width then width = rw + 30 end
+        end
+      end
+    end
+    width = math.min(HUB_MAX_W, math.ceil(width))
+    tray.hint:SetWidth(width - 20)
+    local hintH = 14
+    if tray.hint.GetStringHeight then
+      local okH, hh = pcall(tray.hint.GetStringHeight, tray.hint)
+      hh = okH and SafeNum(hh)
+      if hh and hh > hintH then hintH = math.ceil(hh) end
+    end
+    for _, row in ipairs(hub.rows) do
+      if row._entry then row:SetWidth(width - 12) end
+    end
+    local topH = 30
+    local bodyH = count * HUB_ROW_H
+    tray.hint:ClearAllPoints()
+    tray.hint:SetPoint("TOPLEFT", tray, "TOPLEFT", 10, -(topH + bodyH + 6))
+    tray:SetSize(width, topH + bodyH + hintH + 14)
+  end
+end
+
+-- Creates or updates reusable tray row buttons for every registered Grand addon.
+local function HubRebuild()
+  local hub = Hub()
+  local tray = hub.tray
+  if not tray then return end
+  local list = HubSorted()
+  for i, entry in ipairs(list) do
+    local row = hub.rows[i]
+    if not row then
+      row = CreateFrame("Button", nil, tray)
+      row:SetHeight(HUB_ROW_H)
+      row:RegisterForClicks("LeftButtonUp")
+      local hl = row:CreateTexture(nil, "BACKGROUND")
+      hl:SetAllPoints()
+      hl:Hide()
+      row.hl = hl
+      local bar = row:CreateTexture(nil, "ARTWORK")
+      bar:SetSize(3, 12)
+      bar:SetPoint("LEFT", row, "LEFT", 5, 0)
+      row.bar = bar
+      local txt = row:CreateFontString(nil, "OVERLAY")
+      txt:SetPoint("LEFT", row, "LEFT", 14, 0)
+      txt:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+      txt:SetJustifyH("LEFT")
+      txt:SetWordWrap(false)
+      row.text = txt
+      row:SetScript("OnEnter", function(self)
+        local h = Hub()
+        h.hoverTray = true
+        h.leaveDelay = 0
+        self._over = true
+        self.hl:Show()
+        local cols = h.colors
+        if cols then
+          self.bar:SetColorTexture(cols.accent[1], cols.accent[2], cols.accent[3], 1)
+          self.text:SetTextColor(cols.title[1], cols.title[2], cols.title[3], 1)
+        end
+      end)
+      row:SetScript("OnLeave", function(self)
+        local h = Hub()
+        h.hoverTray = false
+        self._over = false
+        self.hl:Hide()
+        local cols = h.colors
+        if cols then
+          self.bar:SetColorTexture(cols.accent[1], cols.accent[2], cols.accent[3], 0.4)
+          self.text:SetTextColor(cols.text[1], cols.text[2], cols.text[3], 1)
+        end
+      end)
+      row:SetScript("OnClick", function(self)
+        local e = self._entry
+        HubCloseTray()
+        if e and type(e.open) == "function" then
+          local ok, err = pcall(e.open)
+          if not ok then
+            local report = Global("geterrorhandler")
+            if report then report()(err) end
+          end
+        end
+      end)
+      hub.rows[i] = row
+    end
+    row._entry = entry
+    row._over = false
+    row.hl:Hide()
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", tray, "TOPLEFT", 6, -(30 + (i - 1) * HUB_ROW_H))
+    row:Show()
+  end
+  for i = #list + 1, #hub.rows do
+    hub.rows[i]._entry = nil
+    hub.rows[i]:Hide()
+  end
+  HubPaint()
+end
+
+-- Shows the flyout tray beside the minimap button (pinned when clicked, hover-watched when entered).
+local function HubOpenTray(pin)
+  local hub = Hub()
+  local tray = hub.tray
+  if not tray then return end
+  HubRebuild()
+  HubPositionTray()
+  if pin ~= nil then hub.pinned = pin and true or false end
+  hub.leaveDelay = 0
+  tray:Show()
+  if hub.pinned then
+    tray:SetScript("OnUpdate", nil)
+    if tray.RegisterEvent then pcall(tray.RegisterEvent, tray, "GLOBAL_MOUSE_DOWN") end
+  else
+    if tray.UnregisterEvent then pcall(tray.UnregisterEvent, tray, "GLOBAL_MOUSE_DOWN") end
+    tray:SetScript("OnUpdate", HubWatchUpdate)
+  end
+end
+
+-- Builds the single shared minimap button and flyout tray on first login.
+local function HubBuild()
+  local hub = Hub()
+  local minimap, ui = Global("Minimap"), Global("UIParent")
+  if hub.btn or not (CreateFrame and minimap and ui) then return end
+
+  local btn = CreateFrame("Button", nil, minimap)
+  btn:SetSize(31, 31)
+  btn:SetFrameStrata("MEDIUM")
+  btn:SetFrameLevel(8)
+  btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
+  local disk = btn:CreateTexture(nil, "BACKGROUND")
+  disk:SetSize(21, 21)
+  disk:SetPoint("CENTER")
+  if btn.CreateMaskTexture and disk.AddMaskTexture then
+    local okM, mask = pcall(btn.CreateMaskTexture, btn)
+    if okM and mask then
+      pcall(mask.SetTexture, mask, "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+      pcall(mask.SetAllPoints, mask, disk)
+      pcall(disk.AddMaskTexture, disk, mask)
+    end
+  end
+  btn.disk = disk
+  local ring = btn:CreateTexture(nil, "OVERLAY")
+  ring:SetSize(53, 53)
+  ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  ring:SetPoint("TOPLEFT")
+  btn.ring = ring
+  local emblem = btn:CreateFontString(nil, "ARTWORK")
+  emblem:SetPoint("CENTER", 0, 0)
+  emblem:SetText("G")
+  btn.emblem = emblem
+  btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  btn:RegisterForDrag("LeftButton")
+
+  btn:SetScript("OnEnter", function()
+    local h = Hub()
+    h.hoverBtn = true
+    h.leaveDelay = 0
+    if h.dragging then return end
+    if not (h.tray and h.tray:IsShown()) then
+      HubOpenTray(false)
+    else
+      HubPaint()
+    end
+  end)
+  btn:SetScript("OnLeave", function()
+    local h = Hub()
+    h.hoverBtn = false
+  end)
+  btn:SetScript("OnClick", function(_, mouse)
+    local h = Hub()
+    if mouse == "RightButton" then
+      Kit.SetHubShown(false)
+      local chat = Global("DEFAULT_CHAT_FRAME")
+      if chat and chat.AddMessage then
+        chat:AddMessage("|cffd9bf4d" .. HubL(LocKey("Grand Addons")) .. ":|r "
+          .. string.format(HubL(LocKey('Grand minimap button hidden. Re-enable "%s" in any Grand addon\'s settings.')), HubL(LocKey("Grand Minimap Button"))))
+      end
+      return
+    end
+    local list = HubSorted()
+    if #list == 1 and type(list[1].open) == "function" then
+      HubCloseTray()
+      local ok, err = pcall(list[1].open)
+      if not ok then
+        local report = Global("geterrorhandler")
+        if report then report()(err) end
+      end
+      return
+    end
+    if h.pinned and h.tray and h.tray:IsShown() then
+      HubCloseTray()
+    else
+      HubOpenTray(true)
+    end
+  end)
+  btn:SetScript("OnDragStart", function(self)
+    local h = Hub()
+    h.dragging = true
+    HubCloseTray()
+    self:SetScript("OnUpdate", HubDragUpdate)
+  end)
+  btn:SetScript("OnDragStop", function(self)
+    local h = Hub()
+    self:SetScript("OnUpdate", nil)
+    h.dragging = false
+    if SafeNum(h.dragAngle) then
+      Kit.SetHubAngle(h.dragAngle)
+      h.dragAngle = nil
+    end
+  end)
+  btn:SetScript("OnHide", function() HubCloseTray() end)
+  hub.btn = btn
+
+  local tray = CreateFrame("Frame", nil, ui)
+  tray:SetFrameStrata("FULLSCREEN_DIALOG")
+  tray:SetToplevel(true)
+  tray:EnableMouse(true)
+  tray:SetClampedToScreen(true)
+  tray:Hide()
+  local border = tray:CreateTexture(nil, "BACKGROUND", nil, -1)
+  border:SetPoint("TOPLEFT", -1, 1)
+  border:SetPoint("BOTTOMRIGHT", 1, -1)
+  tray.border = border
+  local bgTex = tray:CreateTexture(nil, "BACKGROUND")
+  bgTex:SetAllPoints()
+  tray.bg = bgTex
+  local header = tray:CreateFontString(nil, "OVERLAY")
+  header:SetPoint("TOPLEFT", 10, -8)
+  header:SetJustifyH("LEFT")
+  tray.header = header
+  local rule = tray:CreateTexture(nil, "ARTWORK")
+  rule:SetPoint("TOPLEFT", 8, -25)
+  rule:SetPoint("TOPRIGHT", -8, -25)
+  rule:SetHeight(1)
+  tray.rule = rule
+  local hint = tray:CreateFontString(nil, "OVERLAY")
+  hint:SetPoint("TOPLEFT", 10, -34)
+  hint:SetJustifyH("LEFT")
+  hint:SetWordWrap(true)
+  tray.hint = hint
+  tray:SetScript("OnEnter", function()
+    local h = Hub()
+    h.hoverTray = true
+    h.leaveDelay = 0
+  end)
+  tray:SetScript("OnLeave", function()
+    local h = Hub()
+    h.hoverTray = false
+  end)
+  tray:SetScript("OnEvent", function(_, event)
+    if event == "GLOBAL_MOUSE_DOWN" and Hub().pinned and not HubMouseOver() then
+      HubCloseTray()
+    end
+  end)
+  hub.tray = tray
+end
+
+-- Once at login: reconciles saved hub visibility and angle across all registered Grand addons and builds the hub.
+local function HubReconcile()
+  local hub = Hub()
+  if hub.ready then return end
+  hub.ready = true
+  local newest
+  local list = HubSorted()
+  for _, e in ipairs(list) do
+    if not hub.activeHost and e.host and type(e.host.CurrentLocale) == "function" then
+      local okL, code = pcall(e.host.CurrentLocale)
+      if okL and type(code) == "string" and code ~= "enUS" then hub.activeHost = e.host end
+    end
+    if type(e.store) == "function" then
+      local ok, store = pcall(e.store)
+      local s = ok and type(store) == "table" and store.grandHub
+      if type(s) == "table" and SafeNum(s.at) and type(s.show) == "boolean" and SafeNum(s.angle) then
+        if not newest or s.at > newest.at then newest = s end
+      end
+    end
+  end
+  if not hub.activeHost and list[1] then hub.activeHost = list[1].host end
+  if newest then
+    hub.state = Copy(newest)
+  else
+    hub.state = { show = true, angle = DEFAULT_HUB_ANGLE, at = 0 }
+  end
+  HubSaveState(hub.state.show, hub.state.angle)
+  HubBuild()
+  HubPlace()
+  HubRebuild()
+  if hub.btn then hub.btn:SetShown(hub.state.show) end
+  HubNotifyRefresh()
+end
+
+-- Registers a Grand addon with the shared minimap hub button and hover/click settings tray.
+-- id: short stable id ("compass", "navigator", "radar", "notifier", "creator").
+-- spec: { title = string|fn, order = number?, open = fn, store = fn?, refresh = fn? }
+function Kit.RegisterHub(id, spec)
+  if type(id) == "table" and spec == nil then spec = id; id = spec.id end
+  if type(id) ~= "string" or id == "" or type(spec) ~= "table" then return end
+  local hub = Hub()
+  local entry = {
+    id = id,
+    display = spec.title or id,
+    order = SafeNum(spec.order) or 50,
+    open = spec.open,
+    store = spec.store or (client and client.Store) or nil,
+    refresh = spec.refresh or (client and client.Refresh) or nil,
+    host = host,
+  }
+  hub.addons[id] = entry
+  if type(host.OnLocaleChange) == "function" and not hubLocaleHooked then
+    hubLocaleHooked = true
+    host.OnLocaleChange(function()
+      Hub().activeHost = host
+      HubRebuild()
+      HubPaint()
+    end)
+  end
+  if not hub.loginFrame and CreateFrame then
+    local f = CreateFrame("Frame")
+    hub.loginFrame = f
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function() HubReconcile() end)
+  end
+  if hub.ready then
+    if type(entry.store) == "function" and hub.state then
+      local ok, store = pcall(entry.store)
+      if ok and type(store) == "table" then store.grandHub = Copy(hub.state) end
+    end
+    HubRebuild()
+  end
+end
+
+-- True when the shared Grand minimap hub button is enabled.
+function Kit.HubShown()
+  local state = Hub().state
+  return state == nil or state.show ~= false
+end
+
+-- Shows or hides the shared Grand minimap hub button and syncs across all registered Grand addons.
+function Kit.SetHubShown(on)
+  if type(on) ~= "boolean" then return Kit.HubShown() end
+  local hub = Hub()
+  HubSaveState(on, hub.state and hub.state.angle or DEFAULT_HUB_ANGLE)
+  if not on then HubCloseTray() end
+  if hub.btn then hub.btn:SetShown(on) end
+  HubNotifyRefresh()
+  return on
+end
+
+-- Current rim angle (degrees, 0..359) of the shared Grand minimap hub button.
+function Kit.HubAngle()
+  local state = Hub().state
+  return state and SafeNum(state.angle) or DEFAULT_HUB_ANGLE
+end
+
+-- Sets the minimap hub button's rim angle (degrees) and syncs across all registered Grand addons.
+function Kit.SetHubAngle(angle)
+  local deg = SafeNum(angle)
+  if not deg then return Kit.HubAngle() end
+  local hub = Hub()
+  HubSaveState(Kit.HubShown(), deg)
+  HubPlace(hub.state.angle)
+  return hub.state.angle
+end
+
+-- Repaints the shared minimap hub (optional previewTheme overrides live preview when called by Creator Kit).
+function Kit.RefreshHub(previewTheme)
+  if previewTheme ~= nil then Link().preview = previewTheme or nil end
+  HubPaint()
+end
+
+-- Returns the shared minimap button and flyout tray frames (nil before login or without Minimap).
+function Kit.HubFrame()
+  local hub = Hub()
+  return hub.btn, hub.tray
+end
+
+-- Tooltip text for the shared "Grand Minimap Button" settings toggle, listing running Grand addons.
+function Kit.HubHelp()
+  local names = {}
+  for _, e in ipairs(HubSorted()) do names[#names + 1] = HubTitle(e) end
+  return L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."]
+    .. "\n\n" .. string.format(L["Running now: %s"], table.concat(names, ", "))
 end

@@ -567,4 +567,10 @@ L["Picking a theme in any Grand addon picks it in all of them. This switch is sh
 L["Running now: %s"] = "正在執行：%s"
 L["Match All Grand Addons"] = "所有 Grand 插件同主題"
 
+L["Grand Addons"] = "Grand 插件"
+L["Grand Minimap Button"] = "Grand 小地圖按鈕"
+L["Drag to move | Right-click to hide"] = "拖曳移動 | 右鍵隱藏"
+L["Grand minimap button hidden. Re-enable \"%s\" in any Grand addon's settings."] = "Grand 小地圖按鈕已隱藏。可在任一 Grand 插件的設定中重新啟用「%s」。"
+L["Shows one shared minimap button to open settings for every Grand addon. Hover to pick an addon, drag to move, or right-click it to hide. This switch is shared across all Grand addons."] = "顯示一個共用的小地圖按鈕，用來開啟所有 Grand 插件的設定。游標移上可選擇插件，拖曳可移動位置，或點右鍵隱藏。此開關在所有 Grand 插件間共用。"
+
 ns.RegisterLocale("zhTW", "繁體中文", L)
