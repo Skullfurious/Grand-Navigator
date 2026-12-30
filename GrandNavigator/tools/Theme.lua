@@ -1,4 +1,4 @@
--- The theme of the search box. The themes themselves are in ThemeKit.lua, which every Grand addon shares; new ones are made in Grand Creator Kit.
+-- Theme selection and shared Grand Minimap Hub registration. The themes themselves are in ThemeKit.lua, which every Grand addon shares; new ones are made in Grand Creator Kit.
 --   Theme.Names()      the list entries, in order (saved themes are "hud:<name>")
 --   Theme.Name()       the entry in use; Theme.Set(name) picks one (opts.findTheme)
 --   Theme.Label(name)  the name shown for an entry
@@ -20,8 +20,7 @@ end
 
 function Theme.Set(name)
   GN.DB().opts.findTheme = name ~= Theme.LIVE and name or nil
-  Theme.Palette() -- keeps a copy of a saved theme now, not when the box is first opened
-  if GN.Spotlight then GN.Spotlight.Skin() end
+  Theme.Palette() -- keeps a copy of a saved theme now
   Kit.Picked(name)
 end
 
@@ -37,7 +36,6 @@ Kit.Connect({
   Store = function() return GN.DB().opts end,
   Refresh = function()
     Theme.Palette()
-    if GN.Spotlight then GN.Spotlight.Skin() end
     if GN.Options.Page() then GN.Options.Page().Refresh() end
   end,
 })

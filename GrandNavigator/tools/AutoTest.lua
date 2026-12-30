@@ -3478,97 +3478,7 @@ local function find(t, query)
   return res
 end
 
-local function spot(t, query)
-  local res
-  GN.Spotlight.Search(query, function(r) res = r end)
-  t.wait(function() return res ~= nil end, 10)
-  return res
-end
-
-def("options", "find: names, kinds, rares, ammo and places", function(t)
-  local ranks = { [20] = 4, [21] = 0 }
-  local env = servicesEnv(t, function(def)
-    def.npcInfo[20] = { flags = 0, name = "Old Growler" }; def.npcs[20] = { [12] = { { 15, 15 } } }
-    def.npcInfo[21] = { flags = 0, name = "Young Growler" }; def.npcs[21] = { [12] = { { 25, 25 }, { 26, 26 } } }
-    def.npcInfo[22] = { flags = 128, name = "Fletch", sub = "Bow Merchant", fac = "A" }; def.npcs[22] = { [12] = { { 35, 35 } } }
-  end)
-  local lib = GN.Global("LibQuestieDB")
-  lib.Npc.rank = function(id) return ranks[id] or 0 end
-  lib.Npc.minLevel = function() return 10 end
-  lib.Npc.maxLevel = function() return 11 end
-  GN.Spotlight.Forget()
-  t.cleanup(function() GN.Spotlight.Forget() end)
-  local res = spot(t, "growler")
-  t.check(res and #res.rows == 2 and res.rows[1].name == "Old Growler", "creatures by part of a name, nearest first", res and #res.rows)
-  t.check(res and res.rows[1] and res.rows[1].detail == "level 10-11, rare", "level and rank are shown", res and res.rows[1] and res.rows[1].detail)
-  t.check(res and res.rows[2] and res.rows[2].spawns == 2, "spawn points are counted")
-  res = spot(t, "rare")
-  t.check(res and #res.rows == 1 and res.rows[1].name == "Old Growler", "rare lists rares only", res and #res.rows)
-  res = spot(t, "repair")
-  t.check(res and res.rows[1] and res.rows[1].name == "Smith Near", "a service word", res and res.rows[1] and res.rows[1].name)
-  for _, r in ipairs(res and res.rows or {}) do t.check(r.name ~= "Horde Smith", "no enemy-side service") end
-  res = spot(t, "ammo")
-  t.check(res and #res.rows == 1 and res.rows[1].name == "Fletch", "ammo vendors by title when there are no item records", res and #res.rows)
-  lib.Item.GetAllIds = function() return { 1, 2 } end
-  lib.Item.class = function(id) return id == 1 and 6 or 4 end
-  lib.Item.vendors = function(id) return id == 1 and { 2 } or { 8 } end
-  GN.Spotlight.Forget()
-  res = spot(t, "ammo")
-  local names = {}
-  for _, r in ipairs(res and res.rows or {}) do names[r.name] = true end
-  t.check(names["Smith Far"] and not names["Thrain"], "ammo vendors from the items they sell")
-  res = spot(t, "goldshire")
-  t.check(res and res.rows[1] and res.rows[1].place, "a town is found by name")
-  res = spot(t, "x")
-  t.check(res and #res.rows == 0, "one letter searches nothing")
-  t.check(env ~= nil, "environment")
-end)
-
-def("options", "find: the box opens, moves, picks and closes", function(t)
-  local S = GN.Spotlight
-  local went
-  local old = S.Go
-  S.Go = function(r) went = r return true end
-  t.cleanup(function() S.Go = old S.Close() end)
-  if not S.Open() then return end
-  S.results = { { name = "a", here = true, dist = 1 }, { name = "b", here = true, dist = 2 } }
-  S.selected = 1
-  S.Move(1)
-  t.check(S.selected == 2, "down moves", S.selected)
-  S.Move(1)
-  t.check(S.selected == 1, "and wraps", S.selected)
-  S.Move(-1)
-  t.check(S.Pick() and went and went.name == "b", "Enter routes to the selected row", went and went.name)
-  S.results = {}
-  t.check(S.Pick() == false, "nothing to pick")
-end)
-
-def("options", "find: Ctrl+Space is claimed once, only when free and not on a Mac", function(t)
-  local o = GN.DB().opts
-  local old = o.findKeySets
-  t.cleanup(function() o.findKeySets = old end)
-  local owner, bound = "", nil
-  swap(t, "InCombatLockdown", function() return false end)
-  swap(t, "GetCurrentBindingSet", function() return 1 end)
-  swap(t, "GetBindingKey", function() return nil end)
-  swap(t, "GetBindingAction", function() return owner end)
-  swap(t, "SetBinding", function(key) bound = key return true end)
-  swap(t, "SaveBindings", function() end)
-  local function claim(mac, taken)
-    o.findKeySets, bound, owner = nil, nil, taken
-    swap(t, "IsMacClient", function() return mac end)
-    GN.Spotlight.ClaimKey()
-    return bound
-  end
-  t.check(claim(false, "") == "CTRL-SPACE", "a free key is claimed", tostring(bound))
-  bound = nil
-  GN.Spotlight.ClaimKey()
-  t.check(bound == nil, "only once")
-  t.check(claim(false, "OTHER") == nil, "a taken key is left alone")
-  t.check(claim(true, "") == nil, "no default on a Mac")
-end)
-
-def("options", "find: themes follow the list and the compass", function(t)
+def("options", "theme: themes follow the list and the compass", function(t)
   local T = GN.SearchTheme
   local o = GN.DB().opts
   local old = o.findTheme
@@ -3582,6 +3492,10 @@ def("options", "find: themes follow the list and the compass", function(t)
   t.check(names[#names] == "hud:Mine", "the compass's saved themes are listed", names[#names])
   T.Set("hud:Mine")
   t.check(T.Palette().bg ~= nil, "a broken saved theme falls back to the faction colours")
+  local got
+  local fs = { SetFont = function(_, path, size, flags) got = { path, size, flags } return true end }
+  t.check(GN.LocFont(fs, "Fonts\\FRIZQT__.TTF", 12, "") == fs and got and got[2] == 12, "LocFont sets a font string")
+  t.check(GN.LocFont(nil, "Fonts\\FRIZQT__.TTF", 12) == nil, "LocFont ignores non-widgets")
 end)
 
 def("options", "corpse: a death in a dungeon leads back to its entrance", function(t)

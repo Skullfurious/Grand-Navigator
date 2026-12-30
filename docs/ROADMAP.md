@@ -9,10 +9,10 @@ The item being worked on is under "Next" in `AGENTS.md`. When it is done, record
 | 1 | Skirt opposing-faction territory (both factions) | In: flight master circles plus 6 cities and 7 towns (`Hazards.AREAS` in `Roads.lua`) | Test in game. Correct positions and sizes; add missed places |
 | 2 | Performance | About 9% fewer search steps on 32 offline routes | Stop searching for walk routes that cannot exist (see below) |
 | 3 | Trip arrival timer | Exists: distance and time left under the action bar, for routes and rides | Test in game and list what is wrong or missing |
-| 4 | Spotlight-style search | First version in: `/gn find` and a key binding (`tools/Spotlight.lua`) | Test in game against the real QuestieDB |
+| 4 | Spotlight-style search | Moved to the separate standalone addon `GrandSpotlight` (`Ctrl+Space`, `/gspot`), which routes through `GrandNavigatorAPI` | Maintained in `GrandSpotlight` |
 | 5 | Enemy monster avoidance | Not started | Level-aware soft cost from QuestieDB spawn data |
 
-Order: 1, 3 and 4 wait for the maintainer's tests in game, so 2 goes first. After the tests: fixes to 1, 3 and 4, then 5. Features 4 and 5 both read creature spawns from QuestieDB, so 4 builds what 5 needs.
+Order: 1 and 3 wait for the maintainer's tests in game, so 2 goes first. After the tests: fixes to 1 and 3, then 5. Feature 5 reads creature spawns from QuestieDB via `tools/QuestieData.lua`.
 
 ## Tried: where not to go
 
@@ -41,6 +41,6 @@ Walk-only searches with no possible route took 34 to 45% of search steps on 32 t
 
 ## To test in game (maintainer)
 
-- Features 1, 3 and 4 above, and Ctrl+Space for the search box.
+- Features 1 and 3 above.
 - Routes in the rebuilt Eastern Kingdoms, including the Stormwind gryphon master stairs.
 - Translated labels fit; Russian, Korean and Chinese letters show. Themes and "Match All Grand Addons".

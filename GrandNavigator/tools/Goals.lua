@@ -588,7 +588,6 @@ end)
 -- Key Bindings > AddOns > Grand Navigator (Bindings.xml calls GrandNavigator_Binding with one of these words).
 -- (the names are read by the client from globals, so they are written again after a change of language)
 local function nameBindings()
-  BINDING_NAME_GRANDNAVIGATOR_FIND = L["Grand Navigator: find (search box)"]
   BINDING_NAME_GRANDNAVIGATOR_STOP = L["Grand Navigator: stop the route"]
   BINDING_NAME_GRANDNAVIGATOR_PIN = L["Grand Navigator: route to the map pin"]
   BINDING_NAME_GRANDNAVIGATOR_CORPSE = L["Grand Navigator: route to your corpse"]
@@ -597,7 +596,7 @@ local function nameBindings()
 end
 nameBindings()
 GN.OnLocaleChange(nameBindings)
-Goals.BINDINGS = { find = "find", stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
+Goals.BINDINGS = { stop = "stop", pin = "go", corpse = "corpse", style = "style next" }
 function GrandNavigator_Binding(word)
   if word == "tracker" then
     GN.Cmd("tracker " .. (Goals.TrackerOn() and "off" or "on"))

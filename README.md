@@ -26,6 +26,7 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 - **Optional Companions:**
   - **Grand Radar** — Standalone Diablo-style vector map overlay that automatically renders Grand Navigator's active route and beacon.
   - **Grand Compass HUD** — Top-of-screen compass bar that ranks gathering nodes and aims along Grand Navigator's walking routes.
+  - **Grand Spotlight** — Standalone quick-search bar (`Ctrl+Space`, `/gspot`) for addon commands, settings, NPCs, quests, services, and places that routes through Grand Navigator when installed.
   - **OpenMap** — Draws Grand Navigator routes directly onto OpenMap's stitched world map.
   - **QuestieDB** (bundled with Questie) — Powers quest objective/turn-in routing and `/gn near` service lookups (repair, inn, flight, bank, auction, trainers, vendors).
 
@@ -58,7 +59,6 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 | `/gn way [zone] x y [title]` | Route to map coordinates (also `/way` when free) |
 | `/gn quest [on\|off\|source auto\|native\|questie]` | Follow the focused quest automatically |
 | `/gn near <kind> [word]` | Route to the nearest `repair`, `inn`, `flight`, `bank`, `auction`, `stable`, `battle`, `vendor`, `trainer`, or `spirit` |
-| `/gn find [words]` | Search NPCs, enemies, rares, services, ammo vendors and places, then route to one (Ctrl+Space; needs QuestieDB for NPCs) |
 | `/gn corpse [auto on\|off\|prep on\|off]` | Route to your corpse (auto on ghost release; `prep` pre-caches a loose path) |
 | `/gn trip [x y] [go] [all] [noflight] [norides]` | Plan or follow a multi-leg trip across rides and continents |
 | `/gn style [fastest\|balanced\|next]` | Switch between shortest-path and road/comfort-aware routing |

@@ -201,14 +201,14 @@ function Options.Build()
     "Grand Minimap Button", function() return GN.ThemeKit.HubHelp() end, 200)
   page:Check(panel, "Match All Grand Addons", cx, -546, function() return GN.ThemeKit.Linked() end, function(on) GN.ThemeKit.SetLinked(on) end,
     "Match All Grand Addons", function() return GN.ThemeKit.LinkHelp() end, 200)
-  UI.Label(panel, LocKey("Search Theme"), 284, -594, "GameFontNormal", 92)
+  UI.Label(panel, LocKey("Theme"), 284, -594, "GameFontNormal", 92)
   local themes = GN.SearchTheme
   page:List(panel, 380, -588, 160, function()
     local out = {}
     for i, name in ipairs(themes.Names()) do out[i] = { value = name, text = themes.Label(name) } end
     return out
   end, themes.Name, themes.Set, function() return themes.Label(themes.Name()) end,
-    "Search Theme", "Colors and font of the search box (Ctrl+Space or /gn find).")
+    LocKey("Theme"), LocKey("Colors for the shared Grand Minimap Button and theme syncing across Grand addons."))
 
   page:Button(panel, "Create Themes", 546, -588, 98, function() GN.ThemeKit.OpenCreator(themes.Name()) end, "Create Themes", function() return GN.ThemeKit.CreateHelp() end)
 
