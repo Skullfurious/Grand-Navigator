@@ -163,6 +163,24 @@ local function statusUpdate()
     end
   end
 end
+-- Applies the active ThemeKit palette, scanlines and corner ornaments to the route status strip.
+function Nav.ApplyTheme()
+  local f = statusFrame
+  if not f then return end
+  local Kit = GN.ThemeKit
+  local p = GN.SearchTheme and GN.SearchTheme.Palette and GN.SearchTheme.Palette()
+  if not (Kit and p) then return end
+  local bg = p.bg or { 0.08, 0.08, 0.10 }
+  local edge = p.edge or p.accent or { 1.00, 0.82, 0.00 }
+  if f.bg then f.bg:SetColorTexture(bg[1], bg[2], bg[3], math.max(0.75, p.alpha or 0.88)) end
+  if f.border then f.border:SetColorTexture(edge[1], edge[2], edge[3], 0.85) end
+  if f.text and GN.LocFont then
+    GN.LocFont(f.text, p.font, 11, p.outline == false and "" or "OUTLINE")
+  end
+  Kit.ApplyScanlines(f, p, { inset = 1, height = 18, layer = "BACKGROUND", sublevel = 1 })
+  Kit.ApplyCornerOrnaments(f, p, { size = 6, thickness = 1, inset = 2, alpha = 0.85 })
+end
+
 function Nav.Status(state, text, seconds)
   status.state, status.text = state, text
   if state == "calc" then status.t0 = GetTime() else status.untilT = GetTime() + (seconds or 5) end
@@ -171,7 +189,10 @@ function Nav.Status(state, text, seconds)
     f:SetSize(260, 18)
     f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -40)
     f:SetFrameStrata("HIGH")
-    f.bg = f:CreateTexture(nil, "BACKGROUND")
+    f.border = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+    f.border:SetPoint("TOPLEFT", -1, 1); f.border:SetPoint("BOTTOMRIGHT", 1, -1)
+    f.border:SetColorTexture(1, 0.82, 0, 0.85)
+    f.bg = f:CreateTexture(nil, "BACKGROUND", nil, 0)
     f.bg:SetAllPoints()
     f.bg:SetColorTexture(0, 0, 0, 0.6)
     f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -179,6 +200,7 @@ function Nav.Status(state, text, seconds)
     f:Hide()
     f:SetScript("OnUpdate", statusUpdate)
     statusFrame = f
+    Nav.ApplyTheme()
     -- a hidden frame gets no OnUpdate: a second always-shown driver wakes it
     local d = CreateFrame("Frame")
     d:SetScript("OnUpdate", statusUpdate)

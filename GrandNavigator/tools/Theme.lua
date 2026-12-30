@@ -18,9 +18,16 @@ function Theme.Name()
   return type(name) == "string" and name or Theme.LIVE
 end
 
+-- Refreshes Grand Navigator's themed HUD panels (status strip, action bar, progress line).
+local function paintFrames()
+  if GN.Nav and GN.Nav.ApplyTheme then GN.Nav.ApplyTheme() end
+  if GN.Bar and GN.Bar.ApplyTheme then GN.Bar.ApplyTheme() end
+end
+
 function Theme.Set(name)
   GN.DB().opts.findTheme = name ~= Theme.LIVE and name or nil
   Theme.Palette() -- keeps a copy of a saved theme now
+  paintFrames()
   Kit.Picked(name)
 end
 
@@ -36,6 +43,7 @@ Kit.Connect({
   Store = function() return GN.DB().opts end,
   Refresh = function()
     Theme.Palette()
+    paintFrames()
     if GN.Options.Page() then GN.Options.Page().Refresh() end
   end,
 })

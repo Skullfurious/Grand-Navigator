@@ -144,6 +144,29 @@ function Bar.Layout()
     end
   end
   frame:SetSize(rowW + 4, -y + BH + 3)
+  Bar.ApplyTheme()
+end
+
+-- Applies the active ThemeKit palette, scanlines and corner ornaments to the action bar and progress strip.
+function Bar.ApplyTheme()
+  local Kit = GN.ThemeKit
+  local p = GN.SearchTheme and GN.SearchTheme.Palette and GN.SearchTheme.Palette()
+  if not (Kit and p) then return end
+  local bg = p.bg or { 0.08, 0.08, 0.10 }
+  local edge = p.edge or p.accent or { 1.00, 0.82, 0.00 }
+  if frame then
+    if frame.border then frame.border:SetColorTexture(edge[1], edge[2], edge[3], 0.85) end
+    if frame.bg then frame.bg:SetColorTexture(bg[1], bg[2], bg[3], math.max(0.75, p.alpha or 0.88)) end
+    Kit.ApplyScanlines(frame, p, { inset = 1, layer = "BACKGROUND", sublevel = 1 })
+    Kit.ApplyCornerOrnaments(frame, p, { size = 8, thickness = 1.5, inset = 3, alpha = 0.85 })
+  end
+  local pr = Bar.progress
+  if pr then
+    if pr.border then pr.border:SetColorTexture(edge[1], edge[2], edge[3], 0.85) end
+    if pr.bg then pr.bg:SetColorTexture(bg[1], bg[2], bg[3], math.max(0.75, p.alpha or 0.88)) end
+    Kit.ApplyScanlines(pr, p, { inset = 1, height = 18, layer = "BACKGROUND", sublevel = 1 })
+    Kit.ApplyCornerOrnaments(pr, p, { size = 6, thickness = 1, inset = 2, alpha = 0.85 })
+  end
 end
 
 local function savePos()
@@ -167,8 +190,11 @@ local function buildProgress()
   local f = CreateFrame("Frame", "GrandNavigatorProgress", UIParent)
   f:SetSize(300, 18)
   f:SetFrameStrata("HIGH")
-  f.bg = f:CreateTexture(nil, "BACKGROUND")
-  f.bg:SetAllPoints(); f.bg:SetTexture(WHITE); f.bg:SetVertexColor(0, 0, 0, 0.6)
+  f.border = f:CreateTexture(nil, "BACKGROUND", nil, -1)
+  f.border:SetPoint("TOPLEFT", -1, 1); f.border:SetPoint("BOTTOMRIGHT", 1, -1)
+  f.border:SetColorTexture(1, 0.82, 0, 0.85)
+  f.bg = f:CreateTexture(nil, "BACKGROUND", nil, 0)
+  f.bg:SetAllPoints(); f.bg:SetColorTexture(0, 0, 0, 0.6)
   f.fill = f:CreateTexture(nil, "BORDER")
   f.fill:SetPoint("TOPLEFT"); f.fill:SetPoint("BOTTOMLEFT"); f.fill:SetWidth(1)
   f.fill:SetTexture(WHITE); f.fill:SetVertexColor(0.2, 0.45, 0.8, 0.55)
@@ -176,6 +202,7 @@ local function buildProgress()
   f.text:SetPoint("LEFT", 5, 0); f.text:SetPoint("RIGHT", -5, 0); f.text:SetJustifyH("LEFT")
   f:Hide()
   Bar.progress = f
+  Bar.ApplyTheme()
   return f
 end
 
@@ -210,8 +237,12 @@ function Bar.Build()
   frame:ClearAllPoints()
   if pos and pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0) else frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 6, -6) end
 
-  local bg = frame:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints(); bg:SetTexture(WHITE); bg:SetVertexColor(0, 0, 0, 0.35)
+  local border = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
+  border:SetPoint("TOPLEFT", -1, 1); border:SetPoint("BOTTOMRIGHT", 1, -1); border:SetColorTexture(1, 0.82, 0, 0.85)
+  frame.border = border
+  local bg = frame:CreateTexture(nil, "BACKGROUND", nil, 0)
+  bg:SetAllPoints(); bg:SetColorTexture(0, 0, 0, 0.35)
+  frame.bg = bg
 
   local grip = CreateFrame("Button", nil, frame)
   grip:SetSize(26, 22)

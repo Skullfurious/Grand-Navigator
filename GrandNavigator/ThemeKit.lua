@@ -10,9 +10,14 @@
 --   marker*, icon*, edge*                 the accent unless given
 --   alpha*                                opacity of the background, 0 to 1
 --   flat*                                 true: no shadow or outline on text
+--   scanlines*                            false: turn off horizontal scanlines (default true)
+--   scanlineAlpha*                        scanline opacity, 0 to 1 (default 0.28)
+--   scanlineSpacing*                      pixels between scanlines, 2 to 16 (default 4)
+--   scanlineColor*                        { r, g, b } scanline tint (nil: auto dark/light from bg)
+--   cornerOrnaments*                      false: hide corner bracket ornaments (default true)
 --   fontName*, fontPath*                  the font
 --   compass*                              Grand Compass HUD settings that differ from what the colors give
---   radar*                                Grand Radar colors that differ from what the colors give
+--   radar*                                Grand Radar overrides (colors, plus optional scanlines = false)
 --
 -- A theme is chosen by id: a built-in name, or "hud:<name>" for a saved one. Kit.LIVE stands for whatever Grand
 -- Compass HUD shows while that is no theme (Daylight, or a look changed by hand); it is never offered in a list.
@@ -49,11 +54,27 @@ local function Same(a, b)
   return true
 end
 
+-- Returns v when it is a readable finite number, otherwise nil.
+local function SafeNum(v)
+  local isSecret = Global("issecretvalue")
+  if type(isSecret) == "function" then
+    local ok, secret = pcall(isSecret, v)
+    if ok and secret then return nil end
+  end
+  if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end
+  return nil
+end
+
 -- { r, g, b } from a saved color, or nil when it is not one.
 local function Color(c)
-  if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" then
+  if type(c) == "table" and SafeNum(c[1]) and SafeNum(c[2]) and SafeNum(c[3]) then
     return { c[1], c[2], c[3] }
   end
+end
+
+local function Clamp(v, lo, hi)
+  if v < lo then return lo elseif v > hi then return hi end
+  return v
 end
 
 -- Built-in themes ----------------------------------------------------------------------------------------
@@ -224,11 +245,51 @@ end
 
 -- Colors for drawing -----------------------------------------------------------------------------------------
 
+-- Default visual parameters for shared scanlines and corner bracket ornaments.
+Kit.SCANLINE_DEFAULTS = {
+  enabled = true,
+  alpha = 0.28,
+  spacing = 4,
+  color = { 0, 0, 0 },
+  lightColor = { 0.3, 0.3, 0.3 },
+}
+Kit.CORNER_DEFAULTS = {
+  enabled = true,
+  alpha = 0.85,
+  size = 10,
+  thickness = 1.5,
+  inset = 4,
+}
+
+-- Readable text: colors are pushed toward white or black until they stand out from the background enough.
+local function Chan(v) if v <= 0.03928 then return v / 12.92 end return ((v + 0.055) / 1.055) ^ 2.4 end
+function Kit.Luminance(c) return 0.2126 * Chan(c[1]) + 0.7152 * Chan(c[2]) + 0.0722 * Chan(c[3]) end
+
+-- Default scanline tint for a background color: pure black on dark backgrounds, softer grey on light ones.
+function Kit.ScanlineDefaultColor(bg)
+  local base = Color(bg)
+  local src = (base and Kit.Luminance(base) > 0.4) and Kit.SCANLINE_DEFAULTS.lightColor or Kit.SCANLINE_DEFAULTS.color
+  return { src[1], src[2], src[3] }
+end
+
 -- What an addon needs to draw a theme: bg, accent, text, north, marker, icon, edge (nil: the accent), font
--- (nil: the game's), alpha (nil: the addon's own), outline (false: flat text) and radar.
+-- (nil: the game's), alpha (nil: the addon's own), outline (false: flat text), scanlines, scanlineAlpha,
+-- scanlineSpacing, scanlineColor, cornerOrnaments, radarScanlines and radar.
 function Kit.Flat(t)
-  return { bg = t.bg, accent = t.accent, text = t.text, north = t.north, xp = t.xp, marker = t.marker, icon = t.icon, edge = t.edge,
-    font = type(t.fontPath) == "string" and t.fontPath ~= "" and t.fontPath or nil, alpha = t.alpha, outline = not t.flat, radar = t.radar }
+  local alpha = SafeNum(t.scanlineAlpha)
+  local spacing = SafeNum(t.scanlineSpacing)
+  local radarOn = not (type(t.radar) == "table" and t.radar.scanlines == false)
+  return {
+    bg = t.bg, accent = t.accent, text = t.text, north = t.north, xp = t.xp, marker = t.marker, icon = t.icon, edge = t.edge,
+    font = type(t.fontPath) == "string" and t.fontPath ~= "" and t.fontPath or nil, alpha = t.alpha, outline = not t.flat,
+    scanlines = t.scanlines ~= false,
+    scanlineAlpha = alpha and Clamp(alpha, 0, 1) or Kit.SCANLINE_DEFAULTS.alpha,
+    scanlineSpacing = spacing and math.floor(Clamp(spacing, 2, 16) + 0.5) or Kit.SCANLINE_DEFAULTS.spacing,
+    scanlineColor = Color(t.scanlineColor) or Kit.ScanlineDefaultColor(t.bg),
+    cornerOrnaments = t.cornerOrnaments ~= false,
+    radarScanlines = radarOn,
+    radar = t.radar,
+  }
 end
 
 local function mix(a, b, f) return { a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f } end
@@ -254,9 +315,6 @@ function Kit.RadarColors(p)
   return out
 end
 
--- Readable text: colors are pushed toward white or black until they stand out from the background enough.
-local function Chan(v) if v <= 0.03928 then return v / 12.92 end return ((v + 0.055) / 1.055) ^ 2.4 end
-function Kit.Luminance(c) return 0.2126 * Chan(c[1]) + 0.7152 * Chan(c[2]) + 0.0722 * Chan(c[3]) end
 local function Contrast(a, b)
   local x, y = Kit.Luminance(a), Kit.Luminance(b)
   if x < y then x, y = y, x end
@@ -287,6 +345,207 @@ function Kit.TipColors(s)
     rest = Readable(fade(mix(s.xpColor, { 1, 1, 1 }, 0.25), 1), bg, 4.5),
   }
 end
+
+-- Shared scanlines and corner ornaments -----------------------------------------------------------------------
+-- Procedural solid-color textures reused on each frame so every addon gets consistent scanlines and corner
+-- brackets with zero media-file dependencies and zero allocations on theme switch or frame resize.
+
+local MAX_SCANLINES_DEFAULT = 240
+local scanState = setmetatable({}, { __mode = "k" })
+local cornerState = setmetatable({}, { __mode = "k" })
+
+-- Shows or hides a texture safely even on minimal frame stubs lacking SetShown.
+local function SetTexShown(tex, on)
+  if type(tex.SetShown) == "function" then tex:SetShown(on and true or false)
+  elseif on then if type(tex.Show) == "function" then tex:Show() end
+  else if type(tex.Hide) == "function" then tex:Hide() end end
+end
+
+-- Positions and paints pooled horizontal scanline textures on frame for height h (zero allocations on reuse).
+local function LayoutScanlines(frame, st, h)
+  st.lastH = h
+  local lines = st.lines
+  local avail = h - st.insetY * 2
+  if not st.enabled or st.alpha <= 0 or avail < 1 then
+    for i = 1, #lines do SetTexShown(lines[i], false) end
+    st.shown = 0
+    return
+  end
+  local sp = st.spacing
+  local maxN = st.maxLines
+  local count = math.floor(avail / sp)
+  if count < 1 and avail >= st.thickness then count = 1 end
+  if count > maxN then
+    sp = avail / maxN
+    count = maxN
+  end
+  local r, g, b, a = st.r, st.g, st.b, st.alpha
+  local ix, iy, th = st.insetX, st.insetY, st.thickness
+  for i = 1, count do
+    local tex = lines[i]
+    if not tex then
+      local ok, created = pcall(frame.CreateTexture, frame, nil, st.layer, nil, st.sublevel)
+      if not (ok and type(created) == "table") then break end
+      tex = created
+      lines[i] = tex
+    end
+    local y = -(iy + (i - 1) * sp)
+    if type(tex.ClearAllPoints) == "function" then tex:ClearAllPoints() end
+    if type(tex.SetPoint) == "function" then
+      tex:SetPoint("TOPLEFT", frame, "TOPLEFT", ix, y)
+      tex:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -ix, y)
+    end
+    if type(tex.SetHeight) == "function" then tex:SetHeight(th) end
+    if type(tex.SetColorTexture) == "function" then tex:SetColorTexture(r, g, b, a) end
+    SetTexShown(tex, true)
+  end
+  for i = count + 1, #lines do SetTexShown(lines[i], false) end
+  st.shown = math.min(count, #lines)
+end
+
+-- Draws or updates horizontal scanlines on frame from a flat palette (see Kit.Palette / Kit.Flat).
+-- opts (optional): enabled, alpha, alphaScale, spacing, color, thickness, inset, insetX, insetY, height,
+-- layer, sublevel, maxLines, autoResize (default true). Reuses child textures across switches and resizes.
+function Kit.ApplyScanlines(frame, palette, opts)
+  if type(frame) ~= "table" or type(frame.CreateTexture) ~= "function" then return nil end
+  local p = type(palette) == "table" and palette or nil
+  local o = type(opts) == "table" and opts or nil
+
+  local st = scanState[frame]
+  if not st then
+    st = { lines = {}, lastH = -1, shown = 0, hooked = false }
+    scanState[frame] = st
+  end
+
+  local enabled
+  if o and type(o.enabled) == "boolean" then
+    enabled = o.enabled
+  elseif p and type(p.scanlines) == "boolean" then
+    enabled = p.scanlines
+  else
+    enabled = Kit.SCANLINE_DEFAULTS.enabled
+  end
+
+  local baseAlpha = (o and SafeNum(o.alpha)) or (p and SafeNum(p.scanlineAlpha)) or Kit.SCANLINE_DEFAULTS.alpha
+  local scale = (o and SafeNum(o.alphaScale)) or 1
+  local alpha = Clamp(baseAlpha * math.max(0, scale), 0, 1)
+
+  local spacing = (o and SafeNum(o.spacing)) or (p and SafeNum(p.scanlineSpacing)) or Kit.SCANLINE_DEFAULTS.spacing
+  spacing = Clamp(spacing, 2, 16)
+
+  local col = (o and Color(o.color)) or (p and Color(p.scanlineColor)) or Kit.ScanlineDefaultColor(p and p.bg)
+  local inset = (o and SafeNum(o.inset)) or 1
+  st.enabled = enabled
+  st.r, st.g, st.b, st.alpha = col[1], col[2], col[3], alpha
+  st.spacing = spacing
+  st.thickness = math.max(0.5, (o and SafeNum(o.thickness)) or 1)
+  st.insetX = math.max(0, (o and SafeNum(o.insetX)) or inset)
+  st.insetY = math.max(0, (o and SafeNum(o.insetY)) or inset)
+  st.layer = (o and type(o.layer) == "string" and o.layer) or st.layer or "BACKGROUND"
+  st.sublevel = (o and SafeNum(o.sublevel)) or st.sublevel or 1
+  st.maxLines = math.max(1, math.floor((o and SafeNum(o.maxLines)) or MAX_SCANLINES_DEFAULT))
+
+  local h = o and SafeNum(o.height)
+  if not h and type(frame.GetHeight) == "function" then
+    local ok, fh = pcall(frame.GetHeight, frame)
+    h = ok and SafeNum(fh) or 0
+  end
+  LayoutScanlines(frame, st, h or 0)
+
+  if not st.hooked and (not o or o.autoResize ~= false) and type(frame.HookScript) == "function" then
+    st.hooked = true
+    pcall(frame.HookScript, frame, "OnSizeChanged", function(self)
+      local s = scanState[self]
+      if not s then return end
+      local ok, fh = pcall(self.GetHeight, self)
+      local nh = ok and SafeNum(fh) or 0
+      if math.abs(nh - s.lastH) >= 1 then LayoutScanlines(self, s, nh) end
+    end)
+  end
+  return st
+end
+
+local CORNER_POINTS = {
+  { "TOPLEFT", 1, -1 },
+  { "TOPRIGHT", -1, -1 },
+  { "BOTTOMLEFT", 1, 1 },
+  { "BOTTOMRIGHT", -1, 1 },
+}
+
+-- Draws or updates L-shaped corner bracket ornaments on frame from a flat palette (see Kit.Palette / Kit.Flat).
+-- opts (optional): enabled, color, alpha (default 0.85), size (default 10), thickness (default 1.5),
+-- inset (default 4), layer (default "OVERLAY"), sublevel (default 2). Reuses its 8 child textures cleanly.
+function Kit.ApplyCornerOrnaments(frame, palette, opts)
+  if type(frame) ~= "table" or type(frame.CreateTexture) ~= "function" then return nil end
+  local p = type(palette) == "table" and palette or nil
+  local o = type(opts) == "table" and opts or nil
+
+  local st = cornerState[frame]
+  if not st then
+    st = { textures = {}, shown = false }
+    cornerState[frame] = st
+  end
+
+  local enabled
+  if o and type(o.enabled) == "boolean" then
+    enabled = o.enabled
+  elseif p and type(p.cornerOrnaments) == "boolean" then
+    enabled = p.cornerOrnaments
+  else
+    enabled = Kit.CORNER_DEFAULTS.enabled
+  end
+
+  local col = (o and Color(o.color)) or (p and (Color(p.accent) or Color(p.edge))) or { 1.00, 0.82, 0.00 }
+  local alpha = Clamp((o and SafeNum(o.alpha)) or Kit.CORNER_DEFAULTS.alpha, 0, 1)
+  local size = math.max(2, (o and SafeNum(o.size)) or Kit.CORNER_DEFAULTS.size)
+  local thickness = math.max(0.5, (o and SafeNum(o.thickness)) or Kit.CORNER_DEFAULTS.thickness)
+  local inset = math.max(0, (o and SafeNum(o.inset)) or Kit.CORNER_DEFAULTS.inset)
+  local layer = (o and type(o.layer) == "string" and o.layer) or "OVERLAY"
+  local sublevel = (o and SafeNum(o.sublevel)) or 2
+
+  local textures = st.textures
+  local idx = 0
+  for _, spec in ipairs(CORNER_POINTS) do
+    local point, sx, sy = spec[1], spec[2] * inset, spec[3] * inset
+    for arm = 1, 2 do
+      idx = idx + 1
+      local tex = textures[idx]
+      if not tex then
+        local ok, created = pcall(frame.CreateTexture, frame, nil, layer, nil, sublevel)
+        if not (ok and type(created) == "table") then return st end
+        tex = created
+        textures[idx] = tex
+      end
+      if type(tex.ClearAllPoints) == "function" then tex:ClearAllPoints() end
+      if type(tex.SetPoint) == "function" then tex:SetPoint(point, frame, point, sx, sy) end
+      if type(tex.SetSize) == "function" then
+        if arm == 1 then tex:SetSize(size, thickness) else tex:SetSize(thickness, size) end
+      end
+      if type(tex.SetColorTexture) == "function" then tex:SetColorTexture(col[1], col[2], col[3], alpha) end
+      if type(tex.SetAlpha) == "function" then tex:SetAlpha(1) end
+      SetTexShown(tex, enabled)
+    end
+  end
+  st.shown = enabled
+  return st
+end
+
+-- Sets the animation alpha multiplier (0..1) on a frame's corner ornaments without allocating.
+function Kit.SetCornerOrnamentsAlpha(frame, mult)
+  if type(frame) ~= "table" then return end
+  local st = cornerState[frame]
+  local a = SafeNum(mult)
+  if not (st and st.shown and a) then return end
+  a = Clamp(a, 0, 1)
+  local textures = st.textures
+  for i = 1, #textures do
+    if type(textures[i].SetAlpha) == "function" then textures[i]:SetAlpha(a) end
+  end
+end
+
+-- Returns the scanline or corner-ornament state table for a frame (nil until applied).
+function Kit.ScanlinesState(frame) return type(frame) == "table" and scanState[frame] or nil end
+function Kit.CornerOrnamentsState(frame) return type(frame) == "table" and cornerState[frame] or nil end
 
 -- Saved themes and choosing ------------------------------------------------------------------------------------
 
@@ -380,9 +639,17 @@ function Kit.CompassLook()
   local bg = Color(db.bgMode == "solid" and db.bgSolid or db.bgCenter) or Color(db.bgSolid)
   local accent, text = Color(db.cardinalColor), Color(db.textColor)
   if not (bg and accent and text) then return nil end
-  return { bg = bg, accent = accent, text = text, north = Color(db.northColor) or Kit.Faction().north, xp = Color(db.xpColor), marker = Color(db.markerColor),
+  return {
+    bg = bg, accent = accent, text = text, north = Color(db.northColor) or Kit.Faction().north, xp = Color(db.xpColor), marker = Color(db.markerColor),
     icon = Color(db.mk_color), edge = Color(db.edgeColor), font = type(db.fontPath) == "string" and db.fontPath ~= "" and db.fontPath or nil,
-    outline = true }
+    outline = true,
+    scanlines = db.scanlines ~= false,
+    scanlineAlpha = Kit.SCANLINE_DEFAULTS.alpha,
+    scanlineSpacing = Kit.SCANLINE_DEFAULTS.spacing,
+    scanlineColor = Kit.ScanlineDefaultColor(bg),
+    cornerOrnaments = Kit.CORNER_DEFAULTS.enabled,
+    radarScanlines = true,
+  }
 end
 
 -- The flat theme to draw with for an id: the one being previewed, else the picked one, else your faction's.
@@ -635,17 +902,6 @@ local function Hub()
     link.hub = { addons = {}, rows = {}, leaveDelay = 0 }
   end
   return link.hub
-end
-
--- Returns v when it is a readable finite number, otherwise nil.
-local function SafeNum(v)
-  local isSecret = Global("issecretvalue")
-  if type(isSecret) == "function" then
-    local ok, secret = pcall(isSecret, v)
-    if ok and secret then return nil end
-  end
-  if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end
-  return nil
 end
 
 -- The locale host currently driving hub labels and fonts.
@@ -939,7 +1195,10 @@ HubPaint = function()
     local bodyH = count * HUB_ROW_H
     tray.hint:ClearAllPoints()
     tray.hint:SetPoint("TOPLEFT", tray, "TOPLEFT", 10, -(topH + bodyH + 6))
-    tray:SetSize(width, topH + bodyH + hintH + 14)
+    local trayH = topH + bodyH + hintH + 14
+    tray:SetSize(width, trayH)
+    Kit.ApplyScanlines(tray, p, { inset = 1, height = trayH, layer = "BACKGROUND", sublevel = 1 })
+    Kit.ApplyCornerOrnaments(tray, p, { size = 8, thickness = 1.5, inset = 3, alpha = 0.80 })
   end
 end
 

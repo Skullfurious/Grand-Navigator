@@ -3928,7 +3928,11 @@ def("options", "options page: it is registered in the client's settings, every c
       "ThemeKit hub API answers rubbish without an error", tostring(bad))
     t.check(pcall(GN.ThemeKit.RegisterDebug, bad, bad) and pcall(GN.ThemeKit.RunDebug, bad),
       "ThemeKit debug API answers rubbish without an error", tostring(bad))
+    t.check(pcall(GN.ThemeKit.ApplyScanlines, bad, bad, bad) and pcall(GN.ThemeKit.ApplyCornerOrnaments, bad, bad, bad)
+      and pcall(GN.ThemeKit.SetCornerOrnamentsAlpha, bad, bad),
+      "ThemeKit scanlines and ornaments API answers rubbish without an error", tostring(bad))
   end
+  t.check(pcall(GN.Nav.ApplyTheme) and pcall(GN.Bar.ApplyTheme), "Nav.ApplyTheme and Bar.ApplyTheme run without error")
   t.check(SLASH_GRANDNAVIGATOR1 == "/gn" and SLASH_GRANDNAVIGATOR2 == "/grandnavigator" and SLASH_GRANDDEBUG1 == "/gdebug",
     "standardized slash commands (/gn, /grandnavigator, /gdebug) are registered")
   t.check(pcall(GN.ThemeKit.SetHubAngle, 0 / 0) and pcall(GN.ThemeKit.SetHubAngle, math.huge), "SetHubAngle refuses NaN and Inf")
