@@ -14,7 +14,7 @@
 --   scanlineAlpha*                        scanline opacity, 0 to 1 (default 0.28)
 --   scanlineSpacing*                      pixels between scanlines, 2 to 16 (default 4)
 --   scanlineScroll*                       false: stop horizontal scanlines from scrolling (default true)
---   scanlineSpeed*                        downward scanline scroll speed in px/s, 2 to 60 (default 8)
+--   scanlineSpeed*                        downward scanline scroll speed in px/s, 0.5 to 20 (default 2)
 --   scanlineColor*                        { r, g, b } scanline tint (nil: auto dark/light from bg)
 --   cornerOrnaments*                      false: hide corner bracket ornaments (default true)
 --   fontName*, fontPath*                  the font
@@ -248,12 +248,14 @@ end
 -- Colors for drawing -----------------------------------------------------------------------------------------
 
 -- Default visual parameters for shared scanlines and corner bracket ornaments.
+Kit.SCANLINE_MIN_SPEED = 0.5
+Kit.SCANLINE_MAX_SPEED = 20
 Kit.SCANLINE_DEFAULTS = {
   enabled = true,
   alpha = 0.28,
   spacing = 4,
   scroll = true,
-  speed = 8,
+  speed = 2,
   color = { 0, 0, 0 },
   lightColor = { 0.3, 0.3, 0.3 },
 }
@@ -291,7 +293,7 @@ function Kit.Flat(t)
     scanlineAlpha = alpha and Clamp(alpha, 0, 1) or Kit.SCANLINE_DEFAULTS.alpha,
     scanlineSpacing = spacing and math.floor(Clamp(spacing, 2, 16) + 0.5) or Kit.SCANLINE_DEFAULTS.spacing,
     scanlineScroll = t.scanlineScroll ~= false,
-    scanlineSpeed = speed and Clamp(speed, 2, 60) or Kit.SCANLINE_DEFAULTS.speed,
+    scanlineSpeed = speed and Clamp(speed, Kit.SCANLINE_MIN_SPEED, Kit.SCANLINE_MAX_SPEED) or Kit.SCANLINE_DEFAULTS.speed,
     scanlineColor = Color(t.scanlineColor) or Kit.ScanlineDefaultColor(t.bg),
     cornerOrnaments = t.cornerOrnaments ~= false,
     radarScanlines = radarOn,
@@ -378,32 +380,72 @@ local function SetTexShown(tex, on)
   else if type(tex.Hide) == "function" then tex:Hide() end end
 end
 
+-- Size of one physical screen pixel in frame's local UI units (falls back to 1 / effectiveScale).
+local function PixelUnit(frame)
+  local fs = 1
+  if type(frame) == "table" and type(frame.GetEffectiveScale) == "function" then
+    local ok, s = pcall(frame.GetEffectiveScale, frame)
+    if ok and type(s) == "number" and s > 0 and s == s and s < math.huge then fs = s end
+  end
+  local phys = Global("GetPhysicalScreenSize")
+  local uiParent = Global("UIParent")
+  if type(phys) == "function" and type(uiParent) == "table"
+    and type(uiParent.GetHeight) == "function" and type(uiParent.GetEffectiveScale) == "function" then
+    local okP, _, physH = pcall(phys)
+    local okH, ph = pcall(uiParent.GetHeight, uiParent)
+    local okU, us = pcall(uiParent.GetEffectiveScale, uiParent)
+    if okP and okH and okU and type(physH) == "number" and physH > 0
+      and type(ph) == "number" and ph > 0 and type(us) == "number" and us > 0 then
+      local u = (ph / physH) * (us / fs)
+      if u > 0 and u == u and u < math.huge then return u end
+    end
+  end
+  return 1 / fs
+end
+
+-- Rounds UI-unit value v to the nearest physical screen pixel multiple (u = UI units per physical pixel).
+local function SnapPx(v, u)
+  if not u or u <= 0 then return v end
+  return math.floor(v / u + 0.5) * u
+end
+
+-- Enables WoW pixel-grid snapping on a texture when the client provides those methods.
+local function EnablePixelSnap(tex)
+  if type(tex.SetSnapToPixelGrid) == "function" then pcall(tex.SetSnapToPixelGrid, tex, true) end
+  if type(tex.SetTexelSnappingBias) == "function" then pcall(tex.SetTexelSnappingBias, tex, 0) end
+end
+
 -- Shared scanline drift registry inside GrandThemeLink (one unnamed OnUpdate frame across all Grand addons).
 local function DriftStore()
   local link = Link()
   local d = link.scanDrift
   if type(d) ~= "table" then
-    d = { list = {}, idx = {}, frame = nil, running = false }
+    d = { list = {}, idx = {}, frame = nil, running = false, clock = 0 }
     link.scanDrift = d
   else
     if type(d.list) ~= "table" then d.list = {} end
     if type(d.idx) ~= "table" then d.idx = {} end
+    if type(d.clock) ~= "number" then d.clock = 0 end
   end
   return d
 end
 
--- Shifts pooled scanlines on frame by st.phase within [insetY, height - insetY] (zero allocations).
+-- Shifts pooled scanlines on frame by physical-pixel-snapped st.phase within [insetY, height - insetY] (zero allocations).
 local function PositionScanlines(frame, st)
   local lines = st.lines
   local count = st.count
   local ix, iy = st.insetX, st.insetY
-  local sp, phase, maxOff = st.effSpacing, st.phase, st.maxOffset
+  local u = st.pxUnit or 1
+  local baseY = st.baseY or iy
+  local sp, maxOff = st.effSpacing, st.maxOffset
+  local phasePx = math.floor((st.phase or 0) / u + 1e-6) * u
+  st.lastSnappedPhase = phasePx
   local shown = 0
   for i = 1, count do
     local tex = lines[i]
     if tex then
-      local off = iy + (i - 1) * sp + phase
-      if off >= iy and off <= maxOff then
+      local off = SnapPx(baseY + (i - 1) * sp + phasePx, u)
+      if off >= iy - 1e-6 and off <= maxOff + 1e-6 then
         local y = -off
         if type(tex.SetPoint) == "function" then
           tex:SetPoint("TOPLEFT", frame, "TOPLEFT", ix, y)
@@ -418,6 +460,8 @@ local function PositionScanlines(frame, st)
   end
   st.shown = shown
 end
+
+local LayoutScanlines -- forward declaration for scale-change re-snap inside DriftOnUpdate
 
 -- Per-frame downward drift tick for all active visible scrolling scanline frames (zero allocations).
 local function DriftOnUpdate(_, dt)
@@ -436,6 +480,7 @@ local function DriftOnUpdate(_, dt)
   local step = SafeNum(dt)
   if not step or step <= 0 then return end
   if step > 0.1 then step = 0.1 end
+  d.clock = (d.clock or 0) + step
   for i = 1, n do
     local st = list[i]
     local f = st.frame
@@ -446,9 +491,21 @@ local function DriftOnUpdate(_, dt)
         if ok then vis = v and true or false end
       end
       if vis then
+        st.pxCheckAcc = (st.pxCheckAcc or 0) + step
+        if st.pxCheckAcc >= 2.0 then
+          st.pxCheckAcc = 0
+          local newU = PixelUnit(f)
+          if math.abs(newU - (st.pxUnit or 1)) > 1e-4 then
+            LayoutScanlines(f, st, st.lastH)
+          end
+        end
         local sp = st.effSpacing
         st.phase = (st.phase + step * st.speed) % sp
-        PositionScanlines(f, st)
+        local u = st.pxUnit or 1
+        local snapped = math.floor(st.phase / u + 1e-6) * u
+        if snapped ~= st.lastSnappedPhase then
+          PositionScanlines(f, st)
+        end
       end
     end
   end
@@ -506,7 +563,7 @@ end
 local function SyncScanDrift(p)
   if type(p) ~= "table" then return end
   local scroll = p.scanlineScroll ~= false
-  local speed = Clamp(SafeNum(p.scanlineSpeed) or Kit.SCANLINE_DEFAULTS.speed, 2, 60)
+  local speed = Clamp(SafeNum(p.scanlineSpeed) or Kit.SCANLINE_DEFAULTS.speed, Kit.SCANLINE_MIN_SPEED, Kit.SCANLINE_MAX_SPEED)
   for frame, st in pairs(scanState) do
     local wantScroll = st.fixedScroll ~= nil and st.fixedScroll or scroll
     local wantSpeed = st.fixedSpeed ~= nil and st.fixedSpeed or speed
@@ -515,6 +572,7 @@ local function SyncScanDrift(p)
       st.speed = wantSpeed
       if not wantScroll then
         st.phase = 0
+        st.lastSnappedPhase = nil
         DriftUnregister(frame)
         if st.enabled and st.alpha > 0 and st.count > 0 then
           PositionScanlines(frame, st)
@@ -527,28 +585,36 @@ local function SyncScanDrift(p)
 end
 
 -- Positions and paints pooled horizontal scanline textures on frame for height h (zero allocations on reuse).
-local function LayoutScanlines(frame, st, h)
+LayoutScanlines = function(frame, st, h)
   st.lastH = h
   local lines = st.lines
+  local u = PixelUnit(frame)
+  st.pxUnit = u
+  st.pxCheckAcc = 0
+  local th = math.max(u, SnapPx(st.thickness, u))
+  st.effThickness = th
+  local baseY = math.ceil(st.insetY / u - 1e-6) * u
+  st.baseY = baseY
+  local maxOffset = h - st.insetY - th
   local avail = h - st.insetY * 2
-  if not st.enabled or st.alpha <= 0 or avail < 1 then
+  if not st.enabled or st.alpha <= 0 or avail < th or baseY > maxOffset + 1e-6 then
     for i = 1, #lines do SetTexShown(lines[i], false) end
     st.count = 0
     st.shown = 0
     st.phase = 0
+    st.lastSnappedPhase = nil
     DriftUnregister(frame)
     return
   end
-  local sp = st.spacing
+  local sp = math.max(th + u, SnapPx(st.spacing, u))
   local maxN = st.maxLines
   local count = math.floor(avail / sp)
-  if count < 1 and avail >= st.thickness then count = 1 end
+  if count < 1 then count = 1 end
   if count > maxN then
-    sp = avail / maxN
-    count = maxN
+    sp = math.ceil((avail / maxN) / u) * u
+    count = math.min(maxN, math.max(1, math.floor(avail / sp)))
   end
   local r, g, b, a = st.r, st.g, st.b, st.alpha
-  local th = st.thickness
   for i = 1, count do
     local tex = lines[i]
     if not tex then
@@ -557,6 +623,7 @@ local function LayoutScanlines(frame, st, h)
       tex = created
       lines[i] = tex
     end
+    EnablePixelSnap(tex)
     if type(tex.ClearAllPoints) == "function" then tex:ClearAllPoints() end
     if type(tex.SetHeight) == "function" then tex:SetHeight(th) end
     if type(tex.SetColorTexture) == "function" then tex:SetColorTexture(r, g, b, a) end
@@ -564,9 +631,20 @@ local function LayoutScanlines(frame, st, h)
   for i = count + 1, #lines do SetTexShown(lines[i], false) end
   st.count = math.min(count, #lines)
   st.effSpacing = sp
-  st.maxOffset = h - st.insetY - th
-  st.phase = st.scroll and ((st.phase or 0) % sp) or 0
+  st.maxOffset = maxOffset
+  if st.scroll then
+    if st.phase == nil then
+      local d = Link().scanDrift
+      st.phase = (((d and d.clock) or 0) * st.speed) % sp
+    else
+      st.phase = st.phase % sp
+    end
+  else
+    st.phase = 0
+  end
+  st.lastSnappedPhase = nil
   PositionScanlines(frame, st)
+  if type(st.onLayout) == "function" then pcall(st.onLayout, frame, st) end
   if st.scroll and st.count > 0 then
     DriftRegister(frame, st)
   else
@@ -576,7 +654,7 @@ end
 
 -- Draws or updates horizontal scanlines on frame from a flat palette (see Kit.Palette / Kit.Flat).
 -- opts (optional): enabled, alpha, alphaScale, spacing, scroll, speed, color, thickness, inset, insetX, insetY,
--- height, layer, sublevel, maxLines, autoResize (default true). Reuses child textures across switches and resizes.
+-- height, layer, sublevel, maxLines, autoResize (default true), onLayout. Reuses child textures across switches and resizes.
 function Kit.ApplyScanlines(frame, palette, opts)
   if type(frame) ~= "table" or type(frame.CreateTexture) ~= "function" then return nil end
   local p = type(palette) == "table" and palette or nil
@@ -584,7 +662,7 @@ function Kit.ApplyScanlines(frame, palette, opts)
 
   local st = scanState[frame]
   if not st then
-    st = { frame = frame, lines = {}, lastH = -1, count = 0, shown = 0, phase = 0, effSpacing = 4, maxOffset = 0, hooked = false }
+    st = { frame = frame, lines = {}, lastH = -1, count = 0, shown = 0, phase = nil, effSpacing = 4, maxOffset = 0, pxUnit = 1, hooked = false }
     scanState[frame] = st
   end
 
@@ -620,11 +698,11 @@ function Kit.ApplyScanlines(frame, palette, opts)
   local optSpeed = o and SafeNum(o.speed) or nil
   local speed
   if optSpeed then
-    speed = Clamp(optSpeed, 2, 60)
+    speed = Clamp(optSpeed, Kit.SCANLINE_MIN_SPEED, Kit.SCANLINE_MAX_SPEED)
     st.fixedSpeed = speed
   else
     st.fixedSpeed = nil
-    speed = Clamp((p and SafeNum(p.scanlineSpeed)) or Kit.SCANLINE_DEFAULTS.speed, 2, 60)
+    speed = Clamp((p and SafeNum(p.scanlineSpeed)) or Kit.SCANLINE_DEFAULTS.speed, Kit.SCANLINE_MIN_SPEED, Kit.SCANLINE_MAX_SPEED)
   end
 
   local col = (o and Color(o.color)) or (p and Color(p.scanlineColor)) or Kit.ScanlineDefaultColor(p and p.bg)
@@ -641,6 +719,7 @@ function Kit.ApplyScanlines(frame, palette, opts)
   st.layer = (o and type(o.layer) == "string" and o.layer) or st.layer or "BACKGROUND"
   st.sublevel = (o and SafeNum(o.sublevel)) or st.sublevel or 1
   st.maxLines = math.max(1, math.floor((o and SafeNum(o.maxLines)) or MAX_SCANLINES_DEFAULT))
+  if o and type(o.onLayout) == "function" then st.onLayout = o.onLayout end
 
   local h = o and SafeNum(o.height)
   if not h and type(frame.GetHeight) == "function" then
