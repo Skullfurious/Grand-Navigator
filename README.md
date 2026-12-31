@@ -4,29 +4,32 @@
 
 **Exact navmesh pathfinding, multi-leg travel planning, and active waypoint guidance for World of Warcraft Forever (`1.60.1 / 1.60.2`, Interface `16001`).**
 
-Grand Navigator plans walkable routes over a precomputed navigation mesh across **Eastern Kingdoms**, **Kalimdor**, and **Zephras Isle**, draws them on the minimap, World Map, and OpenMap, guides you with a 3D direction arrow and an on-screen active beacon, and exposes a clean Lua API (`GrandNavigatorAPI`) for companion addons such as **Grand Radar** and **Grand Compass HUD**.
+Grand Navigator plans walkable routes over a precomputed navigation mesh across **Eastern Kingdoms**, **Kalimdor**, and **Zephras Isle**, draws them on the minimap, World Map, and OpenMap, guides you with a 3D direction arrow and an on-screen active beacon, and exposes a Lua API (`GrandNavigatorAPI`) for companion addons such as **Grand Compass HUD**, **Grand Radar**, and **Grand Spotlight**.
 
 ---
 
 ## Highlights
 
 - **Walkable Navmesh Routing** — Every waypoint lies on walkable ground, handling multi-floor cities, ramps, bridges, and spiral staircases cleanly.
-- **Full World Coverage** — Precomputed meshes for Eastern Kingdoms (`GrandNavigator_Data_EK`), Kalimdor (`GrandNavigator_Data_KA`), and Zephras Isle (`GrandNavigator_Data_ZI`), with instant reachability checks and precomputed shortcuts (`GrandNavigator_Data_Gates`) for cross-continent walks.
-- **Roads, Comfort & Lifts** — `Balanced` routing favors painted roads, avoids steep climbs when a gentler path exists, and rides lifts (Undercity, Thunder Bluff, Great Lift, Freewind Post, Gnomeregan, Searing Gorge) when faster than walking around.
+- **Full World Coverage** — Precomputed meshes for Eastern Kingdoms (`GrandNavigator_Data_EK`), Kalimdor (`GrandNavigator_Data_KA`), and Zephras Isle (`GrandNavigator_Data_ZI`), with instant reachability checks and rebuilt long-route shortcuts (`GrandNavigator_Data_Gates`, 31,648 tile legs) for cross-continent walks.
+- **Tightened Balanced Hill-Avoidance, Roads & Lifts** — `Balanced` routing favors painted roads, penalizes steep uphill climbs (above 32° and 50° grades) using true 3D uphill cost and rebuilt shortcut data, and rides lifts (Undercity, Thunder Bluff, Great Lift, Freewind Post, Gnomeregan, Searing Gorge) when faster than walking around.
 - **Multi-Leg Trip Planner** — Compares walking against discovered flight paths, boats, zeppelins, the Deeprun Tram, portals, Hearthstone, Astral Recall, and class teleports, accounting for timetables and expected waits.
-- **Fast Long-Range Start & Corpse Pre-Caching** — Long routes draw their opening stretch in a fraction of a second while the remainder streams in frame-sliced (capped at ≤ 2.5 ms/frame via the Frame Guard). Optional background corpse pre-caching keeps a loose return path warm so ghost routes switch almost instantly.
-- **Active Beacon & 3D Arrow** — 1.60.2-safe on-screen marker (`/gn beacon`) a chevron on a ring around the middle of the screen that follows the drawn route, paired with a customizable 48-frame 3D arrow.
-- **Clean UX & Silent Mode** — `/gn` opens Options directly, a FlareUI-compatible minimap button provides one-click access to Options and the Quick Menu, and Silent Mode (`/gn silent on`) silences routine chat output.
+- **Fast Long-Range Start & Corpse Route Priority** — Long routes draw their opening stretch in a fraction of a second while the remainder streams in frame-sliced (capped at ≤ 2.5 ms/frame via the Frame Guard). Releasing spirit routes to your corpse even when a map pin or waypoint was active (resuming that waypoint after reviving), ignores re-emitted map pin events while you are a ghost, and refines pre-cached loose corpse paths to full walkable routes.
+- **Active Beacon, Crisp 3D Arrow & Smart Arrival** — 1.60.2-safe on-screen chevron beacon (`/gn beacon`), full-resolution 1024×1024 lossless RLE TGA 48-frame 3D arrows, 10 yd default arrival distance with direct-distance checks (clearing cleanly even while planning or when a route snaps slightly off-mesh), and automatic clearing when talking to the target NPC.
+- **Themes, Shared Hub & Suite Integration** — `/gn` (or `/grandnavigator`) opens Options directly, paired with the shared **Grand Minimap Button** hub, Silent Mode (`/gn silent on`), `/gdebug` (`/gdebug nav`), theme-controlled scanlines (with scrolling/speed) and corner ornaments on the status strip, action bar, and progress bar, live `[Setting]` toggles for **Grand Spotlight**, and weather box registration for **Grand Creator Kit** ambient weather.
+- **Standalone Companion Splits** — Party Portrait Arrows now live in **Grand Compass HUD**, and the Spotlight search bar now lives in standalone **Grand Spotlight** (routing through `GrandNavigatorAPI` when Grand Navigator is installed).
 
 ---
 
 ## Requirements & Companion Addons
 
 - **Required:** World of Warcraft Forever client `1.60.1 / 1.60.2` (Interface `16001`).
-- **Optional Companions:**
+- **Optional Companions (all six Grand addons work standalone):**
+  - **Grand Compass HUD** — Rotating compass bar with party portrait arrows that ranks gathering nodes and aims along Grand Navigator's steered routes (`GrandNavigatorAPI.Aim()`).
+  - **Grand Creator Kit** — Theme studio for custom colors, scanlines, corner ornaments, live previews, and optional zone-aware ambient weather.
+  - **Grand Notifier** — Real-time combat, whisper, auction, mail, group, and character alerts with a swipeable tray and movable bell.
   - **Grand Radar** — Standalone Diablo-style vector map overlay that automatically renders Grand Navigator's active route and beacon.
-  - **Grand Compass HUD** — Top-of-screen compass bar that ranks gathering nodes and aims along Grand Navigator's walking routes.
-  - **Grand Spotlight** — Standalone quick-search bar (`Ctrl+Space`, `/gspot`) for addon commands, settings, NPCs, quests, services, and places that routes through Grand Navigator when installed.
+  - **Grand Spotlight** — Standalone quick-search bar (`Ctrl+Space`, `/gspot`) for slash commands, addon settings, live `[Setting]` and `[CVar]` toggles, NPCs, quests, services, and places that routes through Grand Navigator when installed.
   - **OpenMap** — Draws Grand Navigator routes directly onto OpenMap's stitched world map.
   - **QuestieDB** (bundled with Questie) — Powers quest objective/turn-in routing and `/gn near` service lookups (repair, inn, flight, bank, auction, trainers, vendors).
 
@@ -48,12 +51,12 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 ## Quick Start & Commands
 
 - **Set a World Map pin** (or OpenMap pin) to route immediately; clear the pin or run `/gn stop` to end it.
-- **Open Settings:** type `/gn` (or `/grandnavigator`), left-click the **Minimap Button**, or open `Esc > Options > AddOns > Grand Navigator`.
-- **Quick Menu:** right-click the **Minimap Button** (works inside FlareUI's minimap drawer) or right-click the direction arrow.
+- **Open Settings:** type `/gn` (or `/grandnavigator`), use the shared **Grand Minimap Button**, or open `Esc > Options > AddOns > Grand Navigator`.
+- **Quick Menu:** right-click the direction arrow or run `/gn menu`.
 
 | Command | Action |
 |---|---|
-| `/gn` or `/gn options` | Open the Grand Navigator Options page |
+| `/gn` or `/grandnavigator` or `/gn options` | Open the Grand Navigator Options page |
 | `/gn menu` | Open the Quick Menu at the cursor |
 | `/gn stop` | Stop the active route |
 | `/gn way [zone] x y [title]` | Route to map coordinates (also `/way` when free) |
@@ -89,6 +92,7 @@ if not (GNAPI and GNAPI.version == 1) then return end
 -- rev 2: Trip, CanWalk, Current, Go, Stop, On, ToWorld, ToMap
 -- rev 3: SetArrowColor, GetArrowColor, ResetArrowColors
 -- rev 4: OverlayRoutes, OverlayLook, BeaconTarget
+-- rev 5: Go accepts optional title/label, arrive, npcId, and npcName fields
 if (GNAPI.revision or 1) < 2 then return end
 if not GNAPI.HasData(0) then return end -- 0 = Eastern Kingdoms, 1 = Kalimdor
 ```
@@ -138,9 +142,9 @@ local job = GrandNavigatorAPI.Route(
 ### Active Route, Steering & Tracking
 
 - `GrandNavigatorAPI.Current()` — Returns a snapshot of the active route (`destination`, `state`, `points`, `full`, `left`, `map`, `partial`, `score`, `trip`), or `nil`.
-- `GrandNavigatorAPI.Aim([id])` — Lightweight steering vector (`east`, `north`, `dist`, `left`, `off`, `point`) for the active route or a tracked route.
+- `GrandNavigatorAPI.Aim([id])` — Steered, floor-aware direction vector (`east`, `north`, `dist`, `left`, `off`, `point`) for the active route (matching Grand Navigator's arrow) or a tracked route.
 - `GrandNavigatorAPI.Track(id, to, opts)` / `GrandNavigatorAPI.Untrack(id)` — Maintain an auto-updating route independent of the user's primary destination.
-- `GrandNavigatorAPI.Go(to)` / `GrandNavigatorAPI.Stop()` — Start or cancel the active route in response to a user action.
+- `GrandNavigatorAPI.Go(to)` / `GrandNavigatorAPI.Stop()` — Start or cancel the active route in response to a user action. `Go` accepts optional `title`/`label`, `arrive`, `npcId`, and `npcName` fields (rev 5) for custom arrival distance and automatic clearing when talking to the target NPC.
 
 ### Events
 
