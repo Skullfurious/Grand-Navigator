@@ -1,6 +1,6 @@
 Grand Navigator changelog
 
-Unreleased
+1.2.1 (2026-12-30)
 
 Added
 - Shared Settings & Weather Registration: registered Grand Navigator's key boolean toggles in `GrandThemeLink.settings` (with live language updates) so addons like Grand Spotlight can search and toggle them safely, and registered `GrandNavigatorBar`, `GrandNavigatorStatus`, and `GrandNavigatorProgress` bounding boxes in `GrandThemeLink.weather` for ambient weather interactions.
