@@ -1,6 +1,6 @@
 Grand Navigator changelog
 
-Unreleased
+1.2.3 (2027-01-01)
 
 Changed
 - Pins on nine surveyed spiral towers prefer the upper deck. Supplied heights and nearby stationary NPC anchors take priority.
