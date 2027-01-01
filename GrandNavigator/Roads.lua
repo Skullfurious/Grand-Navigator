@@ -286,3 +286,87 @@ function Hazards.LegPenalty(hz, tile, g1, g2, str)
   end
   return 0
 end
+
+-- Visible creature positions are optional. Keep only unit tokens between searches.
+local plates = {}
+Hazards.liveCosts = setmetatable({}, { __mode = "k" })
+-- Queue one check after a new nameplate appears, even when several arrive together.
+GN.On("NAME_PLATE_UNIT_ADDED", function(_, unit)
+  if GN.Env.secret(unit) or type(unit) ~= "string" then return end
+  plates[unit] = true
+  Hazards.pending = true
+end)
+-- A token may be reused for another unit after its plate disappears.
+GN.On("NAME_PLATE_UNIT_REMOVED", function(_, unit)
+  if not GN.Env.secret(unit) and type(unit) == "string" then plates[unit] = nil end
+end)
+-- Zone changes invalidate the previous map's tokens.
+GN.On("PLAYER_LEAVING_WORLD", function() plates = {}; Hazards.pending = nil end)
+
+-- Ignore unavailable and protected unit properties.
+local function readUnit(fn, unit)
+  if not fn then return nil end
+  local ok, v = pcall(fn, unit)
+  if ok and not GN.Env.secret(v) then return v end
+end
+
+-- Freeze one local risk field for all stages of a search. Positions are accepted only
+-- when the player's own coordinates establish the axis order on this map.
+function Hazards.Snapshot(map, px, py, goal)
+  if not Hazards.On() or GN.Restricted() or GN.IsGhost() then return end
+  local pos, enemy = GN.Global("UnitPosition"), GN.Global("UnitIsEnemy")
+  if not pos or not enemy then return end
+  local ok, a, b, _, m = pcall(pos, "player")
+  if not ok or not GN.GoodXY(a, b) or not GN.Finite(m) or m ~= map then return end
+  local normal = (a - px)^2 + (b - py)^2 <= 16
+  local reversed = (b - px)^2 + (a - py)^2 <= 16
+  if normal == reversed then return end
+  local player, dead, level = GN.Global("UnitIsPlayer"), GN.Global("UnitIsDeadOrGhost"), GN.Global("UnitLevel")
+  local pl = readUnit(level, "player")
+  local cells
+  -- A hostile creature influences only cells within its estimated aggro radius.
+  local function add(unit)
+    local valid, hostile = pcall(enemy, "player", unit)
+    if not valid or GN.Env.secret(hostile) or not hostile then return end
+    if readUnit(player, unit) ~= false or readUnit(dead, unit) ~= false then return end
+    local found, x, y, _, world = pcall(pos, unit)
+    if not found or not GN.GoodXY(x, y) or not GN.Finite(world) or world ~= map then return end
+    if reversed then x, y = y, x end
+    if (x - px)^2 + (y - py)^2 > 120^2 or (x - goal.x)^2 + (y - goal.y)^2 < 8^2 then return end
+    local lv = readUnit(level, unit)
+    local delta = GN.Finite(lv) and GN.Finite(pl) and pl > 0 and (lv < 0 and 8 or lv - pl) or 0
+    local r = math.max(6, math.min(30, 20 + delta))
+    local h = { x, y, r*r }
+    cells = cells or {}
+    for i = floor((x-r)/32), floor((x+r)/32) do
+      for j = floor((y-r)/32), floor((y+r)/32) do
+        local key = i * 65536 + j
+        local list = cells[key] or {}
+        cells[key], list[#list+1] = list, h
+      end
+    end
+  end
+  add("target")
+  local n = 0
+  for unit in pairs(plates) do
+    add(unit)
+    n = n + 1
+    if n >= 40 then break end
+  end
+  if not cells then return end
+  local token = {}
+  -- Overlapping packs use the strongest cost, never an impassable wall.
+  Hazards.liveCosts[token] = function(x, y)
+    local list = cells[floor(x/32)*65536 + floor(y/32)]
+    if not list then return 1 end
+    local best = 1
+    for i = 1, #list do
+      local h = list[i]
+      local dx, dy = x-h[1], y-h[2]
+      local f = 5 - 4*(dx*dx + dy*dy)/h[3]
+      if f > best then best = f end
+    end
+    return best
+  end
+  return token
+end

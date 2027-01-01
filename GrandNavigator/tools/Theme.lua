@@ -147,7 +147,7 @@ local function registerSettings()
     },
     {
       id = "navigator.avoidEnemy",
-      label = L["Avoid Enemy Towns"],
+      label = L["Avoid Enemies"],
       get = function() return GN.Hazards ~= nil and GN.Hazards.On() or false end,
       set = function(v) if GN.Hazards then GN.Hazards.SetOn(v and true or false) end; refreshOptions() end,
       combatSafe = true,

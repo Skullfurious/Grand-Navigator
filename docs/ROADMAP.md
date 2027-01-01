@@ -10,9 +10,9 @@ The item being worked on is under "Next" in `AGENTS.md`. When it is done, record
 | 2 | Performance | About 9% fewer search steps on 32 offline routes; "no walk route exists" label check tested offline across all continents and parked (no-go: 0.3% step saving on 50-route benchmark once made sound) | Decide next performance lead (e.g., finer ~130 yd patch graph for detour corridors, or tuning `firstLimit` / corridor handoff) or move to feature 5 after in-game tests of 1 and 3 |
 | 3 | Trip arrival timer | Exists: distance and time left under the action bar, for routes and rides | Test in game and list what is wrong or missing |
 | 4 | Spotlight-style search | Moved to the separate standalone addon `GrandSpotlight` (`Ctrl+Space`, `/gspot`), which routes through `GrandNavigatorAPI` | Maintained in `GrandSpotlight` |
-| 5 | Enemy monster avoidance | Not started | Level-aware soft cost from QuestieDB spawn data |
+| 5 | Enemy monster avoidance | Live avoidance implemented | Level-aware cost from readable enemy positions. QuestieDB spawn coverage remains open |
 
-Order: 1 and 3 wait for the maintainer's tests in game, so 2 goes first. After the tests: fixes to 1 and 3, then 5. Feature 5 reads creature spawns from QuestieDB via `tools/QuestieData.lua`.
+Order: 1 and 3 wait for the maintainer's tests in game, so 2 goes first. After the tests: fixes to 1 and 3, then 5. A future extension could read creature spawns from QuestieDB via `tools/QuestieData.lua`.
 
 ## Tried: where not to go
 

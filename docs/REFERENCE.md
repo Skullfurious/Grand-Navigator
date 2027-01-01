@@ -30,7 +30,7 @@ Every slash command, saved variable, saved option, tunable constant and error me
 | `options` | Opens this addon's page in the game's Options (under AddOns) — also triggered by typing `/gn` with no arguments: the arrow, beacon, trips, the frame guard and the tools. |
 | `menu` | The short right-click menu at the cursor (also: right-click the minimap button or the arrow): arrow and silent mode toggles, the options page, reports and tests. |
 | `silent [on\|off]` | Silences routine chat output from Grand Navigator (saved; explicit interactive commands like `/gn help` and `/gn silent` still reply). |
-| `avoid [on\|off]` | Softly routes around opposing-faction towns and guard hubs (on by default; saved as `avoidEnemies = false` when off). |
+| `avoid [on\|off]` | Prefers routes around opposing-faction towns and visible hostile NPCs with readable positions (on by default; saved as `avoidEnemies = false` when off). |
 
 ### Test and debug
 
@@ -87,7 +87,7 @@ A setting equal to its default is removed from the file.
 | `minimapMenu`, `minimapAngle` | the options page, minimap button | `false` when the minimap button is hidden; saved angle in radians around the minimap rim after dragging. |
 | `language` | the options page | The language of the addon's own texts as a locale code (`frFR`); absent follows the client. `GrandNavigatorAPI` answers in English whatever is chosen. |
 | `silent` | `/gn silent`, the options page, the menu | `true` when routine chat output is silenced. |
-| `avoidEnemies` | `/gn avoid`, the options page | `false` when opposing-faction town avoidance is turned off (on by default). |
+| `avoidEnemies` | `/gn avoid`, the options page | `false` when town and creature avoidance is turned off (on by default). |
 | `barMenu` | the action bar | Set once when the bar was hidden because its tools moved into the menu. |
 | `findTheme` | the options page | Theme picked for Grand Navigator and the shared Grand Minimap Button (`opts.findTheme`; key kept for compatibility with existing saved settings); absent follows what Grand Compass HUD shows. `opts.themeLink` holds the switch that keeps all Grand addons on one theme, `opts.themeCache` a copy of a picked saved theme, and `opts.grandHub` the shared Grand minimap hub button state (shown flag, rim angle and timestamp). |
 | `entrance` | corpse route | `GrandNavigatorDB.entrance`: the last spot outside before an instance, the way back after dying in it. |

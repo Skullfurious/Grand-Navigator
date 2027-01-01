@@ -126,7 +126,7 @@ local function plan(from, to, opts)
   GN.perfTotal = (GN.perfTotal or 0) + 1 -- #perf stops moving once the list is full; the tests count searches with this
   res.map, res.floorKnown, res.floorGuess = map, floorKnown, floorGuess
   res.fromPt, res.toPt = f, t
-  if res.ok and opts.audit ~= false then res.audit = GN.Audit.Path(map, res.points, 1) end
+  if res.ok and opts.audit ~= false and not res.audit then res.audit = GN.Audit.Path(map, res.points, 1) end
   if opts.log ~= false then logResult(from, to, opts, res) end
   return res
 end

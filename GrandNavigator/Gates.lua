@@ -227,7 +227,7 @@ local function routeWith(map, from, to, opts, plan)
   local base = {
     noCoarse = true, steepUp = opts and opts.steepUp, limit = opts and opts.limit, cliffs = opts and opts.cliffs,
     noWater = opts and opts.noWater, swim = opts and opts.swim, faction = opts and opts.faction,
-    avoidEnemies = opts and opts.avoidEnemies, hold = opts and opts.hold,
+    live = opts and opts.live, avoidEnemies = opts and opts.avoidEnemies, hold = opts and opts.hold,
     style = opts and opts.style, comfort = opts and opts.comfort, roads = opts and opts.roads, strictSteep = opts and opts.strictSteep,
   }
   local function o(over)
@@ -241,7 +241,7 @@ local function routeWith(map, from, to, opts, plan)
     for _, t in ipairs(extra) do set[t] = true end
     return set
   end
-  local first = S.Find(map, from, { x = g1[1], y = g1[2] }, o({ toPolys = { ends(g1, plan.startTile) }, limit = 20000, allow = ring(plan.startTile, { g1[3], g1[4] }) }))
+  local first = S.Find(map, from, { x = g1[1], y = g1[2] }, o({ fromPolys = opts and opts.fromPolys, toPolys = { ends(g1, plan.startTile) }, limit = 20000, allow = ring(plan.startTile, { g1[3], g1[4] }) }))
   if not first.ok then return nil, "first_leg" end
   local pts, length, len3d, climbs, exp = {}, 0, 0, first.climbs or 0, first.expansions or 0
   for _, p in ipairs(first.points) do pts[#pts + 1] = p end
@@ -274,7 +274,7 @@ local function routeWith(map, from, to, opts, plan)
     res.left = sqrt((e.x - to.x) ^ 2 + (e.y - to.y) ^ 2)
     return res
   end
-  local last = S.Find(map, { x = gn[1], y = gn[2] }, to, o({ fromPolys = { ends(gn, plan.goalTile) }, limit = 20000, allow = ring(plan.goalTile, { gn[3], gn[4] }) }))
+  local last = S.Find(map, { x = gn[1], y = gn[2] }, to, o({ toPolys = opts and opts.toPolys, fromPolys = { ends(gn, plan.goalTile) }, limit = 20000, allow = ring(plan.goalTile, { gn[3], gn[4] }) }))
   if not last.ok then return nil, "last_leg" end
   for _, p in ipairs(last.points) do pts[#pts + 1] = p end
   length, len3d = length + last.length, len3d + (last.length3d or last.length)
@@ -283,6 +283,7 @@ local function routeWith(map, from, to, opts, plan)
   -- plus a ring) and keep a window's new path where it is clearly shorter. Windows holding a drop are left alone.
   local allow = Gates.Corridor(plan, 1)
   local function dist(p, q) return sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) end
+  local verified
   local mode = opts and opts.refine or Gates.REFINE
   if mode == "borders" then
     -- Only the stretch round each gate is searched again (BORDER_YD of route either side of it, to the next route point): a precomputed leg is a searched
@@ -338,6 +339,53 @@ local function routeWith(map, from, to, opts, plan)
         end
       end
     end
+    -- One bad height transition can spoil dozens of subsequent samples. Repair the
+    -- whole run once, working backwards so earlier point indices remain valid.
+    verified = au and (au.off == 0 and au or GN.Audit.Path(map, pts))
+    if verified and verified.off > 0 then
+      local segs = verified.segments
+      local k = #segs
+      while k > 0 do
+        local b = segs[k].i + 1
+        if segs[k].off > 0 then
+          while k > 1 and segs[k-1].i + 1 == segs[k].i and segs[k-1].off > 0 do k = k - 1 end
+          local a = segs[k].i
+          local old, old3, plain = 0, 0, not pts[a].kind
+          for q = a + 1, b do
+            local d = dist(pts[q-1], pts[q])
+            old, old3 = old + d, old3 + sqrt(d*d + (pts[q].z - pts[q-1].z)^2)
+            if pts[q].kind then plain = false end
+          end
+          if plain and old <= WINDOW then
+            -- Retry without the suspect interior corner. Never ban a polygon globally.
+            local ban = {}
+            if b > a + 1 then
+              local p = pts[a+1]
+              for _, c in ipairs(GN.Mesh.Candidates(map, p.x, p.y, p.z, 0)) do
+                if math.abs(c.z - p.z) < 1 then ban[c.gid] = true end
+              end
+            end
+            local r = S.Find(map, pts[a], pts[b], o({ ban = ban, limit = 6000, steepUp = false, single = true }))
+            if r.ok and not r.partial and not r.jump and #r.points >= 2
+              and dist(pts[a], r.points[1]) < 0.5 and dist(pts[b], r.points[#r.points]) < 0.5 then
+              r.points[1], r.points[#r.points] = pts[a], pts[b]
+              local check = GN.Audit.Path(map, r.points)
+              if check.off == 0 and check.cornerGap < 2 then
+                local new = {}
+                for q = 1, a-1 do new[#new+1] = pts[q] end
+                for _, p in ipairs(r.points) do new[#new+1] = p end
+                for q = b+1, #pts do new[#new+1] = pts[q] end
+                pts, verified = new, nil
+                length, len3d = length - old + r.length, len3d - old3 + (r.length3d or r.length)
+                exp = exp + (r.expansions or 0)
+              end
+            end
+          end
+        end
+        k = k - 1
+        GN.Slice()
+      end
+    end
   end
   for pass = 1, mode == "borders" and 0 or 2 do
     local out, a = {}, 1
@@ -379,6 +427,7 @@ local function routeWith(map, from, to, opts, plan)
   for k, v in pairs(first) do res[k] = v end
   res.points, res.length, res.length3d, res.cost, res.climbs, res.expansions = pts, length, len3d, length, climbs, exp
   res.to, res.snapTo, res.toLayers = last.to, last.snapTo, last.toLayers
+  if opts and opts.audit ~= false then res.audit = verified end
   res.stitched = true
   res.rough = mode == "borders" or nil -- smoothed round its gates only: Gates.Polish does the rest, a stretch at a time
   return res
@@ -401,7 +450,7 @@ function Gates.Polish(map, pts, a, opts)
   end
   if b < a + 2 then return { b = a + 1 } end
   local po = {
-    noCoarse = true, limit = 6000, steepUp = false,
+    live = opts and opts.live, noCoarse = true, limit = 6000, steepUp = false,
     style = opts and opts.style, comfort = opts and opts.comfort, roads = opts and opts.roads,
     strictSteep = opts and opts.strictSteep, faction = opts and opts.faction, avoidEnemies = opts and opts.avoidEnemies,
   }
@@ -419,6 +468,7 @@ function Gates.Polish(map, pts, a, opts)
       return { b = b }
     end
   end
+  if GN.Audit and GN.Audit.Path(map, r.points).off > 0 then return { b = b } end
   return { b = b, span = b - a, points = r.points, saved = run - r.length }
 end
 

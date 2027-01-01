@@ -233,7 +233,7 @@ function C.avoid(args)
   if w == "on" then H.SetOn(true)
   elseif w == "off" then H.SetOn(false)
   elseif w ~= "" then return GN.Say("avoid: on or off (/gn avoid on|off)") end
-  GN.Say("avoid enemy towns: %s", ONOFF(H.On()))
+  GN.Say("avoid enemies: %s", ONOFF(H.On()))
 end
 -- /gn test [all | verbose | list | data | engine | jobs | nav | api | trip | edge | options | report | env | game | words]: unified testing (tools/AutoTest.lua).
 function C.test(args)

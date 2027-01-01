@@ -141,7 +141,7 @@ end
 -- Stands in for a client global for one test, through GN.fakes: the add-on reads these names with GN.Global, and the client's own table is never written
 -- (a global an add-on assigns stays tainted until /reload, even when the old value is put back). nil makes the name absent. Only names the add-on
 -- reads through GN.Global can be swapped: a name it reads directly would not see the stand-in, so that is refused instead of silently doing nothing.
-local ROUTED = { C_Timer = true, Settings = true, UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
+local ROUTED = { UnitPosition = true, UnitIsEnemy = true, UnitIsPlayer = true, UnitIsDeadOrGhost = true, C_Timer = true, Settings = true, UnitClass = true, UnitFactionGroup = true, UnitIsGhost = true, GetUnitSpeed = true, C_DeathInfo = true, C_QuestLog = true, C_SuperTrack = true,
   GetQuestUiMapID = true, DEFAULT_CHAT_FRAME = true, MenuUtil = true, MenuResponse = true, LibQuestieDB = true, GetLibQuestieDB = true, Questie = true,
   GetBindingKey = true, IsKeyDown = true, GetBindingAction = true, SetBinding = true, SaveBindings = true, GetCurrentBindingSet = true,
   IsMacClient = true, InCombatLockdown = true, UnitName = true, GetRealmName = true, GrandCompassHUDDB = true, STANDARD_TEXT_FONT = true,
@@ -909,6 +909,48 @@ def("jobs", "a hitch cuts the next budgets and they come back", function(t)
   GN.SetGuard(false)
   A(70, 4)
   t.check(GN.GuardInfo() == 1 and not GN.Strained(), "with the guard off nothing is cut and the game is never called strained")
+end)
+
+-- Simulate a hostile target on clients with and without readable positions.
+def("options", "visible enemy cost is bounded and level-aware", function(t)
+  local H, o = GN.Hazards, GN.DB().opts
+  local saved = o.avoidEnemies
+  t.cleanup(function() o.avoidEnemies = saved end)
+  H.SetOn(true)
+  swap(t, "UnitIsGhost", function() return false end)
+  local lv, dead, swapped = 20, false, false
+  swap(t, "UnitLevel", function(u) return u == "player" and 20 or lv end)
+  swap(t, "UnitIsEnemy", function(_, u) return u == "target" end)
+  swap(t, "UnitIsPlayer", function() return false end)
+  swap(t, "UnitIsDeadOrGhost", function() return dead end)
+  swap(t, "UnitPosition", function(u)
+    local x = u == "player" and 100 or 130
+    if swapped then return 200, x, 0, 0 end
+    return x, 200, 0, 0
+  end)
+  -- Resolve the risk function for one simulated route.
+  local function field(x)
+    local token = H.Snapshot(0, 100, 200, { x = x or 180, y = 200 })
+    return H.liveCosts[token], token
+  end
+  local cost, token = field()
+  t.check(cost and cost(130, 200) == 5 and cost(145, 200) > 1 and cost(151, 200) == 1, "risk tapers across cell boundaries")
+  local path = { { x = 100, y = 200, z = 0 }, { x = 180, y = 200, z = 0 } }
+  local a = GN.Search.PathCost(0, path, { roads = false, comfort = 1 })
+  local b = GN.Search.PathCost(0, path, { roads = false, comfort = 1, live = token })
+  t.check(a and b and b > a, "finished paths pay the same enemy cost as search edges")
+  lv, swapped = 8, true
+  local low = field()
+  t.check(low and low(130, 200) == 5 and low(145, 200) == 1, "lower level shrinks radius with reversed axes")
+  t.check(not field(130), "the intended target is exempt")
+  dead = true
+  t.check(not field(), "dead creatures are ignored")
+  dead = false
+  H.SetOn(false)
+  t.check(not field(), "switch disables all live penalties")
+  H.SetOn(true)
+  swap(t, "UnitPosition", function() error("unavailable") end)
+  t.check(not field(), "unavailable positions fall back to ordinary routing")
 end)
 
 def("options", "the preload's settings and calls take rubbish", function(t)
@@ -4117,6 +4159,12 @@ def("options", "arrow: a new route's jump of the aim point is glided over; walki
     if swDrop then break end
   end
   t.check(swDrop == nil, "Ambiguous Stormwind street walks never lock onto underground/canal layer", swDrop)
+  -- Both endpoint walks must be considered even when a lift is absent from the coarse graph.
+  local trip = GN.Transport.Check({ map = 0, x = -8847.5, y = 645.4 }, { map = 0, x = 1648.1, y = 224.2 },
+    { faction = "A", speed = 7, allKnown = true, noTeleport = true })
+  local flight = false
+  for _, l in ipairs(trip.legs or {}) do if l.kind == "flight" then flight = true end end
+  t.check(trip.ok and (flight or GN.Transport.Disabled("flight")), "Stormwind to Undercity considers a flight and the final lift walk")
   -- Faction hazard layer: flags Sun Rock Retreat for Alliance and excludes neutral Booty Bay
   local H = GN.Hazards
   if H then

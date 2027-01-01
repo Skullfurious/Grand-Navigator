@@ -406,6 +406,7 @@ local function findOnce(map, from, to, opts)
   local Hazards = GN.Hazards
   local hz = Hazards and Hazards.For(map, from, to, opts)
   local Hazards_Factor = hz and Hazards.Factor or nil
+  local risk = Hazards and Hazards.liveCosts[opts.live]
   local style = STYLES[Search.StyleName(opts.style)]
   local detour = style.detour or (Roads and Roads.DETOUR) or 0
   local hardCost = opts.comfort or style.hard
@@ -505,10 +506,15 @@ local function findOnce(map, from, to, opts)
       local hK -- the height of the state's own point on its polygon (found once, when a neighbour needs it)
       local ls, nb, ea, eb, xpt, vx, vy, vz = t.ls, t.nb, t.ea, t.eb, t.xp, t.vx, t.vy, t.vz
       local tIdx = t.idx
+      local guarded = hz and hz.byTile[tIdx]
       for k = ls[p], ls[p + 1] - 1 do
         local w = nb[k]
         local widx = floor(w / 65536)
-        if (not allow or allow[widx]) and not (optBan and optBan[w]) then
+        -- All edge costs are nonnegative. A cheaper or equal arrival already dominates
+        -- this edge, except on downhill-only slopes where arrival heights are distinct states.
+        local prior = idOf[w * 4096]
+        if (not prior or g[prior] > gv or (not climb and (widx ~= tIdx or pa[w - widx * 65536] % 8 >= 4)))
+          and (not allow or allow[widx]) and not (optBan and optBan[w]) then
           -- The shared edge: two of the polygon's vertices (with their heights), or explicit points for the few links that are not an edge of it.
           local x1, y1, x2, y2, z1, z2
           local ia = ea[k]
@@ -597,7 +603,8 @@ local function findOnce(map, from, to, opts)
                 local climbing = false -- a climb of steep ground (not the road premium, which also changes the cost of a yard)
                 if climb and steepU and zM > hK + 0.05 then wl, climbing = wf * climb, true end
                 if Roads_Factor and not water then wl = wl * Roads_Factor(map, (kx + mx) * 0.5, (ky + my) * 0.5, detour) end
-                if Hazards_Factor then wl = wl * Hazards_Factor(hz, tIdx, (kx + mx) * 0.5, (ky + my) * 0.5) end
+                if risk then wl = wl * risk((kx + mx) * 0.5, (ky + my) * 0.5) end
+                if guarded then wl = wl * Hazards_Factor(hz, tIdx, (kx + mx) * 0.5, (ky + my) * 0.5) end
                 local mdx, mdy = kx - mx, ky - my
                 local d2d = sqrt(mdx * mdx + mdy * mdy)
                 local dist = d2d
@@ -908,6 +915,7 @@ local function findOnce(map, from, to, opts)
       local tol = loose and (stepDz * 2) or stepDz
       for s = 1, n do
         local u = s / (n + 1)
+        if risk and risk(a.x + dx * u, a.y + dy * u) > 1 then return false end
         pz = ground(a.x + dx * u, a.y + dy * u, pz, tol)
         if not pz then return false end
       end
@@ -1306,6 +1314,7 @@ function Search.PathCost(map, points, opts)
   local Roads = GN.Roads
   local Hazards = GN.Hazards
   local hz = Hazards and Hazards.For(map, points[1], points[#points], opts)
+  local risk = Hazards and Hazards.liveCosts[opts.live]
   local roadOn = Roads and opts.roads ~= false and detour > 0 and Roads.Has(map)
   local total, samples = 0, 0
   for i = 1, #points - 1 do
@@ -1352,6 +1361,7 @@ function Search.PathCost(map, points, opts)
           f = f * slopePen
           if roadOn then f = f * Roads.Factor(map, x, y, detour) end
         end
+        if risk then f = f * risk(x, y) end
         if hz then
           local r, c = Mesh.TileOf(x, y)
           f = f * Hazards.Factor(hz, r * 64 + c, x, y)

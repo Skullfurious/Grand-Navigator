@@ -308,7 +308,7 @@ local function plan(first)
   end
   -- A far destination: a trip (flights, boats, tram, portals) may beat walking; if it does, follow it instead of drawing a walk.
   -- far by the straight line, or near but a long way round on foot (out of Ironforge): rides may beat the walk
-  local around = not other and first and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
+  local around = not other and first and not d.tripChecked and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
   local far = other or dist > 1200 or (around and around.length > 1200 and around.length > 1.8 * dist)
   if first and far and mayRide and TR and TR.Has and TR.Has() and not d.tripChecked then
     d.tripChecked = true
@@ -323,7 +323,7 @@ local function plan(first)
       planning = false
       Nav.Status(nil)
       -- walking time: the shortcut table's length of the way round hills and water when it has one, else the straight line plus a quarter
-      local gp = not other and GN.Gates and GN.Gates.Has(map) and GN.Gates.Plan(map, { x = px, y = py }, { x = d.x, y = d.y })
+      local gp = around
       local walk = other and math.huge or (gp and gp.length or dist * 1.35) / TR.Speed()
       local rides = false
       GN.tripLog = GN.tripLog or {}
@@ -359,6 +359,10 @@ local function plan(first)
   Nav.Status("calc")
   GN.Floor.want = true
   local o1 = opts(first)
+  if GN.Hazards and d.src ~= "corpse" then
+    o1.live = GN.Hazards.Snapshot(map, px, py, d)
+    GN.Hazards.pending = nil
+  end
   if (first and dist < 1500) or d.nearest then o1.nearest = true end -- a goal this close that the search cannot reach ends at the closest spot it did reach, in this same search
   if d.boosted then o1.limit, o1.maxMs = 300000, 20000 end -- the search before this one stopped at its step or time limit: it gets four times the room, once
   if first and dist > GN.Search.GATES_YD then Nav.Quick(d, map, px, py, tok) end
@@ -414,7 +418,7 @@ local function plan(first)
       -- the first corners or flips between equal-length detours, which looks like jitter. When the walker is still within Nav.OFF of the
       -- existing line and the new plan saves less than 4% (min 4 yd), the old line stands and further freshness checks back off.
       local old = not first and GN.lastRoute
-      if old and not d.nearest and not old.provisional and not old.cachedCorpse and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
+      if old and not o1.live and not d.nearest and not old.provisional and not old.cachedCorpse and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
         local currentMap, ppx, ppy = GN.PlayerWorld()
         local obase = old.base or old.points
         local off, left, bi, q
@@ -443,6 +447,7 @@ local function plan(first)
       res.goalKey = d.map .. ":" .. d.x .. ":" .. d.y
       Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 1.2, plain = true })
       res.base = res.points -- the planned line as searched; the drawn line (res.points) follows the player, the score is measured against this one
+      res.live = o1.live
       GN.lastRoute = res
       GN.API.Fire("route", GN.API.Current())
       if first then
@@ -913,6 +918,7 @@ local function repair(route, bi, px, py, q, dist)
   planSince, planKind, planCpu, planAlive = GetTime(), "repair", 0, 0
   Nav.calcSince, Nav.calcDest = GetTime(), { map = d.map, x = target.x, y = target.y }
   local o = opts(false)
+  o.live = GN.Hazards and GN.Hazards.Snapshot(d.map, px, py, d)
   o.limit = 4000
   o.maxMs = 1500
   o.noCoarse = true
@@ -928,7 +934,8 @@ local function repair(route, bi, px, py, q, dist)
     -- The search ends at the join. The outgoing segment belongs to the original route.
     new[#new].wet = base[tj].wet
     for i = tj + 1, #base do new[#new + 1] = base[i] end
-    new = Nav.Shortcut(route.map, new, 200)
+    route.live = o.live
+    if not route.live then new = Nav.Shortcut(route.map, new, 200) end
     if wraps(new) then return plan(false) end -- the join comes back to a spot the line has passed: search the whole route instead
     local left = 0
     for i = 1, #new - 1 do left = left + sqrt((new[i + 1].x - new[i].x) ^ 2 + (new[i + 1].y - new[i].y) ^ 2) end
@@ -938,6 +945,7 @@ local function repair(route, bi, px, py, q, dist)
     if left > route.cap then return plan(false) end
     route.base, route.points, route.length, route.bi, route.blend = new, new, left, 1, nil
     d.misses, d.retryAt = nil, nil -- a repair that worked: the next failed plan starts counting again
+    GN.lastRoute = route
     Overlay.Set("route", new, { map = route.map, dots = "ends", thick = 1.2, plain = true })
   end)
 end
@@ -966,7 +974,7 @@ local function polish(route, base, bi, map)
     if ahead > Nav.POLISH_AHEAD then return end
   end
   local a = st.idx
-  Nav.polishJob = GN.Run(function() return GN.Gates.Polish(map, base, a) end, function(ok, res)
+  Nav.polishJob = GN.Run(function() return GN.Gates.Polish(map, base, a, { live = route.live }) end, function(ok, res)
     Nav.polishJob = nil
     if not ok then st.idx = #base return GN.Fail("route polish", res) end
     if GN.lastRoute ~= route or route.base ~= base then return end
@@ -1038,7 +1046,23 @@ function Nav.Install()
     if map == d.map and d.src ~= "quest" and sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) <= arrive then
       return arriveNow(map, px, py)
     end
-    if planning then return end
+    if planning then
+      -- A preview drawn from a previous position must not keep steering through
+      -- buildings while the complete route or local repair is still running.
+      local old = GN.lastRoute
+      if old and old.ok and old.points and old.map == map and #old.points > 1 then
+        local first = old.points[1]
+        if (px-first.x)^2 + (py-first.y)^2 > Nav.OFF^2 then
+          local st = GN.Floor and GN.Floor.state
+          local off = along(old.base or old.points, px, py, nil, nil, st and st.known and st.z or nil)
+          if off and off > Nav.OFF then
+            GN.lastRoute, Nav.score = nil, nil
+            Overlay.Clear("route")
+          end
+        end
+      end
+      return
+    end
     if combat and d.waitLand then return end
     if d.waitLand then
       d.waitLand = nil
@@ -1065,6 +1089,21 @@ function Nav.Install()
     if not off or off > Nav.OFF then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
     if not off or map ~= d.map then Nav.score = 0; if combat then return end return plan(false) end
     route.bi = bi
+    -- Replan only for a new threat on the next 45 yards of an inexpensive local walk.
+    local H = GN.Hazards
+    if not combat and H and H.pending and d.src ~= "corpse" and not route.rough
+      and (d.planMs or 0) <= Nav.FRESH_MS and GetTime() - lastPlan >= 6 then
+      H.pending = nil
+      local risk = H.liveCosts[H.Snapshot(map, px, py, d)]
+      if risk then
+        local previous = H.liveCosts[route.live]
+        for yards = 5, 45, 5 do
+          local pt = repairTarget(base, bi, q, yards)
+          if not pt then break end
+          if risk(pt.x, pt.y) > (previous and previous(pt.x, pt.y) or 1) + 0.5 then return plan(false) end
+        end
+      end
+    end
     Nav.score = math.max(0, math.min(100, floor(100 * (1 - math.max(0, off - 1.5) / (Nav.OFF - 1.5)))))
     if not combat and GetTime() >= (d.freshAt or 0) then
       local straight = sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
@@ -1076,7 +1115,7 @@ function Nav.Install()
     end
     local indoor = isIndoors()
     local blendT, blendJ
-    if off > Nav.BLEND and not indoor then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
+    if off > Nav.BLEND and not indoor and not route.live then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
     local offCap = indoor and min(Nav.OFF, 4.5) or Nav.OFF
     if off > offCap and not combat and not blendT then
       offTicks = offTicks + 1

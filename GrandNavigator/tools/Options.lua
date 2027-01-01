@@ -179,8 +179,8 @@ function Options.Build()
     "Silent Mode", "Silences routine chat output whenever Grand Navigator plans, updates, or clears routes. Explicit queries like /gn help or /gn silent still reply.", 200)
   y = y - ROW
   if GN.Hazards then
-    page:Check(panel, "Avoid Enemy Towns", cx, y, function() return GN.Hazards.On() end, function(on) GN.Hazards.SetOn(on) end,
-      "Avoid Enemy Towns", "Softly routes around opposing-faction hubs and guards (such as Sun Rock Retreat for Alliance) when passing through a zone. Routes starting or ending inside an enemy town still work.", 200)
+    page:Check(panel, "Avoid Enemies", cx, y, function() return GN.Hazards.On() end, function(on) GN.Hazards.SetOn(on) end,
+      "Avoid Enemies", "Prefer paths around enemy towns and visible hostile creatures with known positions. Creature levels affect the distance. Destinations remain reachable.", 200)
     y = y - ROW
   end
   if GN.Menu then

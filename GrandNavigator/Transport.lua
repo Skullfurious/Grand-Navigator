@@ -478,67 +478,98 @@ function T.Plan(from, to, opts)
   end
   local forbid = opts.forbid or {}
 
-  local dist, prev, via, done = {}, {}, {}, {}
-  for i = 1, #all do dist[i] = huge end
-  dist[S.i] = 0
-  local function relax(u, v, cost, edge)
-    local nd = dist[u.i] + cost
-    if nd < dist[v.i] then dist[v.i], prev[v.i], via[v.i] = nd, u.i, edge end
+  -- Start with optimistic walk times. Only query the terrain for links on the
+  -- best candidate itinerary, alternating departure and arrival in travel order.
+  local walks, chain, via = {}
+  local C, gates = GN.Coarse, GN.Gates
+  -- A coarse disconnection at either end can still be crossed by a lift or drop.
+  -- Cache fixed distances in yards so changing run speed never reuses old seconds.
+  local function checkLink(u, v)
+    local sec = walkSeconds(u, v, speed)
+    local d
+    if C and C.Has(u.map) then d = C.NodeDist(u.map, u, v, true) end
+    if d == false and sec * speed < 900 then d = nil end
+    if d == false and u ~= S and v ~= G then return false end
+    if d then sec = math.max(sec, d * 1.15 / speed) end
+    local real
+    if gates and gates.Has(u.map) then
+      local key = u.i <= n and v.i <= n and pairKey(u, v)
+      if key then real = g.walkCache[key] end
+      if real == nil then
+        local gp = gates.Plan(u.map, u, v)
+        real = gp and gp.length or false
+        if key then g.walkCache[key] = real end
+      end
+    end
+    if real then return math.max(sec, real / speed) end
+    if d ~= false then return sec end
+    return false
   end
-  for _ = 1, #all do
-    GN.Slice() -- inside a job the plan gives the frame back now and then; elsewhere this does nothing
-    local u, du = nil, huge
-    for i = 1, #all do if not done[i] and dist[i] < du then u, du = all[i], dist[i] end end
-    if not u then break end
-    done[u.i] = true
-    if u == G then break end
-    if u == S then for _, c in ipairs(casts) do relax(u, c.to, c.cost, c) end end
-    for i = 1, #all do
-      local v = all[i]
-      if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land and not forbid[pairKey(u, v)] then
-        GN.Slice() -- each pair asks the walk estimate and the tile chain: a long loop of them is many milliseconds
-        local sec = walkSeconds(u, v, speed)
-        local C = GN.Coarse
-        -- the tile chain says whether the two are joined on foot
-        local d = nil -- no coarse data for the map (Deeprun Tram, instances): walking is assumed possible
-        if C and C.Has(u.map) then d = C.NodeDist(u.map, u, v, true) end
-        -- the tile chain is only a hint: a short hop it calls cut off (a doorway or tunnel mouth in its own small patch) is left to the walk check
-        if d == false and sec * speed < 900 then d = nil end
-        if d ~= false then
-          if d then sec = math.max(sec, d * 1.15 / speed) end
-          -- how far round it really is (the way out of Ironforge is not the straight line over the mountain): the shortcut table's length, asked only when
-          -- this walk would improve the plan, and kept
-          if dist[u.i] + sec < dist[v.i] and GN.Gates and GN.Gates.Has(u.map) then
-            -- only pairs of fixed stops are kept: the start and the goal differ from plan to plan
-            local key = (u.i <= n and v.i <= n) and (u.i .. ">" .. v.i) or nil
-            local real = key and g.walkCache[key]
-            if real == nil then
-              GN.Slice()
-              local gp = GN.Gates.Plan(u.map, u, v)
-              real = gp and gp.length / speed or false
-              if key then g.walkCache[key] = real end
+  -- Resolve one directed walk. A higher price or an impossible link requires
+  -- another graph pass. Each link is evaluated at most once per plan.
+  local function verify(k)
+    local e = via[chain[k-1]]
+    if not e.pending then return false end
+    GN.Slice()
+    local u, v = all[chain[k]], all[chain[k-1]]
+    local cost = checkLink(u, v)
+    walks[pairKey(u, v)] = cost
+    return not cost or cost > walkSeconds(u, v, speed)
+  end
+  repeat
+    local dist, prev, done = {}, {}, {}
+    via = {}
+    for i = 1, #all do dist[i] = huge end
+    dist[S.i] = 0
+    local function relax(u, v, cost, edge)
+      local nd = dist[u.i] + cost
+      if nd < dist[v.i] then dist[v.i], prev[v.i], via[v.i] = nd, u.i, edge end
+    end
+    for _ = 1, #all do
+      GN.Slice() -- inside a job the plan gives the frame back now and then; elsewhere this does nothing
+      local u, du = nil, huge
+      for i = 1, #all do if not done[i] and dist[i] < du then u, du = all[i], dist[i] end end
+      if not u then break end
+      done[u.i] = true
+      if u == G then break end
+      if u == S then for _, c in ipairs(casts) do relax(u, c.to, c.cost, c) end end
+      for i = 1, #all do
+        local v = all[i]
+        if i ~= u.i and not done[i] and v.map == u.map and v.land == u.land then
+          local lower = walkSeconds(u, v, speed)
+          if du + lower < dist[i] and du + lower < dist[G.i] then
+            local key = pairKey(u, v)
+            local cost = walks[key]
+            if not forbid[key] and cost ~= false then
+              relax(u, v, cost or lower, { kind = "walk", pending = cost == nil })
             end
-            if real then sec = math.max(sec, real) end
           end
-          relax(u, v, sec, { kind = "walk" })
+        end
+      end
+      if u.kind == "node" and u.known and not opts.noFlight and not T.Disabled("flight") then
+        for nid, t in pairs(g.fly[u.id] or {}) do
+          local v = g.byNode[nid]
+          if v and v ~= u and v.known and not done[v.i] then relax(u, v, t + FLY_WAIT + BOARD, { kind = "flight", seconds = t + FLY_WAIT + BOARD }) end
+        end
+      end
+      if not opts.noRides then
+        for _, e in ipairs(g.edges[u.i] or {}) do
+          if not done[e.to.i] and not ((e.kind == "boat" or e.kind == "zeppelin" or e.kind == "tram") and T.Disabled(e.kind)) then relax(u, e.to, e.cost, e) end
         end
       end
     end
-    if u.kind == "node" and u.known and not opts.noFlight and not T.Disabled("flight") then
-      for nid, t in pairs(g.fly[u.id] or {}) do
-        local v = g.byNode[nid]
-        if v and v ~= u and v.known and not done[v.i] then relax(u, v, t + FLY_WAIT + BOARD, { kind = "flight", seconds = t + FLY_WAIT + BOARD }) end
-      end
+    if dist[G.i] == huge then return { ok = false, reason = "unreachable" } end
+    chain = {}
+    local i = G.i
+    while i do chain[#chain + 1] = i; i = prev[i] end
+    local left, right, changed = #chain, 2, false
+    while left >= right do
+      if verify(left) then changed = true end
+      if left > right and verify(right) then changed = true end
+      if changed then break end
+      left, right = left - 1, right + 1
     end
-    if not opts.noRides then
-      for _, e in ipairs(g.edges[u.i] or {}) do
-        if not done[e.to.i] and not ((e.kind == "boat" or e.kind == "zeppelin" or e.kind == "tram") and T.Disabled(e.kind)) then relax(u, e.to, e.cost, e) end
-      end
-    end
-  end
-  if dist[G.i] == huge then return { ok = false, reason = "unreachable" } end
-  local chain, i = {}, G.i
-  while i do chain[#chain + 1] = i; i = prev[i] end
+  until not changed
   local out = {}
   for k = #chain, 2, -1 do
     local a, b = all[chain[k]], all[chain[k - 1]]
