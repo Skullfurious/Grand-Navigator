@@ -1,5 +1,13 @@
 Grand Navigator changelog
 
+Unreleased
+
+Fixed
+- Clear the final walking route and pending previews when a trip ends. Discard orphaned trip legs and expire API destinations on a fresh login.
+- Allow complete routes to replace shorter partial routes. Check distance to the actual shore or partial endpoint before ending guidance.
+- Show drop, landing, water transition and ride markers even with world map endpoint dots hidden. Label tram boarding stops.
+- Preserve water segments during route repairs.
+
 1.2.2 (2027-01-01)
 
 Fixed

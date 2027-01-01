@@ -1876,6 +1876,7 @@ def("api", "Go clears on arrival within 10 yd, failed routes, and snapped endpoi
   GN.lastRoute = { ok = true, map = sim.map, points = snapPts, base = snapPts, length = 22, snapTo = 8 }
   sim.x = sim.x + 21 -- 1 yd from snapped route end, 9 yd from raw dest (> 5 yd)
   t.check(t.wait(function() return N.dest == nil end, 3), "reaching a snapped route endpoint clears instead of looping")
+  t.check(GN.lastRoute == nil and N.score == nil, "arrival clears the old geometry and route score")
   t.check(arrived == 3, "'arrived' fired for snapped endpoint", tostring(arrived))
   -- Hostile optional metadata is sanitized without error
   sim.x = ARATHI[2]

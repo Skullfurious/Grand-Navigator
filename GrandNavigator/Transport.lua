@@ -673,8 +673,8 @@ local function drawTrip(legs, all, cb)
   local tok = tripToken
   if not (O and O.Set) then return end
   -- (label(L) makes the text at the far end: `label` in English, which the API hands out with the points, `shown` in the language in use)
-  local function ride(name, from, to, label)
-    O.Set(name, { { x = from.x, y = from.y, z = from.z or 0, label = "" }, { x = to.x, y = to.y, z = to.z or 0, label = label(PLAIN), shown = label(L) } }, { map = from.map, color = O.GREEN, thick = 1.2, plain = true, dots = "ends", labels = true })
+  local function ride(name, from, to, label, boarding)
+    O.Set(name, { { x = from.x, y = from.y, z = from.z or 0, label = boarding and boarding(PLAIN) or "", shown = boarding and boarding(L) or nil }, { x = to.x, y = to.y, z = to.z or 0, label = label(PLAIN), shown = label(L) } }, { map = from.map, color = O.GREEN, thick = 1.2, plain = true, dots = "ends", labels = true })
     tripLayers[name] = true
   end
   local i = 1
@@ -690,7 +690,7 @@ local function drawTrip(legs, all, cb)
             secs = secs + (legs[q].seconds or 0)
             if legs[q].kind ~= "walk" and legs[q].kind ~= "portal" then kind = legs[q].kind end
           end
-          ride("trip" .. i, l.a, legs[j].b, function(L) return L[RIDE[kind].name] .. " " .. mmss(secs) end)
+          ride("trip" .. i, l.a, legs[j].b, function(L) return L[RIDE[kind].name] .. " " .. mmss(secs) end, kind == "tram" and function(L) return L[RIDE.tram.name] end)
           i, handled = j, true
           break
         end
@@ -698,7 +698,7 @@ local function drawTrip(legs, all, cb)
     end
     if not handled and l.kind ~= "walk" then
       if l.a.map == l.b.map and l.kind ~= "portal" then
-        ride("trip" .. i, l.a, l.b, function(L) return L[RIDE[l.kind].name] .. " " .. mmss(l.seconds or 0) end)
+        ride("trip" .. i, l.a, l.b, function(L) return L[RIDE[l.kind].name] .. " " .. mmss(l.seconds or 0) end, l.kind == "tram" and function(L) return L[RIDE.tram.name] end)
       elseif l.a.map ~= l.b.map then
         -- across continents: a marked stop on each map
         local words = RIDE[l.kind]
@@ -784,9 +784,12 @@ local function advance()
   local l = follow.legs[follow.i]
   if l and GN.Overlay and tripLayers["trip" .. follow.i] and l.kind == "walk" then GN.Overlay.Clear("trip" .. follow.i); tripLayers["trip" .. follow.i] = nil end
   if not l then
+    cancelDraw()
     clearTrip()
-    GN.Print("trip: arrived")
     follow = nil
+    -- The trip arrival radius can finish the final walk before autopath does.
+    if GN.Nav and GN.Nav.dest and GN.Nav.dest.src == "trip" then GN.Nav.Stop(true) end
+    GN.Print("trip: arrived")
     if GN.Nav and GN.Nav.Status then GN.Nav.Status("done", L["Trip finished"], 6) end
     return
   end

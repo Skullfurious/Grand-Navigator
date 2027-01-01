@@ -414,10 +414,14 @@ local function plan(first)
       -- the first corners or flips between equal-length detours, which looks like jitter. When the walker is still within Nav.OFF of the
       -- existing line and the new plan saves less than 4% (min 4 yd), the old line stands and further freshness checks back off.
       local old = not first and GN.lastRoute
-      if old and not old.provisional and not old.cachedCorpse and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
-        local _, ppx, ppy = GN.PlayerWorld()
+      if old and not d.nearest and not old.provisional and not old.cachedCorpse and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
+        local currentMap, ppx, ppy = GN.PlayerWorld()
         local obase = old.base or old.points
-        local off, left, bi, q = along(obase, ppx, ppy)
+        local off, left, bi, q
+        if currentMap == res.map then
+          local st = GN.Floor and GN.Floor.state
+          off, left, bi, q = along(obase, ppx, ppy, 1, #obase - 1, st and st.known and st.z or nil)
+        end
         local margin = max(4, (res.length or 0) * 0.04)
         if off and off <= Nav.OFF and (left + off) <= res.length + margin then
           if off <= 3 then
@@ -435,6 +439,7 @@ local function plan(first)
         end
       end
       d.baseRatio = (dist > Nav.STALE_MIN and res.length) and res.length / dist or nil -- what a search reaches from here: the line is stale when it falls well short of it
+      d.nearest = nil -- only the newly accepted route can authorize arrival short of the goal
       res.goalKey = d.map .. ":" .. d.x .. ":" .. d.y
       Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 1.2, plain = true })
       res.base = res.points -- the planned line as searched; the drawn line (res.points) follows the player, the score is measured against this one
@@ -523,6 +528,7 @@ function Nav.GoTo(map, x, y, z, src, meta)
   end
   if src ~= "trip" and GN.Transport and GN.Transport.StopFollow then GN.Transport.StopFollow() end
   if GN.Test and GN.Test.Clear then GN.Test.Clear(true) end
+  GN.lastRoute, Nav.score = nil, nil
   Overlay.Clear("route")
   if src == "pin" then Nav.fromPin = true elseif src ~= "trip" then Nav.fromPin = false end -- a ride's leg keeps the pin's claim on the route
   Nav.dest = { map = map, x = x, y = y, z = z, src = src or "go" }
@@ -616,6 +622,7 @@ function Nav.Stop(quiet)
   Nav.calcSince = nil
   if status.state == "calc" then Nav.Status(nil) end -- the orange "calculating" line must not outlive the search it showed
   Overlay.Clear("route")
+  if had then GN.lastRoute, Nav.score = nil, nil end
   if had then GN.API.Fire("destination", nil) end
 end
 
@@ -803,6 +810,15 @@ local function targetAhead(base, bi, q, target, tj)
   if sl < 1e-6 then return false end
   return ((target.x - q.x) * sx + (target.y - q.y) * sy) / sl >= 6
 end
+-- A straight rejoin has no swim or fall instructions. Keep the planned crossing intact.
+local function crossing(base, first, last)
+  for i = first, last do
+    local p = base[i]
+    if p.wet or p.water or p.kind == "drop" or p.kind == "land" then return true end
+  end
+  return false
+end
+
 -- The point of the line to ease back to: the line's nearest point q is often behind a walker who took another way (the road beside it), and a join to a
 -- point 14 to 90 yd along from q then makes a V: back to the line, then on (Azurelode to Alterac report, 2026-12-06: 35 yd south-east, then north-east
 -- again). The farthest point that the walker reaches by a straight walk, up to Nav.BLEND_FAR yards along, is tried first; the nearer ones follow.
@@ -835,6 +851,7 @@ local function blendTarget(route, base, bi, q, off, px, py, map)
     for _, dist in ipairs({ max(A, Nav.BLEND_FAR), max(A, Nav.BLEND_FAR * 0.6), A }) do
       local target, tj = repairTarget(base, bi, q, dist)
       if not target then target, tj = last() end
+      if crossing(base, bi, tj) then break end
       if not c.tx or (c.tx ~= target.x or c.ty ~= target.y) then
         local ok = straightWalk(map, px, py, z0, target)
         -- the floor tracker may hold another layer for a moment (it follows the mesh as you move): the line's own height here is the next guess
@@ -857,6 +874,7 @@ function Nav.Shortcut(map, pts, maxYd)
   local a = pts[1]
   local acc, arcs = 0, {}
   for i = 2, #pts do
+    if crossing(pts, i - 1, i) then break end
     acc = acc + sqrt((pts[i].x - pts[i - 1].x) ^ 2 + (pts[i].y - pts[i - 1].y) ^ 2)
     if acc > (maxYd or 200) then break end
     arcs[#arcs + 1] = { i = i, arc = acc }
@@ -883,6 +901,7 @@ local function repair(route, bi, px, py, q, dist)
   local base = route.base
   if d.retryAt and GetTime() < d.retryAt then return end
   local target, tj = repairTarget(base, bi, q, dist)
+  if target and base[tj].kind == "drop" then return plan(false) end
   if not target then return plan(false) end -- less than REPAIR yards of line left
   -- The old line is only worth joining when it leads on. A player who took another way (the road beside a line that goes down a hill) is soon past the
   -- stretch of line the repair was made for, and its point 45 yd along lies behind him: the join then runs back to it and the line grows a loop round the
@@ -906,6 +925,8 @@ local function repair(route, bi, px, py, q, dist)
     if not (res.ok and res.points and #res.points > 0) or res.steepRisk then return plan(false) end
     local new = {}
     for _, p in ipairs(res.points) do new[#new + 1] = p end
+    -- The search ends at the join. The outgoing segment belongs to the original route.
+    new[#new].wet = base[tj].wet
     for i = tj + 1, #base do new[#new + 1] = base[i] end
     new = Nav.Shortcut(route.map, new, 200)
     if wraps(new) then return plan(false) end -- the join comes back to a spot the line has passed: search the whole route instead
@@ -915,7 +936,7 @@ local function repair(route, bi, px, py, q, dist)
     -- by more than a stretch of detour, has drifted (a report once showed 1900 yd of line for a pin 110 yd away): search the whole route.
     route.cap = route.cap or (route.length or left) + Nav.DRIFT
     if left > route.cap then return plan(false) end
-    route.base, route.points, route.length, route.bi = new, new, left, 1
+    route.base, route.points, route.length, route.bi, route.blend = new, new, left, 1, nil
     d.misses, d.retryAt = nil, nil -- a repair that worked: the next failed plan starts counting again
     Overlay.Set("route", new, { map = route.map, dots = "ends", thick = 1.2, plain = true })
   end)
@@ -1071,7 +1092,7 @@ function Nav.Install()
     if not combat then offTicks = 0; offSince = nil end
     if left <= arrive and d.src ~= "quest" then -- (a quest route stays, and its line is trimmed to you below)
       if combat then return end
-      if d.nearest then return arriveNow(map, px, py, LocKey("autopath: arrived at the closest walkable spot to the pin")) end
+      if d.nearest and not route.provisional and (base[#base].x - px) ^ 2 + (base[#base].y - py) ^ 2 <= arrive * arrive then return arriveNow(map, px, py, LocKey("autopath: arrived at the closest walkable spot to the pin")) end
       if not route.provisional and type(route.snapTo) == "number" and route.snapTo > 0 then
         local lastPt = base[#base]
         if lastPt and sqrt((lastPt.x - px) ^ 2 + (lastPt.y - py) ^ 2) <= arrive then
@@ -1113,10 +1134,15 @@ end
 -- After a /reload or login the saved destination is routed again (a pin only if it is still set). Waits a moment for the player
 -- position and map data to be ready.
 GN.On("PLAYER_LOGIN", function() Nav.Install(); Nav.RememberPin() end) -- the carried-by-a-vehicle check runs from login
-GN.On("PLAYER_ENTERING_WORLD", function()
+GN.On("PLAYER_ENTERING_WORLD", function(_, initialLogin, reloading)
   if not lastPin then Nav.RememberPin() end
   local d = GN.DB().dest
   if not d or Nav.dest then return end
+  -- Trip itineraries are session-only. API destinations survive UI reloads but expire on a new login.
+  if type(d) ~= "table" or d.src == "trip" or (d.src == "api" and initialLogin == true and not reloading) then
+    GN.DB().dest = nil
+    return
+  end
   if (d.src == "pin" or d.fromPin) and not (GN.MapPin and GN.MapPin()) then GN.DB().dest = nil return end
   if d.src == "corpse" and not GN.IsGhost() then GN.DB().dest = nil return end -- the way back to a body is over once you are alive
   if GN.IsGhost() and d.src ~= "corpse" and GN.Goals and GN.Goals.CorpseAuto and GN.Goals.CorpseAuto() then return end -- corpse takes priority over a leftover pre-death goal

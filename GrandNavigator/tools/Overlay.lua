@@ -352,9 +352,22 @@ end
 Overlay.GREEN = { 0.25, 0.9, 0.35 } -- rides: flights, boats, trams
 Overlay.WATER = { 0.2, 0.55, 1 } -- a stretch of the route through water
 
+-- Precomputed paths can mark wet segments without explicit entry and exit points.
+local function waterCue(pts, i)
+  return pts[i].water or (i > 1 and i < #pts and (not pts[i - 1].wet) ~= (not pts[i].wet))
+end
+
+-- Keep navigation cues visible even when ordinary endpoint dots are hidden.
+local function cue(layer, pts, i)
+  local p = pts[i]
+  return p.kind == "drop" or p.kind == "land" or waterCue(pts, i)
+    or (layer.labels and p.label and p.label ~= "")
+end
+
 local function pointColor(layer, points, i)
   local p = points[i]
-  if p.water then return Overlay.WATER end
+  if waterCue(points, i) and p.kind ~= "drop" and p.kind ~= "land" then return Overlay.WATER end
+  if layer.color == Overlay.GREEN then return Overlay.GREEN end
   if p.kind == "wp" then return KIND.wp end
   if p.kind == "drop" then return KIND.drop end
   if p.kind == "land" then return KIND.land end
@@ -449,7 +462,7 @@ local function DrawMini(map, wx, wy)
           local px, py = Raw(pts[i].x, pts[i].y)
           -- the route's first point is where the player stands: the arrow marks it, a dot there is only clutter
           local underPlayer = i == 1 and px * px + py * py < 18 * 18
-          if Inside(px, py) and not underPlayer and (layer.dots ~= "ends" or i == 1 or i == #pts) then
+          if Inside(px, py) and not underPlayer and (layer.dots ~= "ends" or i == 1 or i == #pts or cue(layer, pts, i)) then
             Dot(mini, "CENTER", px, py, (i == 1 or i == #pts or pts[i].kind == "wp") and Overlay.dotSize + 3 or Overlay.dotSize, pointColor(layer, pts, i), { 1, 1, 1 })
             if Overlay.labels or layer.labels then Label(mini, "CENTER", px, py, pts[i].shown or pts[i].label or i) end
           end
@@ -555,7 +568,7 @@ local function DrawWorld(map)
           local cx0, cy0, cx1, cy1 = ClipBox(prevX - bcx, prevY - bcy, x - bcx, y - bcy, hw, hh)
           if cx0 then Stroke(world, "TOPLEFT", cx0 + bcx, cy0 + bcy, cx1 + bcx, cy1 + bcy, pts[i - 1].wet and Overlay.WATER or layer.color, layer.thick * px * 1.2, layer.plain) end
         end
-        if x and Inside(x, y) and layer.dots and (layer.dots ~= "ends" or (worldEnds and (i == 1 or i == #pts))) then
+        if x and Inside(x, y) and layer.dots and (layer.dots ~= "ends" or cue(layer, pts, i) or (worldEnds and (i == 1 or i == #pts))) then
           Dot(world, "TOPLEFT", x, y, ((i == 1 or i == #pts or pts[i].kind == "wp") and 14 or 9) * px, pointColor(layer, pts, i), { 1, 1, 1 })
           if Overlay.labels or layer.labels then Label(world, "TOPLEFT", x, y, pts[i].shown or pts[i].label or i, px) end
         end
