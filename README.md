@@ -24,12 +24,13 @@ Grand Navigator plans walkable routes over a precomputed navigation mesh across 
 ## Requirements & Companion Addons
 
 - **Required:** World of Warcraft Forever client `1.60.1 / 1.60.2` (Interface `16001`).
-- **Optional Companions (all six Grand addons work standalone):**
+- **Optional Companions (all seven Grand addons work standalone):**
   - **Grand Compass HUD** — Rotating compass bar with party portrait arrows that ranks gathering nodes and aims along Grand Navigator's steered routes (`GrandNavigatorAPI.Aim()`).
-  - **Grand Creator Kit** — Theme studio for custom colors, scanlines, corner ornaments, live previews, and optional zone-aware ambient weather.
+  - **Grand Creator Kit** — Theme studio for custom colors, scanlines, corner ornaments, and live previews.
   - **Grand Notifier** — Real-time combat, whisper, auction, mail, group, and character alerts with a swipeable tray and movable bell.
   - **Grand Radar** — Standalone Diablo-style vector map overlay that automatically renders Grand Navigator's active route and beacon.
   - **Grand Spotlight** — Standalone quick-search bar (`Ctrl+Space`, `/gspot`) for slash commands, addon settings, live `[Setting]` and `[CVar]` toggles, NPCs, quests, services, and places that routes through Grand Navigator when installed.
+  - **Grand Weather UI** — Optional snow, rain, ashes and cinders over the interface, by zone and by the weather in the game.
   - **OpenMap** — Draws Grand Navigator routes directly onto OpenMap's stitched world map.
   - **QuestieDB** (bundled with Questie) — Powers quest objective/turn-in routing and `/gn near` service lookups (repair, inn, flight, bank, auction, trainers, vendors).
 
