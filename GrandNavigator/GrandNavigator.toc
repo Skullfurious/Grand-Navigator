@@ -11,7 +11,7 @@
 ## Notes-zhTW: 為其他插件提供步行導航：精確的導航網格路線、樓層偵測、測試工具（/gn、/diag、/debug、快捷列）。
 ## Category: Grand Navigator
 ## Author: skullfurious
-## Version: 1.2.1
+## Version: 1.2.2
 ## X-Curse-Project-ID: 1876850
 ## SavedVariables: GrandNavigatorDB
 ## OptionalDeps: GrandCreatorKit, OpenMap, QuestieDB
