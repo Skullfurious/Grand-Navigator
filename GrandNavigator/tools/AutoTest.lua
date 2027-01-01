@@ -2909,6 +2909,82 @@ def("options", "floor landing: a ride that ends at a flight master narrows the f
   t.check(not Floor.Land(0, FX + 200, FY + 300), "far from every node nothing is anchored")
 end)
 
+-- Exercise true stacked positions in both directions without relying on a saved floor.
+def("options", "tower goals, stair tracking, airborne samples and lift exits", function(t)
+  local F, S, tr = GN.Floor, GN.Floor.state, GN.Floor.trail
+  local saved, oldTrail, falling, memo = {}, {}, GN.Env.falling, GN.DB().floorMemo
+  for k,v in pairs(S) do saved[k] = v end
+  for k,v in pairs(tr) do oldTrail[k] = v end
+  t.cleanup(function()
+    for k in pairs(S) do S[k] = nil end
+    for k,v in pairs(saved) do S[k] = v end
+    for k,v in pairs(oldTrail) do tr[k] = v end
+    GN.Env.falling, GN.DB().floorMemo = falling, memo
+  end)
+  tr.x, tr.y, tr.n = {}, {}, 0
+  local airborne = false
+  -- Stand in for a jump without changing any client function.
+  GN.Env.falling = function() return airborne end
+  GN.DB().floorMemo = nil
+  local x, y = -10508, 1026
+  local r = GN.Search.Find(0, { x=x, y=y, z=60.9 }, { x=x, y=y }, { drops=false, limit=4000 })
+  t.check(r.ok and r.points[#r.points].z > 94 and GN.Audit.Path(0,r.points).off == 0, "Sentinel Hill pin reaches the deck")
+  local back = GN.Search.Find(0, { x=x, y=y, z=96.4 }, { x=x, y=y, z=60.9 }, { drops=false, limit=4000 })
+  t.check(back.ok and back.points[#back.points].z < 62, "explicit lower floor overrides the deck")
+  -- Replay each segment without a fixed starting height and compare every known sample.
+  local function follows(route, tx, ty, z)
+    S.hyp, S.map, S.x, S.shaft, S.airborne = {}, nil, nil, nil, nil
+    if not route.ok then return false end
+    local pts = route.points
+    for i=2,#pts do
+      local a,b = pts[i-1],pts[i]
+      local n = math.max(1, math.floor(math.sqrt((a.x-b.x)^2+(a.y-b.y)^2)/1.7))
+      for k=0,n-1 do
+        local u = k/n
+        F.Update(0,a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u)
+        if S.known and math.abs(S.z-(a.z+(b.z-a.z)*u)) > 4 then return false end
+      end
+    end
+    F.Update(0,tx,ty)
+    return F.AtHeight(0,tx,ty,z)
+  end
+  t.check(follows(r,x,y,96.4), "a cold start tracks the ascent")
+  t.check(follows(back,x,y,60.9), "a cold start tracks the descent")
+  F.Anchor(0,x,y,60.9,1,"test")
+  airborne = true
+  F.Update(0,x+3,y)
+  t.check(S.airborne and S.x == x and not F.AtHeight(0,x,y,60.9), "airborne samples cannot confirm arrival")
+  airborne = false
+  F.Update(0,x,y)
+  t.check(F.AtHeight(0,x,y,60.9) and not F.AtHeight(0,x,y,96.4), "a hop on the lower landing stays below the goal")
+  -- Check movement without a known start in three different interiors.
+  for _,site in ipairs({ {-8812,337,96.4,111.1}, {-4872,-1150,506,513.7}, {1595,253,-62,-53} }) do
+    for direction=1,2 do
+      local from = { x=site[1], y=site[2], z=site[2+direction] }
+      local to = { x=site[1], y=site[2], z=site[5-direction] }
+      local walk = GN.Search.Find(0,from,to,{ drops=false, limit=2500, noCoarse=true, single=true })
+      t.check(follows(walk,to.x,to.y,to.z), "city stairs resolve at the destination", tostring(site[1]).." to "..tostring(to.z))
+    end
+  end
+  for _, l in ipairs(GN.Transport.Lifts(0)) do
+    local p = l.stops[1]
+    if p.x > 1400 and p.x < 1800 and p.y > 120 and p.y < 350 then
+      local lift = GN.Search.LiftsNear(0,p.x,p.y,5)[1]
+      for _,b in pairs(lift.boards) do
+        for _,a in pairs(lift.boards) do
+          if a ~= b then
+            S.hyp, S.map, S.x, S.shaft = {}, nil, nil, nil
+            F.Update(0,a.x,a.y)
+            F.Anchor(0,a.x,a.y,a.z,1,"test")
+            for i=1,10 do F.Update(0,a.x+(b.x-a.x)*i/5,a.y+(b.y-a.y)*i/5) end
+            t.check(S.known and math.abs(S.z-b.z) < 4, "Undercity exit floor", tostring(l.name).." "..tostring(b.z))
+          end
+        end
+      end
+    end
+  end
+end)
+
 def("options", "floor memory: the floor of the last session is used after a reload, and only then", function(t)
   local Floor, db = GN.Floor, GN.DB()
   if not (GN.Mesh.Has(0) and GN.Mesh.Candidates) then return t.skip("no map 0 data") end

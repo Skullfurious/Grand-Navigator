@@ -54,7 +54,7 @@ end
 local function stepReach(map, gid, startX, startY, stepBudget, allowDrops, limit)
   local t0, p0 = Mesh.Of(map, gid)
   if not t0 then return { [gid] = 0 } end
-  local sx, sy, sz = startX, startY, select(3, Mesh.Centre(t0, p0))
+  local sx, sy, sz = startX, startY, startX and Mesh.Height(t0, p0, startX, startY)
   if not sx then sx, sy, sz = Mesh.Centre(t0, p0) end
   local dist = { [gid] = 0 }
   local qg, qx, qy, qz = { gid }, { sx }, { sy }, { sz }
@@ -118,6 +118,108 @@ local function stepReach(map, gid, startX, startY, stepBudget, allowDrops, limit
   return dist
 end
 
+-- Surveyed spiral centres and upper deck heights in world yards. These are
+-- goal hints only. The actual stairs, direction and railings come from mesh links.
+local towers = {
+  [0] = { { -10502, 1025, 96 }, { 2448, 1594, 73 }, { 64, 83, 93 } },
+  [1] = { { 3102, 150, 64 } },
+  [2991] = { { 2466, 358, 776 }, { 2258, 1025, 707 }, { 2577, 1948, 823 },
+    { 4057, 1796, 1020 }, { 2268, 721, 727 } },
+}
+
+-- Return a deck hint only in the footprint of a verified spiral.
+function Floor.Deck(map, x, y)
+  local sites = towers[map]
+  if sites then
+    for _, site in ipairs(sites) do
+      if (x-site[1])^2 + (y-site[2])^2 <= 10^2 then return site[3] end
+    end
+  end
+end
+
+-- Interior bounds exclude unrelated roofs, terrain and underground sheets.
+-- Each row is centre x/y, radius, low/high z, minimum sustained change.
+local interiors = {
+  { -8812, 337, 24, 95, 113, 9 }, -- Stormwind
+  { -8892, 612, 22, 94, 106, 5 }, { -8862, 672, 24, 96, 108, 5 },
+  { -8862, 744, 28, 94, 103, 5 }, { -8850, 828, 20, 97, 108, 5 },
+  { -4872, -1150, 24, 495, 530, 5 }, { -5016, -1006, 26, 495, 530, 5 }, -- Ironforge
+  { -4734, -997, 24, 495, 530, 5 }, { -4725, -1117, 16, 495, 530, 5 },
+  { -4716, -955, 18, 495, 530, 5 },
+  { 1625, 382, 22, 65, 90, 5 }, -- stairs above the ruins
+  { 1590, 240, 260, -100, -20, 5 }, -- Undercity below the ruins
+}
+
+-- Return the local evidence thresholds for a possible staircase.
+local function stairBounds(map, x, y)
+  local deck = Floor.Deck(map, x, y)
+  if deck then return deck-39, deck+2, 5 end
+  if map == 0 then
+    for _, s in ipairs(interiors) do
+      if (x-s[1])^2 + (y-s[2])^2 < s[3]^2 then return s[4], s[5], s[6] end
+    end
+  end
+end
+
+-- Follow each possible stair backwards. A ramp must support several consecutive
+-- observed positions and a consistent rise or fall. Flat terrain beneath a building
+-- cannot win, and two equally plausible turns stay ambiguous.
+local function stairTrail(map, layers, x, y, newest)
+  local low, high, required = stairBounds(map, x, y)
+  if not low then return end
+  local below = high < 0
+  local paths = {}
+  for i, l in ipairs(layers) do
+    paths[i] = { gid = l.cands[1].gid, z = l.z, gain = 0, loss = 0, steps = 0 }
+  end
+  local span, px, py, tested = 0, x, y, 0
+  for k = newest-1, math.max(1, newest-42), -1 do
+    local tx, ty = trail.x[k], trail.y[k]
+    local step = sqrt((tx-px)^2 + (ty-py)^2)
+    if step > (below and 6 or 5) or span + step > (below and 48 or 38) then break end
+    span, tested = span + step, tested+1
+    local candidates = Mesh.Candidates(map, tx, ty, nil, 0.75, true)
+    local active = false
+    for _, path in ipairs(paths) do
+      if path.gid then
+        local dist = stepReach(map, path.gid, px, py, step*1.8+2.5, false, 96)
+        local best, cost
+        for _, c in ipairs(candidates) do
+          local d = dist[c.gid]
+          if d and abs(c.z-path.z) <= step*1.1+0.8 then
+            local score = d + 4*c.d
+            if not cost or score < cost then best, cost = c, score end
+          end
+        end
+        if best then
+          local dz = path.z-best.z
+          path.gain, path.loss = path.gain+math.max(0,dz), path.loss+math.max(0,-dz)
+          path.gid, path.z, path.steps = best.gid, best.z, path.steps+1
+          active = true
+        else path.gid = nil end
+      end
+    end
+    if not active then break end
+    px, py = tx, ty
+    GN.Slice()
+  end
+  -- A short flight can have fewer samples at mounted speed. Still require
+  -- observed vertical motion, and never relax the evidence for spiral turns.
+  local shortest = below and 4 or not Floor.Deck(map, x, y) and span >= 10 and 5 or 7
+  local winner, score, runner, gain = nil, 0, 0, 0
+  for i, p in ipairs(paths) do
+    local rise = abs(p.gain-p.loss)
+    local z = layers[i].z
+    local interior = z >= low and z <= high
+    if interior and p.steps >= shortest and rise >= 2 and math.min(p.gain,p.loss) < 1 then
+      local points = p.steps + 0.1 * rise
+      if points > score then winner, runner, score, gain = i, score, points, rise
+      elseif points > runner then runner = points end
+    end
+  end
+  if winner and gain >= required and score-runner >= 4 and paths[winner].steps >= tested-1 then return layers[winner].cands end
+end
+
 -- Backward 2D trail replay: when multiple stacked layers exist under (x, y) (for example on a circular staircase after a combat lock or reload),
 -- walk backward along the recorded 2D breadcrumb trail from each candidate layer simultaneously using tight surface connectivity. Layers that hit
 -- a wall or dead end drop out until only the true layer remains. Returns the winning layer's candidates, or nil if still ambiguous.
@@ -129,6 +231,8 @@ local function resolveFromTrail(map, layers, x, y)
     if dx * dx + dy * dy <= 4 then newest = k break end
   end
   if not newest or newest < Floor.TRAIL_LEAD + 1 then return nil end
+  local stairs = stairTrail(map, layers, x, y, newest)
+  if stairs then return stairs end
   local nL = #layers
   local cur, matched, misses, active = {}, {}, {}, nL
   for i = 1, nL do
@@ -195,15 +299,55 @@ local function resolveFromTrail(map, layers, x, y)
   return nil
 end
 
+-- Allow the follower to enforce floor checks only in known stacked areas.
+function Floor.Stacked(map, x, y)
+  return stairBounds(map, x, y) ~= nil
+end
+
+-- Match the current floor to a walk endpoint. A shaft or a jump cannot
+-- confirm arrival. Unknown stacked floors require fresh movement evidence.
+function Floor.AtHeight(map, x, y, z)
+  local st = Floor.state
+  if st.map == map and (st.airborne or st.how == "lift") then return false end
+  if not z then return true end
+  if st.map ~= map or not st.x or (st.x-x)^2 + (st.y-y)^2 > 6^2 or st.off then return false end
+  if st.known then return abs(st.z-z) <= 3.5 end
+  return false
+end
+
 -- The floors at the stops of a lift whose shaft the player stands in (the board points Search uses for the ride), or nil when there is none.
 local function liftShaft(map, x, y)
-  local near = GN.Search.LiftsNear and GN.Search.LiftsNear(map, x, y, Floor.SHAFT)
-  if not near or #near == 0 then return nil end
-  local list = {}
+  -- Opposite doors can be nearly nine yards apart. Check both board points,
+  -- since measuring from stop one alone loses the upper door in Undercity.
+  local near = GN.Search.LiftsNear and GN.Search.LiftsNear(map, x, y, Floor.SHAFT+10)
+  if not near then return end
   for _, l in ipairs(near) do
-    for _, b in pairs(l.boards) do if b then list[#list + 1] = { gid = b.gid, z = b.z } end end
+    local list, inside = {}, false
+    for _, b in pairs(l.boards) do
+      if b then
+        list[#list+1] = b
+        if (b.x-x)^2+(b.y-y)^2 <= Floor.SHAFT^2 then inside = true end
+      end
+    end
+    if inside and #list >= 2 then return list end
   end
-  return #list > 0 and list or nil
+end
+
+-- After crossing a shaft, the doorway on the exit side supplies a height.
+-- Require a distinct nearer door and reachable mesh at its height.
+local function liftExit(boards, x, y, cands)
+  local best, first, second = nil, huge, huge
+  for _, b in ipairs(boards) do
+    local d = sqrt((b.x-x)^2 + (b.y-y)^2)
+    if d < first then best, first, second = b, d, first
+    elseif d < second then second = d end
+  end
+  if first > 11 or second-first < 4 then return end
+  local sel = {}
+  for _, c in ipairs(cands) do
+    if abs(c.z-best.z) <= 3 then sel[#sel+1] = c end
+  end
+  if #sel > 0 then return sel end
 end
 
 local state = { hyp = {}, known = false, how = "none" }
@@ -242,7 +386,12 @@ local function reach(map, gid, x, y, radius, limit)
 end
 Floor.Reach = reach
 
+-- Mesh.Layers expects increasing height even for unordered lift stops and reachability results.
+local function byHeight(a, b) return a.z < b.z end
+
+-- Store floor candidates in layer order.
 local function setHyp(map, cands, how)
+  if #cands > 1 then table.sort(cands, byHeight) end
   state.hyp = {}
   for _, c in ipairs(cands) do state.hyp[#state.hyp + 1] = { gid = c.gid, z = c.z } end
   local layers = Mesh.Layers(cands)
@@ -293,10 +442,28 @@ GN.On("PLAYER_LOGOUT", function() Floor.Remember(true) end)
 -- Feeds a position. Must run where yielding is allowed (a GN.Run job) or accept a decode hitch.
 function Floor.Update(map, x, y)
   local prevX, prevY, prevMap = state.x, state.y, state.map
+  -- A jump can cross railings or a shaft. Airborne XY samples are not footsteps.
+  local ok, air = pcall(GN.Env.falling)
+  if ok and not GN.Env.secret(air) and air and prevMap == map and prevX and #state.hyp > 0 then
+    state.airborne = true
+    return state
+  end
+  local landed = state.airborne and prevMap == map
+  state.airborne = nil
+  if landed then resetTrail(map); state.wasOff = true end
   local cands = Mesh.Candidates(map, x, y, nil, Floor.SNAP)
   state.map, state.x, state.y, state.t = map, x, y, GetTime and GetTime() or 0
   local shaft = liftShaft(map, x, y)
+  local oldShaft = state.shaft
+  state.shaft = shaft
+  if shaft and prevMap == map and state.known and state.z and prevX and (x-prevX)^2+(y-prevY)^2 < 100 then
+    -- Walking over a shaft on a third, unrelated floor is not a lift ride.
+    local boarding = false
+    for _, b in ipairs(shaft) do if abs(b.z-state.z) <= 6 then boarding = true end end
+    if not boarding then shaft, state.shaft = nil, nil end
+  end
   if shaft then
+    resetTrail(map)
     state.off = false
     state.wasOff = true -- the step off the lift is followed from these floors even if it is short
     setHyp(map, shaft, "lift")
@@ -309,6 +476,16 @@ function Floor.Update(map, x, y)
     return state
   end
   state.off = false
+  if oldShaft and prevMap == map and state.how == "lift" then
+    local exit = liftExit(oldShaft, x, y, cands)
+    if exit then
+      state.wasOff = false
+      recordTrail(map, x, y)
+      setHyp(map, exit, "lift exit")
+      record()
+      return state
+    end
+  end
   local layers = Mesh.Layers(cands)
   local moved = prevX and sqrt((x - prevX) ^ 2 + (y - prevY) ^ 2) or huge
   if prevMap ~= map or #state.hyp == 0 or moved > Floor.JUMP then
@@ -334,7 +511,6 @@ function Floor.Update(map, x, y)
   -- Follow the hypotheses to the new position along the mesh surface using a portal-chain path-length budget so walking on a circular staircase
   -- or wide ramp stays locked on the continuous floor without bleeding onto stacked turns. When only one layer exists directly under (x, y) and
   -- it is reachable from our current hypothesis, prefer cands over ext so a 2-3 yd nearby cliff/ledge never creates fake ambiguity.
-  local falling = GN.Env and GN.Env.falling and GN.Env.falling() and true or false
   local budget = wasOff and math.max(moved * 1.8 + 8, 12) or math.max(moved * 1.8 + 4.0, 6.5)
   local prevKnown, prevZ = state.known, state.z
   local keep, kept = {}, {}
@@ -365,12 +541,15 @@ function Floor.Update(map, x, y)
     return ext
   end
   if prevKnown then
-    followWith(cands, falling or wasOff, 320)
-    if #keep == 0 then followWith(getExt(), falling or wasOff, 320) end
+    -- A short hop usually lands on the same floor. Consider directed drops only
+    -- after trying ordinary connected ground at the landing.
+    if landed then followWith(cands, false, 320) end
+    if #keep == 0 then followWith(cands, landed or wasOff, 320) end
+    if #keep == 0 then followWith(getExt(), landed or wasOff, 320) end
   else
-    followWith(getExt(), falling or wasOff, 320)
+    followWith(getExt(), landed or wasOff, 320)
   end
-  if #keep == 0 and not (falling or wasOff) then
+  if #keep == 0 and not (landed or wasOff) then
     -- Fallback: player stepped off a ledge or took a drop between samples
     budget = math.max(moved * 1.8 + 10, 14)
     followWith(getExt(), true, 450)
@@ -378,7 +557,7 @@ function Floor.Update(map, x, y)
   -- If the floor was known and the player is not falling, reject impossible vertical teleports (such as dropping 36 yd onto
   -- underground terrain beneath Stormwind across a 1-yd doorway seam). Keep only layers within vertical step reach of prevZ;
   -- if a doorway seam broke connectivity on our layer, preserve the matching-height candidate in SNAP-extended candidates directly.
-  if prevKnown and prevZ and not falling then
+  if prevKnown and prevZ and not landed then
     local zLim = math.max(6.0, moved * 2.0)
     if #keep > 0 then
       local near = {}
@@ -472,6 +651,12 @@ function Floor.Prefer()
   if state.known or #state.hyp < 2 then return nil end
   -- ground in a closed pocket (the flat terrain under a city floor, an unreachable roof) is never chosen while an open layer exists
   local open = Mesh.OpenOnly(state.map, state.hyp)
+  local low, high = stairBounds(state.map, state.x, state.y)
+  if low and (map ~= 0 or state.x < 0) then
+    local inside = {}
+    for _, c in ipairs(open) do if c.z >= low and c.z <= high then inside[#inside+1] = c end end
+    if #inside > 0 then open = inside end
+  end
   local layers = Mesh.Layers(open)
   if #layers < 1 then return nil end
   if #layers == 1 then

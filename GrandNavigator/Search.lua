@@ -303,7 +303,18 @@ local function ends(map, pt, polys, snap, opts, which)
       -- than GOAL_CAVE_GAP are the cave case: the lowest wins instead.
       local top, bottom = -huge, huge
       for _, c in ipairs(list) do if c.z and c.z > top then top = c.z end; if c.z and c.z < bottom then bottom = c.z end end
-      if top - bottom > GOAL_CAVE_GAP and underSheet(map, pt.x, pt.y, bottom) then
+      local deck = GN.Floor.Deck(map, pt.x, pt.y)
+      local deckHere
+      if deck then
+        for _, c in ipairs(list) do
+          if not c.water and not c.steep and abs(c.z-deck) <= 2.5 then deckHere = true break end
+        end
+      end
+      if deckHere then
+        -- A full spiral costs more than the usual bridge preference. Keep a
+        -- fallback for inaccessible decks and honour explicit heights above.
+        for _, c in ipairs(list) do if abs(c.z-deck) > 2.5 then c.pen = GOAL_UPPER_PENALTY end end
+      elseif top - bottom > GOAL_CAVE_GAP and underSheet(map, pt.x, pt.y, bottom) then
         -- not a cave: the sheet is set aside and the highest of the real floors is the one meant
         for _, c in ipairs(list) do if c.z then c.pen = c.z - bottom <= SHEET_Z and GOAL_UPPER_PENALTY or (top - c.z > 3 and GOAL_LOWER_PENALTY or nil) end end
       elseif top - bottom > GOAL_CAVE_GAP then

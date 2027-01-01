@@ -28,6 +28,13 @@ local function nearest(map, npc, px, py)
   if bz then return bx, by, bz, sqrt(best) end
 end
 
+-- A stationary NPC within interaction distance of a requested destination
+-- supplies a better floor than a generic tower or cave preference.
+function Anchors.GoalHeight(map, npc, x, y)
+  local _, _, z, d = nearest(map, npc, x, y)
+  if d and d <= Anchors.TOL then return z end
+end
+
 -- Creature id of a unit's GUID (guarded against 1.60.2 / 12.1.7 secret values).
 function Anchors.NpcId(guid)
   if isSecret(guid) or type(guid) ~= "string" then return nil end

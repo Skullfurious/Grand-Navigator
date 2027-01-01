@@ -2,6 +2,8 @@
 
 Grand Navigator is licensed under the GNU General Public License v3.0 or later (`LICENSE`). This file lists what its data and code were made from.
 
+The nine tower hints and twelve city areas in `Floor.lua` are measured from the existing walkable mesh through offline route tests. See [Stairs and lifts](docs/STAIRS.md) for locations, tolerances and limitations.
+
 ## Generated data
 
 The `GrandNavigator_Data_*` addons and three data files in `GrandNavigator` are generated offline by the author's own tooling. Each tile file records its build number and the recipe hash it was made for.

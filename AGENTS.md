@@ -7,6 +7,7 @@ Rules shared by every Grand addon are in `..\AGENTS.md` (the maintainer's workin
 ## Status
 
 - Released: `v1.2.0` (tagged and published on GitHub and CurseForge `1876850`). Development is on `1.2.1` (all five TOC files and `GN.version`) with an `Unreleased` section in `CHANGELOG.txt`.
+- Vertical routing: nine tower profiles and city stairs in Floor.lua, survey in docs/STAIRS.md.
 - Current work: visible hostile creature costs, two-ended trip checks and long-walk repairs. QuestieDB spawn coverage is still open.
 - Latest: registered 10 boolean settings in `GrandThemeLink.settings` (with live language refresh) and registered `GrandNavigatorBar`, `GrandNavigatorStatus`, and `GrandNavigatorProgress` weather bounding boxes in `GrandThemeLink.weather`; wired route status strip, action bar, and progress bar to ThemeKit scanlines and corner ornaments; restored 1024x1024 RLE 3D arrow sprite sheets, fixed autopath arrival clearing (10 yd default, direct-distance and snapped-endpoint checks), and added NPC-talk destination clearing + optional `GrandNavigatorAPI.Go` metadata (revision 5).
 - **Next:** roadmap feature 2 ("no walk route exists" label check) evaluated offline across all 3 continents and parked as no-go (0.3% step saving on 50-route benchmark once made sound; see `docs/ROADMAP.md`). Awaiting maintainer decision on next performance lead (e.g., finer ~130 yd patch graph) or in-game tests of features 1 and 3 before feature 5.

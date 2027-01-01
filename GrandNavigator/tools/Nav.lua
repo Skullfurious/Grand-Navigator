@@ -279,6 +279,15 @@ end
 -- The status line for a finished search, by route style.
 local READY = { fastest = LocKey("Route ready: %.0f yd (%.1f s), fastest style"), balanced = LocKey("Route ready: %.0f yd (%.1f s), balanced style") }
 
+-- Until a route resolves a pin, only a surveyed tower or explicit target has
+-- a known goal height. A non-final preview never supplies the arrival floor.
+local function sameFloor(d, px, py)
+  if not d.vertical then return true end
+  if not (d.routeZ or d.z or d.deck) and not d.failed then return false end
+  return GN.Floor.AtHeight(d.map, px, py, d.routeZ or d.z or d.deck)
+end
+
+-- Plan the current walk or compare transport options for a new destination.
 local function plan(first)
   local d = Nav.dest
   if not d or planning then return end
@@ -302,8 +311,8 @@ local function plan(first)
   end
   local dist = other and math.huge or sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2)
   -- a quest route does not end on arrival: the line stays to the place until the quest moves on (an objective done, the turn-in; tools/Quest.lua)
-  if dist <= (d.arrive or Nav.ARRIVE) and d.src == "quest" then return end
-  if dist <= (d.arrive or Nav.ARRIVE) then
+  if dist <= (d.arrive or Nav.ARRIVE) and d.src == "quest" and sameFloor(d, px, py) then return end
+  if dist <= (d.arrive or Nav.ARRIVE) and sameFloor(d, px, py) then
     return arriveNow(map, px, py)
   end
   -- A far destination: a trip (flights, boats, tram, portals) may beat walking; if it does, follow it instead of drawing a walk.
@@ -418,7 +427,7 @@ local function plan(first)
       -- the first corners or flips between equal-length detours, which looks like jitter. When the walker is still within Nav.OFF of the
       -- existing line and the new plan saves less than 4% (min 4 yd), the old line stands and further freshness checks back off.
       local old = not first and GN.lastRoute
-      if old and not o1.live and not d.nearest and not old.provisional and not old.cachedCorpse and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
+      if old and not d.floorChanged and not o1.live and not d.nearest and not old.provisional and not old.cachedCorpse and old.ok and old.points and old.map == res.map and old.goalKey == d.map .. ":" .. d.x .. ":" .. d.y then
         local currentMap, ppx, ppy = GN.PlayerWorld()
         local obase = old.base or old.points
         local off, left, bi, q
@@ -443,10 +452,13 @@ local function plan(first)
         end
       end
       d.baseRatio = (dist > Nav.STALE_MIN and res.length) and res.length / dist or nil -- what a search reaches from here: the line is stale when it falls well short of it
+      d.floorChanged = nil
       d.nearest = nil -- only the newly accepted route can authorize arrival short of the goal
       res.goalKey = d.map .. ":" .. d.x .. ":" .. d.y
       Overlay.Set("route", res.points, { map = res.map, dots = "ends", thick = 1.2, plain = true })
       res.base = res.points -- the planned line as searched; the drawn line (res.points) follows the player, the score is measured against this one
+      local endpoint = res.points[#res.points]
+      d.routeZ = endpoint and endpoint.z
       res.live = o1.live
       GN.lastRoute = res
       GN.API.Fire("route", GN.API.Current())
@@ -542,6 +554,13 @@ function Nav.GoTo(map, x, y, z, src, meta)
     applyMeta(Nav.dest, meta)
     applyMeta(GN.DB().dest, meta)
   end
+  local d = Nav.dest
+  if not z and d.npcId and GN.Anchors.GoalHeight then
+    d.z = GN.Anchors.GoalHeight(map, d.npcId, x, y)
+    GN.DB().dest.z = d.z
+  end
+  if not d.z then d.deck = GN.Floor.Deck(map, x, y) end
+  d.vertical = d.z ~= nil or GN.Floor.Stacked(map, x, y)
   if Nav.job then GN.Cancel(Nav.job) Nav.job = nil end
   Nav.planToken = (Nav.planToken or 0) + 1
   planning = false
@@ -740,9 +759,9 @@ function Nav.Steer(route, px, py, fz)
   if type(base) ~= "table" or #base < 2 then return nil end
   local lo = max(1, (route.bi or 1) - 1)
   local off, left, bi, q = along(base, px, py, lo, min(#base - 1, lo + 40), fz, 28)
-  if not off or off > Nav.OFF * 2 then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
+  if not off or off > Nav.OFF * 2 or (fz and q.z and abs(fz-q.z) > Nav.FLOOR_Z) then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
   if not off or not q then return nil end
-  if isIndoors() then
+  if isIndoors() or GN.Floor.Stacked(route.map, px, py) then
     -- Fine-grained interior mode: never cut past the next doorway/hallway corner, and cap lookahead to STEER_INDOOR.
     local nxt = base[bi + 1]
     if nxt then
@@ -935,7 +954,7 @@ local function repair(route, bi, px, py, q, dist)
     new[#new].wet = base[tj].wet
     for i = tj + 1, #base do new[#new + 1] = base[i] end
     route.live = o.live
-    if not route.live then new = Nav.Shortcut(route.map, new, 200) end
+    if not route.live and not GN.Floor.Stacked(route.map, px, py) then new = Nav.Shortcut(route.map, new, 200) end
     if wraps(new) then return plan(false) end -- the join comes back to a spot the line has passed: search the whole route instead
     local left = 0
     for i = 1, #new - 1 do left = left + sqrt((new[i + 1].x - new[i].x) ^ 2 + (new[i + 1].y - new[i].y) ^ 2) end
@@ -1043,9 +1062,10 @@ function Nav.Install()
     local map, px, py = GN.PlayerWorld()
     if not map then return end
     local arrive = d.arrive or Nav.ARRIVE
-    if map == d.map and d.src ~= "quest" and sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) <= arrive then
+    if map == d.map and d.src ~= "quest" and sqrt((d.x - px) ^ 2 + (d.y - py) ^ 2) <= arrive and sameFloor(d, px, py) then
       return arriveNow(map, px, py)
     end
+    if GN.Floor.state.airborne and GN.Floor.state.map == map then return end
     if planning then
       -- A preview drawn from a previous position must not keep steering through
       -- buildings while the complete route or local repair is still running.
@@ -1083,11 +1103,17 @@ function Nav.Install()
     local base = route.base or route.points
     -- the segments around where you were last: the line may pass close to itself (hairpins, spiral stairs, bridges), so stay within a tight
     -- local arc window and prefer segments matching the player's known floor z before falling back to a full scan
-    local fz = GN.Floor and GN.Floor.state and GN.Floor.state.known and GN.Floor.state.z or nil
+    local st = GN.Floor.state
+    local fz = st.known and st.map == map and not st.off and st.x and (px-st.x)^2+(py-st.y)^2 <= 36 and st.z or nil
     local lo = math.max(1, (route.bi or 1) - 1)
     local off, left, bi, q = along(base, px, py, lo, math.min(#base - 1, lo + 40), fz, 28)
-    if not off or off > Nav.OFF then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
+    if not off or off > Nav.OFF or (fz and q.z and abs(fz-q.z) > Nav.FLOOR_Z) then off, left, bi, q = along(base, px, py, 1, #base - 1, fz) end
     if not off or map ~= d.map then Nav.score = 0; if combat then return end return plan(false) end
+    if fz and q.z and abs(fz-q.z) > 5 and GN.Floor.Stacked(map, px, py) and not combat and not GN.Floor.state.airborne
+      and timeUp and not (base[bi].lift or base[bi+1].lift) then
+      d.floorChanged = true
+      return plan(false)
+    end
     route.bi = bi
     -- Replan only for a new threat on the next 45 yards of an inexpensive local walk.
     local H = GN.Hazards
@@ -1113,7 +1139,7 @@ function Nav.Install()
         return plan(false)
       end
     end
-    local indoor = isIndoors()
+    local indoor = isIndoors() or GN.Floor.Stacked(map, px, py)
     local blendT, blendJ
     if off > Nav.BLEND and not indoor and not route.live then blendT, blendJ = blendTarget(route, base, bi, q, off, px, py, map) end
     local offCap = indoor and min(Nav.OFF, 4.5) or Nav.OFF
@@ -1131,6 +1157,11 @@ function Nav.Install()
     if not combat then offTicks = 0; offSince = nil end
     if left <= arrive and d.src ~= "quest" then -- (a quest route stays, and its line is trimmed to you below)
       if combat then return end
+      if d.vertical and not GN.Floor.AtHeight(map, px, py, base[#base].z) then
+        -- Rebuild a guessed route once movement identifies a different floor.
+        if fz and not GN.Floor.state.airborne and timeUp then d.floorChanged = true; return plan(false) end
+        return
+      end
       if d.nearest and not route.provisional and (base[#base].x - px) ^ 2 + (base[#base].y - py) ^ 2 <= arrive * arrive then return arriveNow(map, px, py, LocKey("autopath: arrived at the closest walkable spot to the pin")) end
       if not route.provisional and type(route.snapTo) == "number" and route.snapTo > 0 then
         local lastPt = base[#base]
@@ -1146,8 +1177,7 @@ function Nav.Install()
       -- The first point is where the walker stands: wet only when the line is wet where he is on it. A walker beside a river whose nearest line point is in
       -- the ford drew the whole first leg in the water colour (2026-12-06 report: "thinks we're in water"), with the ford's height (37) for ground at 45.
       local onLine = off <= Nav.BLEND
-      local st = GN.Floor and GN.Floor.state
-      local kept = { { x = px, y = py, z = (not onLine and st and st.known and st.z) or q.z, wet = onLine and q.wet or false } }
+      local kept = { { x = px, y = py, z = (not onLine and fz) or q.z, wet = onLine and q.wet or false } }
       local from = bi + 1
       if blendT then
         kept[2] = { x = blendT.x, y = blendT.y, z = blendT.z, wet = base[blendJ] and base[blendJ].wet or false }

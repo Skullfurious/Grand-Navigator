@@ -876,7 +876,14 @@ if CreateFrame then
     acc = 0
     if GN.Restricted() then return end
     local l = follow.legs[follow.i]
-    if l and playerDist(l.b) <= (l.kind == "walk" and 25 or 120) then advance() end
+    if l and playerDist(l.b) <= (l.kind == "walk" and 25 or 120) then
+      if l.kind == "walk" and GN.Nav and GN.Nav.dest and GN.Nav.dest.vertical then
+        local map, x, y = GN.PlayerWorld()
+        local z = GN.Nav.dest.routeZ or l.b.z or GN.Nav.dest.deck
+        if not z or map ~= l.b.map or not GN.Floor.AtHeight(map, x, y, z) then return end
+      end
+      advance()
+    end
   end))
 end
 
